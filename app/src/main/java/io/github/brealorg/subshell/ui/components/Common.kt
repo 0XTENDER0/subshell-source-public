@@ -1594,14 +1594,18 @@ fun PostCard(
                 } else if (post.body.isNotBlank() && bodyMaxLines == Int.MAX_VALUE) {
                     // ISSUE8_INLINE_REDDIT_MEDIA_V1: the open post shows a self
                     // post's inline images and Giphy like a comment's.
-                    CommentContent(
-                        source = post.body,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        selectable = true, // ISSUE235_LONG_PRESS_SELECTS_TEXT_V1
-                        onMediaClick = { media ->
-                            state.openCommentMedia(commentId = post.id, media = media)
-                        },
-                    )
+                    // ISSUE310B_THE_SETTING_IS_FOR_COMMENTS_ONLY_V1 (review 2026-11-21): the post's
+                    // own pictures do not follow "Load pictures in comments" (owner: comments only).
+                    PicturesOutsideComments {
+                        CommentContent(
+                            source = post.body,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectable = true, // ISSUE235_LONG_PRESS_SELECTS_TEXT_V1
+                            onMediaClick = { media ->
+                                state.openCommentMedia(commentId = post.id, media = media)
+                            },
+                        )
+                    }
                 } else if (post.body.isNotBlank()) {
                     MarkdownText(
                         text = post.body,

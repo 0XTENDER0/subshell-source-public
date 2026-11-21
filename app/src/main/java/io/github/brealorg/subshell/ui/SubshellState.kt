@@ -776,6 +776,7 @@ class SubshellState(
     initialCommentSwipeLeftAction: CommentSwipeAction = DefaultSubshellSettings.commentSwipeLeftAction,
     initialCommentSwipeRightAction: CommentSwipeAction = DefaultSubshellSettings.commentSwipeRightAction,
     initialSwipeDistance: SwipeDistance = DefaultSubshellSettings.swipeDistance,
+    initialCommentPictureLoading: CommentPictureLoading = DefaultSubshellSettings.commentPictureLoading,
     initialHighlightNewComments: Boolean = true,
     initialShowCommentAvatars: Boolean = true,
     initialTopLevelCommentJumpButton: Boolean = false,
@@ -1108,6 +1109,7 @@ class SubshellState(
         initialCommentSwipeLeftAction = initialCommentSwipeLeftAction,
         initialCommentSwipeRightAction = initialCommentSwipeRightAction,
         initialSwipeDistance = initialSwipeDistance,
+        initialCommentPictureLoading = initialCommentPictureLoading,
         initialHighlightNewComments = initialHighlightNewComments,
         initialShowCommentAvatars = initialShowCommentAvatars,
         initialTopLevelCommentJumpButton = initialTopLevelCommentJumpButton,
@@ -1275,6 +1277,21 @@ class SubshellState(
         private set
     var swipeDistance by settings::swipeDistance
         private set
+    var commentPictureLoading by settings::commentPictureLoading
+        private set
+
+    // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1: only a metered network holds
+    // comment pictures under "Wi-Fi only"; offline they still come from the cache.
+    // null until the network monitor reports (ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1).
+    var mediaNetworkMetered by mutableStateOf<Boolean?>(null)
+        private set
+
+    val commentPicturesLoadAutomatically: Boolean
+        get() = commentPicturesLoadAutomatically(commentPictureLoading, mediaNetworkMetered)
+
+    fun updateMediaNetworkMetered(metered: Boolean?) {
+        mediaNetworkMetered = metered
+    }
     var highlightNewComments by settings::highlightNewComments
     var showCommentAvatars by settings::showCommentAvatars
         private set
@@ -6044,6 +6061,10 @@ class SubshellState(
         settings.updateSwipeDistance(distance)
     }
 
+    fun updateCommentPictureLoading(loading: CommentPictureLoading) {
+        settings.updateCommentPictureLoading(loading)
+    }
+
 
     fun updateHighlightNewComments(enabled: Boolean) {
         settings.updateHighlightNewComments(enabled)
@@ -6461,6 +6482,7 @@ class SubshellState(
         commentSwipeLeftAction = commentSwipeLeftAction,
         commentSwipeRightAction = commentSwipeRightAction,
         swipeDistance = swipeDistance,
+        commentPictureLoading = commentPictureLoading,
         highlightNewComments = highlightNewComments,
         showCommentAvatars = showCommentAvatars,
         topLevelCommentJumpButton = topLevelCommentJumpButton,
@@ -6563,6 +6585,7 @@ class SubshellState(
         commentSwipeLeftAction = settings.commentSwipeLeftAction
         commentSwipeRightAction = settings.commentSwipeRightAction
         swipeDistance = settings.swipeDistance
+        commentPictureLoading = settings.commentPictureLoading
         highlightNewComments = settings.highlightNewComments
         showCommentAvatars = settings.showCommentAvatars
         topLevelCommentJumpButton = settings.topLevelCommentJumpButton

@@ -165,6 +165,23 @@ enum class SwipeDistance(
     LONG(io.github.brealorg.subshell.R.string.swipe_distance_long, 104),
 }
 
+// ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1: pictures and GIFs in comments load
+// always (as before), only on an unmetered network (the signal video autoplay uses),
+// or when the reader taps them. Older backups get ALWAYS.
+enum class CommentPictureLoading(@androidx.annotation.StringRes val labelRes: Int) {
+    ALWAYS(io.github.brealorg.subshell.R.string.comment_picture_loading_always),
+    WIFI_ONLY(io.github.brealorg.subshell.R.string.comment_picture_loading_wifi_only),
+    TAP_TO_LOAD(io.github.brealorg.subshell.R.string.comment_picture_loading_tap),
+}
+
+// metered is null while the network is not known yet: "Wi-Fi only" waits.
+internal fun commentPicturesLoadAutomatically(setting: CommentPictureLoading, metered: Boolean?): Boolean =
+    when (setting) {
+        CommentPictureLoading.ALWAYS -> true
+        CommentPictureLoading.WIFI_ONLY -> metered == false
+        CommentPictureLoading.TAP_TO_LOAD -> false
+    }
+
 enum class CommentSwipeAction(@androidx.annotation.StringRes val labelRes: Int) {
     NONE( io.github.brealorg.subshell.R.string.comment_swipe_action_none),
     UPVOTE( io.github.brealorg.subshell.R.string.comment_swipe_action_upvote),
@@ -220,6 +237,7 @@ data class SubshellSettings(
     val commentSwipeLeftAction: CommentSwipeAction = CommentSwipeAction.UPVOTE,
     val commentSwipeRightAction: CommentSwipeAction = CommentSwipeAction.DOWNVOTE,
     val swipeDistance: SwipeDistance = SwipeDistance.STANDARD,
+    val commentPictureLoading: CommentPictureLoading = CommentPictureLoading.ALWAYS,
     val highlightNewComments: Boolean = true,
     // ISSUE22_COMMENT_AUTHOR_AVATARS_SETTING_V1
     val showCommentAvatars: Boolean = true,
@@ -335,6 +353,7 @@ data class SubshellSettings(
         COMMENT_SWIPE_LEFT_ACTION to commentSwipeLeftAction.name,
         COMMENT_SWIPE_RIGHT_ACTION to commentSwipeRightAction.name,
         SWIPE_DISTANCE to swipeDistance.name,
+        COMMENT_PICTURE_LOADING to commentPictureLoading.name,
         HIGHLIGHT_NEW_COMMENTS to highlightNewComments.toString(),
         SHOW_COMMENT_AVATARS to showCommentAvatars.toString(),
         TOP_LEVEL_COMMENT_JUMP_BUTTON to topLevelCommentJumpButton.toString(),
@@ -431,6 +450,7 @@ data class SubshellSettings(
         const val COMMENT_SWIPE_LEFT_ACTION = "comment_swipe_left_action"
         const val COMMENT_SWIPE_RIGHT_ACTION = "comment_swipe_right_action"
         const val SWIPE_DISTANCE = "swipe_distance"
+        const val COMMENT_PICTURE_LOADING = "comment_picture_loading"
         const val HIGHLIGHT_NEW_COMMENTS = "highlight_new_comments"
         const val SHOW_COMMENT_AVATARS = "show_comment_avatars"
         const val TOP_LEVEL_COMMENT_JUMP_BUTTON = "top_level_comment_jump_button"
@@ -544,6 +564,7 @@ data class SubshellSettings(
             COMMENT_SWIPE_LEFT_ACTION,
             COMMENT_SWIPE_RIGHT_ACTION,
             SWIPE_DISTANCE,
+            COMMENT_PICTURE_LOADING,
             HIGHLIGHT_NEW_COMMENTS,
             SHOW_COMMENT_AVATARS,
             TOP_LEVEL_COMMENT_JUMP_BUTTON,
@@ -762,6 +783,11 @@ data class SubshellSettings(
                     CommentSwipeAction.entries,
                 ),
                 swipeDistance = enumValue(SWIPE_DISTANCE, compatibleValues, SwipeDistance.entries),
+                commentPictureLoading = enumValue(
+                    COMMENT_PICTURE_LOADING,
+                    compatibleValues,
+                    CommentPictureLoading.entries,
+                ),
                 highlightNewComments = booleanValue(HIGHLIGHT_NEW_COMMENTS, compatibleValues),
                 showCommentAvatars = booleanValue(SHOW_COMMENT_AVATARS, compatibleValues),
                 topLevelCommentJumpButton = booleanValue(TOP_LEVEL_COMMENT_JUMP_BUTTON, compatibleValues),

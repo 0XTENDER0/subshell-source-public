@@ -3992,4 +3992,12 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="app_summary_on">På</string>
     <string name="app_summary_off">Av</string>
     <string name="app_summary_videos_muted">%1$s, uten lyd</string>
+    <string name="set_comment_picture_loading">Last inn bilder i kommentarer</string>
+    <string name="set_comment_picture_loading_description">Alltid, bare på Wi-Fi eller når du trykker på dem. På mobildata sparer Bare på Wi-Fi data i lange tråder.</string>
+    <string name="comment_picture_loading_always">Alltid</string>
+    <string name="comment_picture_loading_wifi_only">Bare på Wi-Fi</string>
+    <string name="comment_picture_loading_tap">Trykk for å laste inn</string>
+    <string name="comp_comment_picture_tap_to_load">Bilde, trykk for å laste inn</string>
+    <string name="comp_comment_gif_tap_to_load">GIF, trykk for å laste inn</string>
+    <string name="comp_load_comment_picture">Last inn</string>
 </resources>

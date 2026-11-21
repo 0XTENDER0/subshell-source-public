@@ -79,6 +79,8 @@ internal class SettingsState(
     initialCommentSwipeRightAction: CommentSwipeAction,
     initialSwipeDistance: io.github.brealorg.subshell.ui.SwipeDistance =
         io.github.brealorg.subshell.ui.SwipeDistance.STANDARD,
+    initialCommentPictureLoading: io.github.brealorg.subshell.ui.CommentPictureLoading =
+        io.github.brealorg.subshell.ui.CommentPictureLoading.ALWAYS,
     initialHighlightNewComments: Boolean,
     initialShowCommentAvatars: Boolean,
     initialTopLevelCommentJumpButton: Boolean,
@@ -186,6 +188,9 @@ internal class SettingsState(
         internal set
     // SWIPEDISTANCE01_THE_READER_PICKS_HOW_FAR_A_SWIPE_GOES_V1
     var swipeDistance by mutableStateOf(initialSwipeDistance)
+        internal set
+    // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1
+    var commentPictureLoading by mutableStateOf(initialCommentPictureLoading)
         internal set
     var highlightNewComments by mutableStateOf(initialHighlightNewComments)
     var showCommentAvatars by mutableStateOf(initialShowCommentAvatars)
@@ -404,6 +409,11 @@ internal class SettingsState(
     fun updateSwipeDistance(distance: io.github.brealorg.subshell.ui.SwipeDistance) {
         swipeDistance = distance
         persistPreference(SubshellSettings.SWIPE_DISTANCE, distance.name)
+    }
+
+    fun updateCommentPictureLoading(loading: io.github.brealorg.subshell.ui.CommentPictureLoading) {
+        commentPictureLoading = loading
+        persistPreference(SubshellSettings.COMMENT_PICTURE_LOADING, loading.name)
     }
 
     fun updateHighlightNewComments(enabled: Boolean) {

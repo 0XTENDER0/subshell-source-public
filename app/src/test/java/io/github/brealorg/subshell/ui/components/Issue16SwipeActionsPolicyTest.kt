@@ -112,6 +112,13 @@ class Issue16SwipeActionsPolicyTest {
         assertTrue(swipe.contains("state.animateTo(SwipeAnchor.SETTLED)"))
         assertTrue(swipe.contains("state.snapTo(SwipeAnchor.SETTLED)"))
         assertTrue(swipe.contains("HapticFeedbackType.LongPress"))
+        // SWIPEACTION04: past the anchor the row follows the finger through AnchoredDraggable's own overscroll hook.
+        assertTrue(swipe.contains("SWIPEACTION04_THE_ROW_FOLLOWS_THE_FINGER_PAST_ITS_ANCHOR_V1"))
+        assertTrue(swipe.contains("overscrollEffect = overshoot,"))
+        assertTrue(swipe.contains("SWIPEACTION05_THE_ROW_GOES_BACK_OVER_THE_ACTION_IT_RAN_V1"))
+        assertTrue(swipe.contains("SWIPEACTION06_NO_ANCHOR_DROPS_WHILE_THE_ROW_IS_OUT_V1"))
+        assertTrue(swipe.contains("SWIPEACTION07_A_SWITCHED_OFF_SIDE_IS_HELD_ONLY_ON_THE_WAY_BACK_V1"))
+        assertTrue(swipe.contains("SWIPEACTION07_THE_RAN_ACTION_STAYS_UNTIL_THE_ROW_RESTS_V1"))
         assertFalse(swipe.contains("confirmValueChange"))
         assertFalse(swipe.contains("SwipeToDismissBox("))
 

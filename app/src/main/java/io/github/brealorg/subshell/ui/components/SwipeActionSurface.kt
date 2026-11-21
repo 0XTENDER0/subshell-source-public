@@ -51,6 +51,19 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 // SWIPEACTION02_ANCHORED_DRAGGABLE_V1 (owner 2026-11-19): the row is moved by
 // Compose Foundation's AnchoredDraggable (Google's own anchor primitive, the
@@ -279,6 +292,77 @@ internal fun dispatchCommentSwipeAction(
     return true
 }
 
+// SWIPEACTION04_THE_ROW_FOLLOWS_THE_FINGER_PAST_ITS_ANCHOR_V1 (Pixel 11, 2026-11-20): the
+// row stopped at its action anchor (half its width) while the finger went on to the screen
+// edge, so for up to half a second nothing moved and the swipe looked stuck (measured from
+// a screen recording and getevent: the row came back within 14-136 ms of every release).
+// Past the anchor the row now follows the finger 1:1 up to the card's edge, through
+// AnchoredDraggable's own overscroll hook; the anchors, the threshold and the action on
+// release are unchanged, and the overshoot springs back with the row.
+internal class SwipeOvershoot(
+    private val scope: CoroutineScope,
+    private val rowOffset: () -> Float,
+) : OverscrollEffect {
+    var px by mutableFloatStateOf(0f)
+        private set
+    var limitPx = 0f
+    var reduceMotion = false
+    private var returning: Job? = null
+
+    override val isInProgress: Boolean
+        get() = px != 0f
+
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset,
+    ): Offset {
+        returning?.cancel()
+        returning = null
+        var dx = delta.x
+        // A finger heading back takes the overshoot in first, then moves the row.
+        if (px != 0f && dx != 0f && (dx > 0f) != (px > 0f)) {
+            val next = if (px > 0f) maxOf(0f, px + dx) else minOf(0f, px + dx)
+            dx -= next - px
+            px = next
+        }
+        val leftover = dx - performScroll(Offset(dx, 0f)).x
+        val offset = rowOffset().takeUnless { it.isNaN() } ?: 0f
+        // Only past an action anchor, on the side the row is already on.
+        if (leftover != 0f && offset != 0f && (leftover > 0f) == (offset > 0f)) {
+            px = (px + leftover).coerceIn(-limitPx, limitPx)
+        }
+        return delta
+    }
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity,
+    ) {
+        settle()
+        performFling(velocity)
+    }
+
+    /** Springs the overshoot back; it never waits for the row's own settle or return. */
+    fun settle() {
+        if (px == 0f || returning?.isActive == true) return
+        returning = scope.launch {
+            if (reduceMotion) {
+                px = 0f
+            } else {
+                animate(
+                    initialValue = px,
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                ) { value, _ -> px = value }
+            }
+        }
+    }
+}
+
 /** SWIPEDISTANCE01_THE_READER_PICKS_HOW_FAR_A_SWIPE_GOES_V1 */
 internal val LocalSwipeDistance =
     androidx.compose.runtime.compositionLocalOf { io.github.brealorg.subshell.ui.SwipeDistance.STANDARD }
@@ -309,8 +393,19 @@ internal fun SwipeActionSurface(
     val rowOffset by androidx.compose.runtime.remember(state) {
         androidx.compose.runtime.derivedStateOf { state.offset.takeUnless { it.isNaN() } ?: 0f }
     }
-    val leftAnchored = enabled && leftAction != null && (leftAction.enabled || rowOffset < 0f)
-    val rightAnchored = enabled && rightAction != null && (rightAction.enabled || rowOffset > 0f)
+    // SWIPEACTION06_NO_ANCHOR_DROPS_WHILE_THE_ROW_IS_OUT_V1 (Pixel 11, 2026-11-20, logged on
+    // the phone): a vote switches both vote swipes off while Reddit answers, about 50 ms
+    // after release. The side the row was not on lost its anchor, and changing the anchors
+    // cancelled the return and snapped the row home in one frame: a pause, then a jump.
+    // Both sides now keep their anchors until the row rests.
+    // SWIPEACTION07_A_SWITCHED_OFF_SIDE_IS_HELD_ONLY_ON_THE_WAY_BACK_V1 (review 2026-11-21):
+    // held for the return only, not under a finger: a finger on the row cannot pull it into
+    // a side whose action is off (SWIPEACTION03), except the side it is already on.
+    val dragInteractions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val dragged = dragInteractions.collectIsDraggedAsState()
+    val returning = rowOffset != 0f && !dragged.value
+    val leftAnchored = enabled && leftAction != null && (leftAction.enabled || rowOffset < 0f || returning)
+    val rightAnchored = enabled && rightAction != null && (rightAction.enabled || rowOffset > 0f || returning)
 
     // Read the latest actions through State holders: optimistic vote/save/hide
     // state recomposes the row while a swipe is in flight.
@@ -337,6 +432,13 @@ internal fun SwipeActionSurface(
     // width can be less than the chosen distance; a slow swipe must still be able to pass it.
     val thresholdPx = if (reach > 0f) minOf(chosenThresholdPx, reach * 0.8f) else chosenThresholdPx
     val latestThresholdPx = rememberUpdatedState(thresholdPx)
+    // SWIPEACTION04_THE_ROW_FOLLOWS_THE_FINGER_PAST_ITS_ANCHOR_V1
+    val overshootScope = rememberCoroutineScope()
+    val overshoot = remember(state, overshootScope) { SwipeOvershoot(overshootScope) { state.offset } }
+    SideEffect {
+        overshoot.limitPx = (widthPx - reach).coerceAtLeast(0f)
+        overshoot.reduceMotion = reduceMotion
+    }
     LaunchedEffect(state, reach, leftAnchored, rightAnchored) {
         state.updateAnchors(
             DraggableAnchors {
@@ -357,12 +459,27 @@ internal fun SwipeActionSurface(
     // out and later swipes dead. One loop now owns the return: it waits for the row to
     // rest at an action anchor with no finger on it, runs the action only if a new drag
     // got it there (so an interrupted return never votes twice), and retries the return.
-    val dragInteractions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val dragged = dragInteractions.collectIsDraggedAsState()
     val freshDrag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    LaunchedEffect(dragInteractions) {
+    // SWIPEACTION05_THE_ROW_GOES_BACK_OVER_THE_ACTION_IT_RAN_V1 (Pixel 11, 2026-11-20): a vote
+    // switches its action off while Reddit answers and flips "Upvote" to "Remove upvote",
+    // right as the row heads back. The background vanished while the row was still out (a
+    // dark gap), then the row came back: a double blink. The row now goes back over the
+    // action it ran, as it looked on release, and the live action shows again once it rests.
+    var returningOver by remember { androidx.compose.runtime.mutableStateOf<Pair<PhysicalSwipeSide, SwipeActionVisual>?>(null) }
+    // SWIPEACTION07_THE_RAN_ACTION_STAYS_UNTIL_THE_ROW_RESTS_V1 (review 2026-11-21): a grab
+    // on the way back no longer drops it; it goes when the row reaches rest.
+    LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { rowOffset == 0f }.collect { atRest -> if (atRest) returningOver = null }
+    }
+    LaunchedEffect(dragInteractions, overshoot) {
         dragInteractions.interactions.collect { interaction ->
-            if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) freshDrag.set(true)
+            when (interaction) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> freshDrag.set(true)
+                // A drag that ends any way at all (also cancelled) never leaves an overshoot behind.
+                is androidx.compose.foundation.interaction.DragInteraction.Stop,
+                is androidx.compose.foundation.interaction.DragInteraction.Cancel,
+                -> overshoot.settle()
+            }
         }
     }
     LaunchedEffect(state) {
@@ -385,6 +502,7 @@ internal fun SwipeActionSurface(
                     PhysicalSwipeSide.RIGHT -> latestRightAction.value
                 }
                 if (visual?.enabled == true) {
+                    returningOver = side to visual
                     when (side) {
                         PhysicalSwipeSide.LEFT -> latestOnLeft.value()
                         PhysicalSwipeSide.RIGHT -> latestOnRight.value()
@@ -432,11 +550,15 @@ internal fun SwipeActionSurface(
             val side by androidx.compose.runtime.remember(state) {
                 androidx.compose.runtime.derivedStateOf { swipeSideForOffset(rowOffset) }
             }
-            val visual = when (side) {
+            val ran = returningOver?.takeIf { it.first == side }?.second
+            val live = when (side) {
                 PhysicalSwipeSide.LEFT -> leftAction
                 PhysicalSwipeSide.RIGHT -> rightAction
                 null -> null
             }
+            // On the way back the row shows what it ran; under a finger, what a release would
+            // run now, or what it ran while that is still switched off.
+            val visual = if (dragged.value) live?.takeIf { it.enabled } ?: ran else ran ?: live
             if (visual != null && visual.enabled) {
                 Layout(
                     modifier = Modifier
@@ -468,7 +590,8 @@ internal fun SwipeActionSurface(
                     val edgePadding = 18.dp.roundToPx()
                     val gap = 8.dp.roundToPx()
                     // Read in the layout phase: dragging relayouts, it does not recompose.
-                    val revealed = state.offset.takeUnless { it.isNaN() }?.absoluteValue?.roundToInt() ?: 0
+                    val revealed = ((state.offset.takeUnless { it.isNaN() } ?: 0f) + overshoot.px)
+                        .absoluteValue.roundToInt()
                     val showLabel = swipeActionLabelFits(
                         revealedPx = revealed,
                         edgePaddingPx = edgePadding,
@@ -499,13 +622,17 @@ internal fun SwipeActionSurface(
             Modifier
                 .fillMaxWidth()
                 // Physical: never mirrored in RTL, like the drag (reverseDirection = false).
-                .absoluteOffset { IntOffset(state.offset.takeUnless { it.isNaN() }?.roundToInt() ?: 0, 0) }
+                .absoluteOffset {
+                    val row = state.offset.takeUnless { it.isNaN() } ?: 0f
+                    IntOffset((row + overshoot.px).roundToInt(), 0)
+                }
                 .anchoredDraggable(
                     state = state,
                     reverseDirection = false,
                     orientation = Orientation.Horizontal,
                     enabled = leftAnchored || rightAnchored,
                     interactionSource = dragInteractions,
+                    overscrollEffect = overshoot,
                     flingBehavior = AnchoredDraggableDefaults.flingBehavior(
                         state = state,
                         // The fling behaviour keeps its lambda: read the current distance.

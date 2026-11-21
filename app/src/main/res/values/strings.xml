@@ -7844,4 +7844,20 @@
     <string name="app_summary_off">Off</string>
     <!-- Used in: FirstRunSetup -->
     <string name="app_summary_videos_muted">%1$s, muted</string>
+    <!-- Used in: SettingsScreen -->
+    <string name="set_comment_picture_loading">Load pictures in comments</string>
+    <!-- Used in: SettingsScreen -->
+    <string name="set_comment_picture_loading_description">Always, Wi-Fi only or when you tap them. On mobile data, Wi-Fi only saves data in long threads.</string>
+    <!-- Used in: SettingsScreen -->
+    <string name="comment_picture_loading_always">Always</string>
+    <!-- Used in: SettingsScreen -->
+    <string name="comment_picture_loading_wifi_only">Wi-Fi only</string>
+    <!-- Used in: SettingsScreen -->
+    <string name="comment_picture_loading_tap">Tap to load</string>
+    <!-- Used in: CommentRemoteMedia -->
+    <string name="comp_comment_picture_tap_to_load">Picture, tap to load</string>
+    <!-- Used in: CommentRemoteMedia -->
+    <string name="comp_comment_gif_tap_to_load">GIF, tap to load</string>
+    <!-- Used in: CommentRemoteMedia -->
+    <string name="comp_load_comment_picture">Load</string>
 </resources>

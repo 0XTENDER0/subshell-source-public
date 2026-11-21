@@ -518,6 +518,11 @@ fun SubshellApp(
         CompositionLocalProvider(
             io.github.brealorg.subshell.ui.components.LocalCleanLinks provides state.cleanLinks,
             io.github.brealorg.subshell.ui.components.LocalSwipeDistance provides state.swipeDistance,
+            io.github.brealorg.subshell.ui.components.LocalCommentMediaPolicy provides
+                io.github.brealorg.subshell.ui.components.CommentMediaPolicy(
+                    loadAutomatically = state.commentPicturesLoadAutomatically,
+                    gifsPlay = state.videoAutoplayAllowed,
+                ),
             LocalModeratorToolsNavigation provides moderatorToolsNavigation,
             LocalModeratorToolsWorkspaceContent provides moderatorToolsWorkspaceContent,
             LocalModeratorReports provides moderatorReportsEntries,

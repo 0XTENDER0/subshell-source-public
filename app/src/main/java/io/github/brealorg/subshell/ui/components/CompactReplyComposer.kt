@@ -500,7 +500,11 @@ private fun ColumnScope.ComposerPreview(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            CommentContent(source = text)
+            // ISSUE310B_THE_SETTING_IS_FOR_COMMENTS_ONLY_V1: the reader's own picture in the
+            // preview of a reply they are writing always shows.
+            PicturesOutsideComments {
+                CommentContent(source = text)
+            }
         }
     }
 }

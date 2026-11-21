@@ -394,6 +394,10 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
     var networkSnapshot by mutableStateOf(VideoNetworkSnapshot())
         private set
 
+    /** ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1: the monitor has reported at least once. */
+    var networkSnapshotKnown by mutableStateOf(false)
+        private set
+
     var automaticVideoQuality by mutableStateOf(VideoQuality.HIGH)
         private set
 
@@ -1489,6 +1493,7 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
     }
 
     private fun onNetworkSnapshotChanged(snapshot: VideoNetworkSnapshot) {
+        networkSnapshotKnown = true
         if (networkSnapshot == snapshot) return
         networkSnapshot = snapshot
         preloadStatusControl.networkSnapshot = snapshot
@@ -1839,6 +1844,14 @@ fun ProvideVideoPlaybackCoordinator(
     val unmetered = coordinator.networkSnapshot.networkClass == VideoNetworkClass.UNMETERED
     LaunchedEffect(state, unmetered) {
         state.updateVideoNetworkUnmetered(unmetered)
+    }
+    // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1: the same network monitor; only a metered
+    // network holds comment pictures (offline they come from the cache).
+    // ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1: unvalidated mobile data still counts as
+    // metered, and nothing is known before the monitor's first report.
+    val metered = picturesNetworkMetered(coordinator.networkSnapshot, coordinator.networkSnapshotKnown)
+    LaunchedEffect(state, metered) {
+        state.updateMediaNetworkMetered(metered)
     }
     LaunchedEffect(appLocked) {
         if (!appLocked && resumeAfterUnlock) {

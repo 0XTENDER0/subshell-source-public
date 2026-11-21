@@ -88,6 +88,7 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("clean-links", "Media & links", "clean links tracking parameters utm fbclid remove tracking short long url privacy"),
     setting("reddit-link-handling", "Media & links", "Open Reddit links reddit links open links browser default Android app links supported domains"),
     setting("media-autoplay", "Media & links", "autoplay videos GIFs one visible media item"),
+    setting("comment-picture-loading", "Media & links", "load pictures in comments images GIFs mobile data Wi-Fi only tap to load data saver"),
     setting("media-muted", "Media & links", "start videos muted volume audio sound"),
     setting("media-loop", "Media & links", "loop videos repeat replay automatically automatic end"),
     setting("video-quality-wifi", "Media & links", "video quality Wi-Fi wifi unmetered adaptive ceiling"),

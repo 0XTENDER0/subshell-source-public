@@ -284,7 +284,7 @@ internal data class RedditInboxDataDto(
     val distinguished: String? = null,
     val replies: JsonElement? = null,
     // ISSUE8_INLINE_REDDIT_MEDIA_V1: comment replies can carry media.
-    @SerialName("media_metadata") val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
+    @SerialName("media_metadata") @Serializable(with = TolerantMediaMetadataSerializer::class) val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
 )
 
 

@@ -666,6 +666,17 @@ fun SettingsScreen(
             },
             onDismiss = { choiceDialogKey = null },
         )
+        "comment-picture-loading" -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.set_comment_picture_loading),
+            options = io.github.brealorg.subshell.ui.CommentPictureLoading.entries,
+            selected = state.commentPictureLoading,
+            label = { stringResource(it.labelRes) },
+            onSelect = { loading ->
+                state.updateCommentPictureLoading(loading)
+                choiceDialogKey = null
+            },
+            onDismiss = { choiceDialogKey = null },
+        )
         "media-autoplay" -> SettingsSingleChoiceDialog(
             title = stringResource(R.string.set_autoplay_videos_and_gifs),
             options = VideoAutoplay.entries,
@@ -2475,7 +2486,8 @@ fun SettingsScreen(
                     searchResult.isItemVisible("sensitive-media-previews") ||
                     searchResult.isItemVisible("show-nsfw-media") ||
                     searchResult.isItemVisible("sensitive-media-reddit-lab") ||
-                    searchResult.isItemVisible("media-autoplay")
+                    searchResult.isItemVisible("media-autoplay") ||
+                    searchResult.isItemVisible("comment-picture-loading")
                 ) {
                     item("media-preview-playback-title") { SettingsSection(stringResource(R.string.all_preview_playback)) }
                 }
@@ -2519,6 +2531,16 @@ fun SettingsScreen(
                         description = stringResource(R.string.set_always_wi_fi_only_or_never),
                         value = stringResource(state.videoAutoplay.labelRes),
                         onClick = { choiceDialogKey = "media-autoplay" },
+                    )
+                }
+                // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1
+                if (searchResult.isItemVisible("comment-picture-loading")) item("comment-picture-loading") {
+                    ValueSettingRow(
+                        icon = Symbols.Image,
+                        title = stringResource(R.string.set_comment_picture_loading),
+                        description = stringResource(R.string.set_comment_picture_loading_description),
+                        value = stringResource(state.commentPictureLoading.labelRes),
+                        onClick = { choiceDialogKey = "comment-picture-loading" },
                     )
                 }
                 // VIDEO05_VIDEO_SETTINGS_GROUP_V1 (#227): every video choice under one heading.
