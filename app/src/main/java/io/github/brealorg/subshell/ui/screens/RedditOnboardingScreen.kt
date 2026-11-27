@@ -175,14 +175,13 @@ internal fun RedditOnboardingScreen(
         configurationKnown = false
         configurationReadFailed = false
 
-        val result = runCatching {
-            withContext(Dispatchers.IO) {
-                configurationController.isConfigured()
-            }
-        }
+        // STARTUP02_A_CANCELLED_CONFIGURATION_READ_IS_NOT_A_FAILURE_V1: runCatching caught the
+        // cancellation of a read that Retry had replaced, and the old read then marked the new
+        // one failed.
+        val read = readRedditConfiguration { withContext(Dispatchers.IO) { configurationController.isConfigured() } }
 
-        configured = result.getOrDefault(false)
-        configurationReadFailed = result.isFailure
+        configured = read.getOrDefault(false)
+        configurationReadFailed = read.isFailure
         configurationKnown = true
     }
 
@@ -1551,4 +1550,13 @@ internal fun RedditLinkHandlingOnboardingScreen(
             }
         }
     }
+}
+
+/** STARTUP02_A_CANCELLED_CONFIGURATION_READ_IS_NOT_A_FAILURE_V1: a cancellation is rethrown. */
+internal suspend fun readRedditConfiguration(read: suspend () -> Boolean): Result<Boolean> = try {
+    Result.success(read())
+} catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    Result.failure(error)
 }

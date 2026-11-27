@@ -73,9 +73,29 @@ data class ContentFilters(
     val domains: Set<String> = emptySet(),
     val flairs: Set<String> = emptySet(),
     val scoped: Set<ScopedContentFilter> = emptySet(),
+    // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1 (#318): words or
+    // phrases matched against a community's own title and short description
+    // (CommunityTopics), and communities the reader keeps out of that match.
+    val topics: Set<String> = emptySet(),
+    val topicExceptions: Set<String> = emptySet(),
 ) {
     val size: Int
-        get() = words.size + communities.size + users.size + domains.size + flairs.size + scoped.size
+        get() = words.size + communities.size + users.size + domains.size + flairs.size + scoped.size + topics.size
+
+    fun addingTopic(rawValue: String): ContentFilters {
+        val value = normalizeTopicFilterValue(rawValue)
+        return if (value.isEmpty()) this else copy(topics = topics + value)
+    }
+
+    fun removingTopic(rawValue: String): ContentFilters = copy(topics = topics - normalizeTopicFilterValue(rawValue))
+
+    fun addingTopicException(rawCommunity: String): ContentFilters {
+        val community = normalizeContentFilterValue(ContentFilterType.COMMUNITY, rawCommunity)
+        return if (isValidContentFilterCommunity(community)) copy(topicExceptions = topicExceptions + community) else this
+    }
+
+    fun removingTopicException(rawCommunity: String): ContentFilters =
+        copy(topicExceptions = topicExceptions - normalizeContentFilterValue(ContentFilterType.COMMUNITY, rawCommunity))
 
     fun scopedEntries(type: ContentFilterType): List<ScopedContentFilter> =
         scoped.filter { rule -> rule.type == type }.sortedWith(compareBy({ it.community }, { it.value }))
@@ -156,7 +176,10 @@ data class ContentFilters(
             type.storageKey to encodeContentFilterEntries(entries(type)),
             type.scopedStorageKey to encodeScopedContentFilterEntries(scopedEntries(type)),
         )
-    }.toMap()
+    }.toMap() + mapOf(
+        CONTENT_FILTER_TOPICS_KEY to encodeContentFilterEntries(topics),
+        CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY to encodeContentFilterEntries(topicExceptions),
+    )
 
     private fun withEntries(type: ContentFilterType, entries: Set<String>): ContentFilters = when (type) {
         ContentFilterType.WORD -> copy(words = entries)
@@ -184,10 +207,99 @@ data class ContentFilters(
                         decodeScopedContentFilterEntries(type, values[type.scopedStorageKey].orEmpty())
                     }
                     .toSet(),
+                topics = values[CONTENT_FILTER_TOPICS_KEY].orEmpty().lineSequence()
+                    .map(::normalizeTopicFilterValue)
+                    .filter(String::isNotEmpty)
+                    .toCollection(linkedSetOf()),
+                topicExceptions = values[CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY].orEmpty().lineSequence()
+                    .map { normalizeContentFilterValue(ContentFilterType.COMMUNITY, it) }
+                    .filter(::isValidContentFilterCommunity)
+                    .toCollection(linkedSetOf()),
             )
         }
     }
 }
+
+// ISSUE318: stored and backed up beside the other filter lists, as settings
+// keys (BACKUP07: a backup without them leaves the lists as they are; an
+// empty one empties them). Sealed at rest by the content_filter_ prefix.
+const val CONTENT_FILTER_TOPICS_KEY = "content_filter_topics"
+const val CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY = "content_filter_topic_exceptions"
+
+/** Every key that holds a content filter list, for storage, backup and the free-text rule. */
+val CONTENT_FILTER_STORAGE_KEYS: List<String>
+    get() = ContentFilterType.entries.flatMap { type -> listOf(type.storageKey, type.scopedStorageKey) } +
+        listOf(CONTENT_FILTER_TOPICS_KEY, CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY)
+
+internal fun normalizeTopicFilterValue(rawValue: String): String =
+    contentFilterInputWithoutControlCharacters(rawValue).trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+/**
+ * ISSUE318_A_NEGATION_IS_NOT_A_TOPIC_V1: the first of [topics] that [text]
+ * (a community's title and short description) names as a whole word or
+ * phrase, or null. A mention after "no", "non", "not", "without", "free of"
+ * or "zero" (within a few words) does not count: measured on r/all, "No
+ * politics", "non-political" and "without the politics" were all such
+ * communities.
+ */
+internal fun topicFilterMatch(text: String, topics: Collection<String>): String? {
+    val lower = text.lowercase(Locale.ROOT)
+    return topics.firstOrNull { topic -> mentionsTopic(lower, topic) }
+}
+
+private fun mentionsTopic(text: String, topic: String): Boolean {
+    if (topic.isEmpty()) return false
+    var from = 0
+    while (true) {
+        val index = text.indexOf(topic, from)
+        if (index < 0) return false
+        val before = text.getOrNull(index - 1)
+        val after = text.getOrNull(index + topic.length)
+        // "non-political" is "non" + "political": a hyphen before the topic is
+        // a boundary, so the negation check below sees "non".
+        val startsAtBoundary = before == null || !before.isLetterOrDigit() || !topic.first().isLetterOrDigit()
+        val endsAtBoundary = after == null || !after.isLetterOrDigit() || !topic.last().isLetterOrDigit()
+        if (startsAtBoundary && endsAtBoundary && !negated(text.substring(0, index))) return true
+        from = index + 1
+    }
+}
+
+/**
+ * ISSUE318_A_COMMUNITYS_NAME_COUNTS_TOO_V1: the first of [topics] that
+ * [community] says it is about, in its title and short description ([text],
+ * when known) or inside its own name ("IndiaMemes", "Animemes"). Measured on
+ * 1 077 r/all and Popular communities: the name raised the share of Indian
+ * posts hidden by "india" from 42 % to 70 % with no new wrong hit. A name
+ * matches only a topic of [MIN_TOPIC_LETTERS_IN_A_NAME] letters or more
+ * ("desi" is inside "designporn") and not right after "no", "non", "not",
+ * "without" or "zero" ("NonPoliticalTwitter").
+ */
+internal fun communityTopicMatch(community: String, text: String?, topics: Collection<String>): String? =
+    text?.let { topicFilterMatch(it, topics) } ?: topicInCommunityName(community, topics)
+
+private fun topicInCommunityName(community: String, topics: Collection<String>): String? {
+    val name = community.lowercase(Locale.ROOT)
+    return topics.firstOrNull { topic -> nameMentions(name, topic.filter(Char::isLetterOrDigit)) }
+}
+
+private fun nameMentions(name: String, letters: String): Boolean {
+    if (letters.length < MIN_TOPIC_LETTERS_IN_A_NAME) return false
+    var index = name.indexOf(letters)
+    while (index >= 0) {
+        val before = name.substring(0, index)
+        if (NAME_NEGATIONS.none(before::endsWith)) return true
+        index = name.indexOf(letters, index + 1)
+    }
+    return false
+}
+
+internal const val MIN_TOPIC_LETTERS_IN_A_NAME = 5
+
+private val NAME_NEGATIONS = listOf("no", "non", "not", "without", "zero")
+
+private val TOPIC_NEGATION =Regex("""\b(no|non|not|without|zero|free of)\b[\s\-]*(?:\S+\s+){0,2}$""")
+
+private fun negated(textBefore: String): Boolean = TOPIC_NEGATION.containsMatchIn(textBefore.takeLast(40))
 
 fun contentFilterSummary(filters: ContentFilters): UiText = when (filters.size) {
     0 -> UiText.Resource(R.string.scr_no_active_filters)

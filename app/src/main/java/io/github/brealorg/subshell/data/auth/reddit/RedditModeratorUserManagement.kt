@@ -106,9 +106,11 @@ internal class RedditModeratorBannedUsersReader(
                     )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditBannedUsersResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditBannedUsersResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditBannedUsersResult.Failed(
@@ -206,9 +208,11 @@ internal class RedditModeratorMutedUsersReader(
                     )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditMutedUsersResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditMutedUsersResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditMutedUsersResult.Failed(
@@ -308,9 +312,11 @@ internal class RedditModeratorApprovedUsersReader(
                         )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditApprovedUsersResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditApprovedUsersResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditApprovedUsersResult.Failed(
@@ -388,9 +394,11 @@ internal class RedditModeratorUserWriter(
                         )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditModeratorUserMutationResult.Failed(
@@ -465,9 +473,11 @@ internal class RedditModeratorMuteWriter(
                         )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditModeratorUserMutationResult.Failed(
@@ -542,9 +552,11 @@ internal class RedditModeratorApprovalWriter(
                         )
                 }
             }
-            is AuthSessionResult.AuthorizationDenied ->
-                AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
+            // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+            // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+            is AuthSessionResult.AuthorizationDenied,
             AuthSessionResult.ReauthenticationRequired,
+            -> AuthenticatedRedditModeratorUserMutationResult.AuthorizationRequired
             AuthSessionResult.StorageFailure,
             AuthSessionResult.NoPendingCallback,
             -> AuthenticatedRedditModeratorUserMutationResult.Failed(

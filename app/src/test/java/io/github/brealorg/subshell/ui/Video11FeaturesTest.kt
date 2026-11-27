@@ -234,8 +234,9 @@ class Video11FeaturesTest {
 
     @Test
     fun theSmallWindowsPlayPauseIsTheReadersPause() {
-        assertEquals("Pause", pictureInPicturePlayPauseLabel(playing = true))
-        assertEquals("Play", pictureInPicturePlayPauseLabel(playing = false))
+        val resources = ApplicationProvider.getApplicationContext<android.app.Application>().resources
+        assertEquals("Pause", pictureInPicturePlayPauseLabel(playing = true, resources = resources))
+        assertEquals("Play", pictureInPicturePlayPauseLabel(playing = false, resources = resources))
 
         val state = SubshellState(initialVideoPictureInPicture = true)
         state.openMedia(video)

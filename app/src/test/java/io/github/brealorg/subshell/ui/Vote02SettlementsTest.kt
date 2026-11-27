@@ -110,7 +110,11 @@ class Vote02SettlementsTest {
         assertEquals(listOf("t3_aaa111"), sent.map { it.postFullname })
         assertEquals(PostVotePhase.AUTHORIZATION_REQUIRED, votes.uiState.value.phase)
         assertEquals("t3_aaa111", votes.uiState.value.postFullname)
-        assertFalse(state.postVoteControlEnabled(postA))
+        // A is still in flight: a new vote on it waits instead of being sent (VOTEQUEUE01;
+        // this used to read 'the control is off').
+        val sentBefore = requests.size
+        state.vote(postA, 1)
+        assertEquals(sentBefore, requests.size)
         assertEquals(0, state.effectivePostVote(postB))
         assertTrue(state.postVoteControlEnabled(postB))
     }
@@ -135,6 +139,9 @@ class Vote02SettlementsTest {
         )
 
         assertEquals(0, state.effectivePostVote(postA))
-        assertFalse(state.postVoteControlEnabled(postA))
+        // Still in flight: a further vote waits instead of being sent (VOTEQUEUE01).
+        val sentBefore = requests.size
+        state.vote(postA, 1)
+        assertEquals(sentBefore, requests.size)
     }
 }

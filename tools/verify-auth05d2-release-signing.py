@@ -75,10 +75,29 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
         env=environment,
     )
     if completed.returncode != 0:
+        refusal = keytool_password_refusal(command, completed.stdout + completed.stderr)
+        if refusal is not None:
+            raise SigningError(refusal)
         raise SigningError(
             "COMMAND_FAILED_" + Path(command[0]).name.upper().replace("-", "_")
         )
     return completed
+
+
+# SIGNPASS01_A_WRONG_PASSWORD_IS_NAMED_V1 (owner 2026-11-21: a mistyped password read as
+# COMMAND_FAILED_KEYTOOL at 1.0.5 and 1.0.6): keytool's own refusal is named. Only the
+# reason token is reported; keytool's output is never printed.
+def keytool_password_refusal(command: list[str], output: str) -> str | None:
+    if Path(command[0]).name != "keytool":
+        return None
+    text = output.lower()
+    if "password was incorrect" in text:
+        return "KEYSTORE_PASSWORD_REJECTED"
+    if "-keypass:file" in command and (
+        "cannot recover key" in text or "final block not properly padded" in text
+    ):
+        return "KEY_PASSWORD_REJECTED"
+    return None
 
 
 def atomic_json(path: Path, value: dict[str, object]) -> None:

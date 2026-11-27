@@ -60,6 +60,27 @@ internal object SettingsReviewNudgeStore {
         context.applicationContext.getSharedPreferences(NUDGE_PREFERENCES, Context.MODE_PRIVATE)
 }
 
+/**
+ * STARTUP02_A_NEW_INSTALL_STARTS_THE_SETTINGS_NUDGE_CLOCK_V1: [SettingsReviewNudge] runs only
+ * after the sign-in and setup screens are gone, when every install looks like an old one, so
+ * new installs were marked done and never nudged. The app starts the clock while the setup
+ * question is still open.
+ */
+internal fun startSettingsReviewClockForNewInstall(preferences: SharedPreferences, nowEpochMillis: Long) {
+    if (preferences.getBoolean(DONE_KEY, false) || preferences.contains(FIRST_RUN_AT_KEY)) return
+    preferences.edit().putLong(FIRST_RUN_AT_KEY, nowEpochMillis).apply()
+}
+
+/** STARTUP02: composed before the sign-in and setup screens return early. */
+@Composable
+internal fun SettingsReviewNewInstallClock(state: SubshellState, clock: () -> Long = System::currentTimeMillis) {
+    if (!state.commentActionOnboardingVisible) return
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        startSettingsReviewClockForNewInstall(SettingsReviewNudgeStore.preferences(context), clock())
+    }
+}
+
 @Composable
 internal fun SettingsReviewNudge(
     state: SubshellState,

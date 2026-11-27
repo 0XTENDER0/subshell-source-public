@@ -120,13 +120,17 @@ class Step3MediaSettingsAndViewerComposeTest {
     fun theMediaCacheIsClearedOnlyAfterAsking() {
         ensureWorkManagerInitialized(context)
         val server = cacheSomeMedia()
+        // ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: a cached picture is shown and cleared with video.
+        val pictures = io.github.brealorg.subshell.offline.OfflineImageStore.forImageCache(context)
+        pictures.write("https://i.redd.it/step3-cache.png", ByteArray(4_096) { 1 })
         try {
             showMediaSettings()
             scrollTo("Media cache")
             val cached = VideoMediaDataSource.cacheStatus(context)
             assertTrue("the clip is in the media cache", cached.bytesUsed > 0L)
             // The row shows what the cache holds.
-            composeRule.waitUntil(10_000) { exists(videoMediaCacheSummary(cached)) }
+            composeRule.waitUntil(10_000) { exists(videoMediaCacheSummary(cached), substring = true) }
+            assertTrue(exists("Pictures 4 KB of 512 MB", substring = true))
             assertTrue(VideoMediaDataSource.cacheStatus(context).bytesUsed > 0L)
 
             clickFirst(hasText("Clear") and hasClickAction())
@@ -149,8 +153,10 @@ class Step3MediaSettingsAndViewerComposeTest {
             composeRule.waitUntil(10_000) { exists("Cache cleared", substring = true) }
 
             assertEquals(0L, VideoMediaDataSource.cacheStatus(context).bytesUsed)
+            assertEquals(0L, pictures.sizeBytes())
         } finally {
             server.stop(0)
+            pictures.clear()
         }
     }
 

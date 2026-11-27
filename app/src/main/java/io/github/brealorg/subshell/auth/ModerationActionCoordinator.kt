@@ -113,6 +113,10 @@ internal class ModerationActionCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             pendingRequest = request
@@ -442,9 +446,13 @@ internal class ModerationActionCoordinator(
             val result = try {
                 configuredWriter.mutate(request)
             } catch (cancelled: CancellationException) {
-                if (queueDisposition) {
-                    onRollback(request)
-                }
+                // MODAUDIT01_A_CANCELLED_WRITE_IS_AN_UNKNOWN_OUTCOME_V1 (code review
+                // 2026-11-24): the request may have reached Reddit. It was rolled back and
+                // left SENDING, which kept every later action refused; it is read back and
+                // ends as an unknown outcome, as report/content-control do.
+                pendingRequest = null
+                mutableUiState.value = failure(request, RedditModeratorActionFailureKind.OUTCOME_UNKNOWN)
+                onReconcile(request)
                 throw cancelled
             } catch (error: Exception) {
                 // LOW10_UNEXPECTED_WRITE_ERROR_IS_UNKNOWN_OUTCOME_V1 (OCB-589): the
@@ -458,6 +466,14 @@ internal class ModerationActionCoordinator(
                         localKind = LocalFailureKind.UNKNOWN,
                     ).withExceptionClass(error),
                 )
+            }
+            // MODAUDIT01_A_SWITCH_DURING_A_MODERATOR_WRITE_TOUCHES_NOTHING_V1 (code review
+            // 2026-11-24): approve/remove/spam re-check the account after the write, as
+            // report and content-control do; the answer belongs to an account no longer shown.
+            if (activeAccountStableId()?.trim() != request.accountStableId) {
+                pendingRequest = null
+                mutableUiState.value = failure(request, RedditModeratorActionFailureKind.ACCOUNT_CHANGED)
+                return
             }
             when (result) {
                 is AuthenticatedRedditModerationActionResult.Updated -> {

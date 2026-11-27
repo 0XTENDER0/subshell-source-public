@@ -12,10 +12,16 @@ import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal interface RedditPeopleSearchPageSource {
+    /**
+     * [lookUpExactName]: also look the query up as a whole username when Reddit's search missed it
+     * (PEOPLESEARCH_AN_EXACT_NAME_IS_ALWAYS_FOUND_V1); a suggestion while typing does not (one more
+     * request per pause, mostly 404s: SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1).
+     */
     suspend fun page(
         searchQuery: String,
         cursor: String?,
         limit: Int,
+        lookUpExactName: Boolean = true,
     ): NetworkResult<NetworkPage<RedditPeopleSearchItem>>
 }
 
@@ -26,6 +32,7 @@ internal class RedditPeopleSearchNetworkDataSource(
         searchQuery: String,
         cursor: String?,
         limit: Int,
+        lookUpExactName: Boolean,
     ): NetworkResult<NetworkPage<RedditPeopleSearchItem>> {
         val found = httpClient.getJson(
             request = redditPeopleSearchJsonRequest(
@@ -35,7 +42,7 @@ internal class RedditPeopleSearchNetworkDataSource(
             ),
             deserializer = RedditPeopleSearchListingDto.serializer(),
         ).map(RedditPeopleSearchListingDto::toNetworkPage)
-        if (found !is NetworkResult.Success || !cursor.isNullOrBlank()) return found
+        if (found !is NetworkResult.Success || !cursor.isNullOrBlank() || !lookUpExactName) return found
         val exact = exactUsernameOrNull(searchQuery) ?: return found
         if (found.value.items.any { item -> item.username.equals(exact, ignoreCase = true) }) return found
         // PEOPLESEARCH_AN_EXACT_NAME_IS_ALWAYS_FOUND_V1 (Pixel 11, 2026-11-15): Reddit's

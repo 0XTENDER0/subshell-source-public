@@ -8,12 +8,10 @@ import io.github.brealorg.subshell.data.RedditAccountHistoryKind
 import io.github.brealorg.subshell.data.RepositoryLoadOperation
 import io.github.brealorg.subshell.data.RepositoryPageRequest
 import io.github.brealorg.subshell.data.auth.AuthProfileHistoryCapability
-import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditAccountHistoryFailureKind
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditAccountHistoryUpdateResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditAccountHistoryUpdater
 import io.github.brealorg.subshell.data.auth.KeyedMutex
-import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.network.NetworkEndpoint
 import io.github.brealorg.subshell.data.network.SubshellHttpClient
@@ -87,26 +85,20 @@ internal class RedditAccountHistoryUpdater(
                 )
             }
 
-            val session = when (val authResult = capability.ensureAuthorized(account)) {
-                is AuthSessionResult.Authenticated -> authResult.session
-                AuthSessionResult.ReauthenticationRequired ->
+            val session = when (val access = capability.ensureAuthorized(account).historyReadSession()) {
+                is HistoryReadSession.Ready -> access.session
+                HistoryReadSession.AuthorizationRequired ->
                     return@withLock AuthenticatedRedditAccountHistoryUpdateResult.AuthorizationRequired
-                is AuthSessionResult.EndpointFailure ->
+                is HistoryReadSession.Failed ->
                     return@withLock failed(
-                        kind = AuthenticatedRedditAccountHistoryFailureKind.SESSION,
-                        retryable = authResult.result.accountHistoryRetryable(),
+                        kind = if (access.storage) {
+                            AuthenticatedRedditAccountHistoryFailureKind.STORAGE
+                        } else {
+                            AuthenticatedRedditAccountHistoryFailureKind.SESSION
+                        },
+                        retryable = access.retryable,
+                        details = access.details,
                     )
-                AuthSessionResult.StorageFailure ->
-                    return@withLock failed(
-                        kind = AuthenticatedRedditAccountHistoryFailureKind.STORAGE,
-                        retryable = true,
-                    )
-                AuthSessionResult.NoPendingCallback,
-                AuthSessionResult.ClientConfigurationMismatch,
-                is AuthSessionResult.AuthorizationDenied,
-                -> return@withLock failed(
-                    AuthenticatedRedditAccountHistoryFailureKind.SESSION,
-                )
             }
 
             val request = RepositoryPageRequest(
@@ -196,13 +188,6 @@ internal class RedditAccountHistoryUpdater(
             retryable = retryable,
             details = details,
         )
-}
-
-private fun OAuthEndpointResult<Nothing>.accountHistoryRetryable(): Boolean = when (this) {
-    is OAuthEndpointResult.HttpFailure -> retryable
-    is OAuthEndpointResult.TransportFailure -> retryable
-    is OAuthEndpointResult.ProtocolFailure -> false
-    is OAuthEndpointResult.Success -> false
 }
 
 internal const val REDDIT_ACCOUNT_HISTORY_PAGE_SIZE = 25

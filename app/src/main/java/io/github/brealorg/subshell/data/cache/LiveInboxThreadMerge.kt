@@ -40,7 +40,9 @@ internal fun mergeAppendedInboxItem(existing: InboxItem, incoming: InboxItem): I
  */
 internal fun mergeRefreshedInboxItem(stored: InboxItem, fresh: InboxItem): InboxItem {
     if (stored.kind != ActivityKind.MESSAGE || fresh.kind != ActivityKind.MESSAGE) return fresh
-    val conversation = (stored.conversation + fresh.conversation)
+    // INBOXAUDIT01_A_REFRESHED_MESSAGE_IS_REDDITS_CURRENT_ONE_V1 (code review 2026-11-24): a message
+    // in both copies is taken from Reddit's (fresh first), not as it was stored.
+    val conversation = (fresh.conversation + stored.conversation)
         .distinctBy(MessageBubble::id)
         .sortedWith(
             compareBy<MessageBubble> { bubble -> bubble.createdEpochSeconds ?: 0L }

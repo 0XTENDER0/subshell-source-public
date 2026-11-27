@@ -475,6 +475,9 @@ private fun RedditInboxThingDto.toInboxProjection(
             ?: "Reddit activity"
         ActivityKind.MESSAGE,
         ActivityKind.MOD,
+        // ISSUE322: never read from Reddit (the app's own rows).
+        ActivityKind.COMMUNITY_POSTS,
+        ActivityKind.COMMUNITY_COMMENTS,
         -> subject ?: "Reddit message"
     }
     val targetPostId = resolvePostId()

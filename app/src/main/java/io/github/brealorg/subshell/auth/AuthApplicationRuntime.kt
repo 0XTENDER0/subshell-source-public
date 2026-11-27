@@ -129,6 +129,8 @@ internal data class AuthApplicationRuntime(
     val redditCommunityPinnedPostsLoader: AuthenticatedRedditCommunityPinnedPostsLoader? = null,
     // ISSUE239_NEW_POSTS_IN_A_WATCHED_COMMUNITY_V1
     val redditCommunityNewPostsLoader: AuthenticatedRedditCommunityNewPostsLoader? = null,
+    // ISSUE319_A_RANDOM_COMMUNITY_IS_DRAWN_FROM_SEVERAL_SOURCES_V1
+    val redditRandomCommunityLoader: RandomCommunitySource? = null,
     // WIKI01A1_RUNTIME_COMMUNITY_WIKI_READ_V1
     val communityWikiReadAuthorizer: AuthContextualCapabilityAuthorizer? = null,
     val communityWikiReadClientMode: OAuthClientMode? = null,
@@ -1445,6 +1447,7 @@ internal object AuthApplicationRuntimeFactory {
             redditCommunityInfoLoader = readLoaders.redditCommunityInfoLoader,
             redditCommunityPinnedPostsLoader = readLoaders.redditCommunityPinnedPostsLoader,
             redditCommunityNewPostsLoader = readLoaders.redditCommunityNewPostsLoader,
+            redditRandomCommunityLoader = readLoaders.redditRandomCommunityLoader,
             // MOD01A1_RUNTIME_MODERATION_READ_WIRING_V1
             redditModerationLoader = moderation.redditModerationLoader,
             // MODERATION02A4_RUNTIME_MOD_LOG_READ_WIRING_V1

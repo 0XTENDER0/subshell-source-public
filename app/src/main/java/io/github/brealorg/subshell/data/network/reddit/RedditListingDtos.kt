@@ -12,6 +12,7 @@ import io.github.brealorg.subshell.model.MediaFormat
 import io.github.brealorg.subshell.model.Poll
 import io.github.brealorg.subshell.model.PollOption
 import io.github.brealorg.subshell.model.Post
+import io.github.brealorg.subshell.model.ScaledImage
 import io.github.brealorg.subshell.model.PostKind
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -235,6 +236,8 @@ internal data class RedditPreviewDto(
 @Serializable
 internal data class RedditPreviewImageDto(
     val source: RedditPreviewImageSourceDto? = null,
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+    val resolutions: List<RedditPreviewImageSourceDto> = emptyList(),
     val variants: RedditPreviewImageVariantsDto = RedditPreviewImageVariantsDto(),
 )
 
@@ -510,6 +513,9 @@ internal fun RedditPostDataDto.toPost(nowEpochSeconds: Long): Post {
                 remoteImageUri = remoteImageUrl,
                 caption = caption,
                 outboundUrl = outboundUrl,
+                scaledImages = metadata.previews.mapNotNull { copy ->
+                    scaledImage(copy.url, copy.width)
+                },
             )
         }
     val kind = when {
@@ -592,6 +598,15 @@ internal fun RedditPostDataDto.toPost(nowEpochSeconds: Long): Post {
             null -> 0
         },
         remoteImageUri = imageUrl,
+        // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: Reddit's copies of
+        // a still image; a GIF, video or gallery shows something else.
+        scaledImages = if (kind == PostKind.IMAGE || kind == PostKind.LINK) {
+            preview?.images?.firstOrNull()?.resolutions.orEmpty().mapNotNull { copy ->
+                scaledImage(copy.url, copy.width)
+            }
+        } else {
+            emptyList()
+        },
         videoWidth = if (kind == PostKind.VIDEO) {
             previewSource?.width?.takeIf { it > 0 }
                 ?: redditVideo?.width?.takeIf { it > 0 }
@@ -673,6 +688,7 @@ private fun RedditCrosspostParentDto.toCrosspostPreview(
         spoiler = sourcePost.spoiler,
         nsfw = sourcePost.nsfw,
         remoteImageUri = sourcePost.remoteImageUri,
+        scaledImages = sourcePost.scaledImages,
         videoWidth = sourcePost.videoWidth,
         videoHeight = sourcePost.videoHeight,
         externalUrl = sourcePost.externalUrl,
@@ -888,4 +904,11 @@ internal fun redditPostIsRemoved(removed: Boolean?, removedByCategory: String?):
     if (removed != null) return removed
     val category = removedByCategory?.trim()?.lowercase()?.takeIf(String::isNotEmpty) ?: return false
     return category != "deleted" && category != "author"
+}
+
+/** ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: one usable scaled copy, HTTPS only. */
+private fun scaledImage(url: String?, width: Int?): ScaledImage? {
+    val usableWidth = width?.takeIf { it > 0 } ?: return null
+    val uri = url?.decodeRedditUrlEntities()?.httpsUrlOrNull() ?: return null
+    return ScaledImage(uri = uri, width = usableWidth)
 }

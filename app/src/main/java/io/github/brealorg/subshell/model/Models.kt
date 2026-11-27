@@ -110,7 +110,17 @@ data class GalleryItem(
     val localMediaMimeType: String? = null,
     val caption: String = "",
     val outboundUrl: String = "",
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: media_metadata's p.
+    val scaledImages: List<ScaledImage> = emptyList(),
 )
+
+/**
+ * ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: one of the scaled copies
+ * Reddit sends with an image (preview resolutions, media_metadata p), 108 to
+ * 1080 px wide. Cards show one; the viewer, share and save keep the original.
+ */
+@Immutable
+data class ScaledImage(val uri: String, val width: Int)
 
 @Immutable
 data class CrosspostPreview(
@@ -140,6 +150,8 @@ data class CrosspostPreview(
     val permalink: String? = null,
     // ISSUE44_POST_FLAIR_RICHTEXT_V1
     val flairRichText: List<FlairRichTextSegment> = emptyList(),
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+    val scaledImages: List<ScaledImage> = emptyList(),
 )
 
 @Immutable
@@ -250,6 +262,9 @@ data class Post(
     // AutoModerator or Reddit (not deleted by its author); Reddit tells only
     // moderators, and only they see the mark.
     val removed: Boolean = false,
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: Reddit's scaled copies
+    // of remoteImageUri (image and link posts only).
+    val scaledImages: List<ScaledImage> = emptyList(),
 )
 
 @Immutable
@@ -321,6 +336,10 @@ enum class ActivityKind {
     MESSAGE,
     MOD,
     POST_REPLY,
+    // ISSUE322: rows Subshell keeps itself (never read from or written to Reddit or the cache);
+    // added last so stored kinds keep their places.
+    COMMUNITY_POSTS,
+    COMMUNITY_COMMENTS,
 }
 
 @Immutable

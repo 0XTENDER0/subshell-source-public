@@ -1,5 +1,7 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.offline.IMAGE_DISK_CACHE_MAX_BYTES
+import io.github.brealorg.subshell.offline.OfflineImageStore
 import io.github.brealorg.subshell.ui.UiText
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
@@ -79,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.backup.BackupProtection
@@ -104,6 +107,7 @@ import io.github.brealorg.subshell.shortcuts.rememberLauncherShortcutsEnabled
 import io.github.brealorg.subshell.ui.app.predictiveBackPage
 import io.github.brealorg.subshell.ui.app.rememberPredictiveBackPage
 import io.github.brealorg.subshell.ui.app.rememberRedditFavoriteSyncEnabled
+import io.github.brealorg.subshell.media.formatVideoMediaCacheBytes
 import io.github.brealorg.subshell.media.videoMediaCacheSummary
 import io.github.brealorg.subshell.ui.ChromeBehavior
 import io.github.brealorg.subshell.ui.CodeFont
@@ -265,6 +269,9 @@ fun SettingsScreen(
     var accountLogoutFailed by remember { mutableStateOf(false) }
     val cacheScope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
+    // ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: the picture cache, shown and cleared with video.
+    val imageDiskCache = remember(appContext) { OfflineImageStore.forImageCache(appContext) }
+    var imageCacheBytes by remember { mutableStateOf<Long?>(null) }
     // LOWUI4C_LEGACY_DOWNLOADS_CAN_ONLY_BE_DELETED_V1 (OCB-108): the download
     // system is retired; Settings only offers to delete what an older build
     // downloaded, read on IO when Settings opens and after a delete.
@@ -439,6 +446,7 @@ fun SettingsScreen(
         }
         mediaCacheStatus = status.getOrNull()
         mediaCacheReadFailed = status.isFailure
+        imageCacheBytes = runCatching { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
         redReaderCompatibilityConfigured = runCatching {
             withContext(Dispatchers.IO) {
                 redditCompatibilityConfiguration.isConfigured()
@@ -480,6 +488,23 @@ fun SettingsScreen(
             filters = state.contentFilters,
             onAdd = state::addContentFilter,
             onRemove = state::removeContentFilter,
+            onBack = returnToSettings,
+            modifier = pageModifier,
+            // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1
+            topicActions = TopicFilterActions(
+                onAdd = state::addTopicFilter,
+                onRemove = state::removeTopicFilter,
+                onKeepOut = state::keepCommunityOutOfTopicFilter,
+                onLetHide = state::letTopicFilterHideCommunity,
+            ),
+            joinedCommunities = io.github.brealorg.subshell.topics.CommunityTopics.joined,
+        )
+        return
+    }
+
+    if (destination == SettingsDestination.THEME_COLOURS) {
+        ThemeColoursSettingsScreen(
+            state = state,
             onBack = returnToSettings,
             modifier = pageModifier,
         )
@@ -550,7 +575,11 @@ fun SettingsScreen(
         if (activeProductAccount == null || !state.activeAccountIsAuthenticated) add("export-reddit-data")
         if (legacyDownloadStatus?.hasDownloads != true && downloadOperationMessage == null) add("download-storage")
     }
-    val searchResult = remember(query, searchHiddenKeys) { settingsSearchResult(query, searchHiddenKeys) }
+    // SEARCHAUDIT01_SETTINGS_SEARCH_FINDS_THE_SHOWN_TITLES_V1: the titles in the app's language too.
+    val settingsResources = LocalResources.current
+    val searchResult = remember(query, searchHiddenKeys, settingsResources) {
+        settingsSearchResult(query, searchHiddenKeys, shownTitle = settingsResources::getString)
+    }
     val searchHasVisibleMatches = searchResult.hasMatches &&
         (BuildConfig.DEBUG || searchResult.itemKeys.any { it != "feed-state" })
 
@@ -565,17 +594,6 @@ fun SettingsScreen(
                 onDismiss = { choiceDialogKey = null },
             )
         }
-        "appearance-theme" -> SettingsSingleChoiceDialog(
-            title = stringResource(R.string.set_theme),
-            options = ThemeChoice.entries,
-            selected = state.themeChoice,
-            label = { it.label },
-            onSelect = { choice ->
-                state.updateThemeChoice(choice)
-                choiceDialogKey = null
-            },
-            onDismiss = { choiceDialogKey = null },
-        )
         "appearance-ui-size" -> SettingsSingleChoiceDialog(
             title = stringResource(R.string.set_ui_size),
             options = AppUiScale.entries,
@@ -632,17 +650,6 @@ fun SettingsScreen(
             label = { stringResource(it.labelRes) },
             onSelect = { mode ->
                 state.updateVoteControlMode(mode)
-                choiceDialogKey = null
-            },
-            onDismiss = { choiceDialogKey = null },
-        )
-        "appearance-vote-colours" -> SettingsSingleChoiceDialog(
-            title = stringResource(R.string.set_vote_colours),
-            options = VoteColorPalette.entries,
-            selected = state.voteColorPalette,
-            label = { stringResource(it.labelRes) },
-            onSelect = { palette ->
-                state.updateVoteColorPalette(palette)
                 choiceDialogKey = null
             },
             onDismiss = { choiceDialogKey = null },
@@ -757,12 +764,12 @@ fun SettingsScreen(
         // M3225_LONG_SINGLE_CHOICE_IS_A_VALUE_ROW_V1 (#225, owner): long or many
         // options are a value row with this radio dialog, not chips.
         "random-nsfw-community" -> SettingsSingleChoiceDialog(
-            title = stringResource(R.string.set_random_nsfw_community),
-            options = io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.entries,
-            selected = state.randomNsfwCommunityPlacement,
+            title = stringResource(R.string.set_random_community),
+            options = io.github.brealorg.subshell.ui.RandomCommunityPlacement.entries,
+            selected = state.randomCommunityPlacement,
             label = { stringResource(it.labelRes) },
             onSelect = { placement ->
-                state.updateRandomNsfwCommunityPlacement(placement)
+                state.updateRandomCommunityPlacement(placement)
                 choiceDialogKey = null
             },
             onDismiss = { choiceDialogKey = null },
@@ -1314,9 +1321,11 @@ fun SettingsScreen(
                         cacheScope.launch {
                             val result = runCatching {
                                 withContext(Dispatchers.IO) {
+                                    imageDiskCache.clear()
                                     VideoMediaDataSource.clearCache(appContext)
                                 }
                             }
+                            imageCacheBytes = runCatching { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
                             result.onSuccess { clearResult ->
                                 mediaCacheStatus = clearResult.after
                                 mediaCacheReadFailed = false
@@ -1782,13 +1791,13 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "resume-feed-position-start" },
                     )
                 }
-                // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: off by default, only while NSFW is shown.
-                if (state.showNsfwPosts && searchResult.isItemVisible("random-nsfw-community")) item("random-nsfw-community") {
+                // ISSUE211/ISSUE319: off by default; the NSFW button follows Show NSFW posts.
+                if (searchResult.isItemVisible("random-nsfw-community")) item("random-nsfw-community") {
                     ValueSettingRow(
                         icon = Symbols.Shuffle,
-                        title = stringResource(R.string.set_random_nsfw_community),
-                        description = stringResource(R.string.set_where_a_button_opens_a_random_nsfw),
-                        value = stringResource(state.randomNsfwCommunityPlacement.labelRes),
+                        title = stringResource(R.string.set_random_community),
+                        description = stringResource(R.string.set_where_buttons_open_a_random_community),
+                        value = stringResource(state.randomCommunityPlacement.labelRes),
                         onClick = { choiceDialogKey = "random-nsfw-community" },
                     )
                 }
@@ -1905,11 +1914,11 @@ fun SettingsScreen(
                 )
             ) {
                 item("appearance-title") { SettingsSection(stringResource(settingsSectionTitle(destination, R.string.all_appearance))) }
-                if (listOf("ui-size", "text-size", "vote-controls").any(searchResult::isItemVisible)) {
-                    item("size-title") { SettingsSection(stringResource(R.string.all_size)) }
+                // ISSUE317_APPEARANCE_IS_REGROUPED_V1 (#317): Size & text, Voting, then Theme &
+                // colours as its own page; the Colours & fonts section is gone.
+                if (listOf("ui-size", "text-size", "code-font").any(searchResult::isItemVisible)) {
+                    item("size-title") { SettingsSection(stringResource(R.string.set_section_size_text)) }
                 }
-                // ISSUE278_UI_SIZE_SCALES_THE_WHOLE_APP_V1 (owner): one size for the
-                // whole interface, grouped with the other size choices.
                 if (searchResult.isItemVisible("ui-size")) item("ui-size") {
                     ValueSettingRow(
                         icon = Symbols.ZoomIn,
@@ -1930,6 +1939,18 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "appearance-text-size" },
                     )
                 }
+                if (searchResult.isItemVisible("code-font")) item("code-font") {
+                    ValueSettingRow(
+                        icon = Symbols.Code,
+                        title = stringResource(R.string.set_code_font),
+                        description = stringResource(R.string.set_used_by_inline_code_and_fenced_code),
+                        value = state.codeFont.typefaceName,
+                        onClick = { choiceDialogKey = "appearance-code-font" },
+                    )
+                }
+                if (searchResult.isItemVisible("vote-controls")) {
+                    item("voting-title") { SettingsSection(stringResource(R.string.set_section_voting)) }
+                }
                 if (searchResult.isItemVisible("vote-controls")) item("vote-controls") {
                     ValueSettingRow(
                         icon = Symbols.ThumbUp,
@@ -1939,50 +1960,20 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "appearance-vote-controls" },
                     )
                 }
-                if (listOf("theme", "dynamic", "vote-colours", "code-font").any(searchResult::isItemVisible)) {
-                    item("colours-title") { SettingsSection(stringResource(R.string.all_colours_fonts)) }
+                if (searchResult.isItemVisible("theme-colours")) {
+                    item("colours-title") { SettingsSection(stringResource(R.string.set_section_colours)) }
                 }
-                if (searchResult.isItemVisible("theme")) item("theme") {
+                if (searchResult.isItemVisible("theme-colours")) item("theme-colours") {
+                    val colours = when {
+                        state.dynamicColor && dynamicColorSupported() -> stringResource(R.string.theme_colour_wallpaper_short)
+                        else -> stringResource(state.themePalette.colour.labelRes)
+                    }
                     ValueSettingRow(
                         icon = Symbols.Palette,
-                        title = stringResource(R.string.set_theme),
-                        description = stringResource(R.string.set_follow_the_system_or_use_light_dark),
-                        value = state.themeChoice.label,
-                        onClick = { choiceDialogKey = "appearance-theme" },
-                    )
-                }
-                if (searchResult.isItemVisible("dynamic")) item("dynamic") {
-                    ToggleRow(
-                        icon = Symbols.Palette,
-                        title = stringResource(R.string.set_dynamic_colour),
-                        // SETTINGSREVIEW01_DYNAMIC_COLOUR_ON_BY_DEFAULT_V1: the
-                        // device palette exists from Android 12.
-                        description = if (dynamicColorSupported()) {
-                            stringResource(R.string.all_use_the_device_palette_instead_of_subshell)
-                        } else {
-                            stringResource(R.string.all_needs_android_12_or_later)
-                        },
-                        checked = state.dynamicColor && dynamicColorSupported(),
-                        onCheckedChange = state::updateDynamicColor,
-                        enabled = dynamicColorSupported(),
-                    )
-                }
-                if (searchResult.isItemVisible("vote-colours")) item("vote-colours") {
-                    ValueSettingRow(
-                        icon = Symbols.Palette,
-                        title = stringResource(R.string.set_vote_colours),
-                        description = stringResource(R.string.set_theme_accent_or_red_upvotes_and_blue),
-                        value = stringResource(state.voteColorPalette.labelRes),
-                        onClick = { choiceDialogKey = "appearance-vote-colours" },
-                    )
-                }
-                if (searchResult.isItemVisible("code-font")) item("code-font") {
-                    ValueSettingRow(
-                        icon = Symbols.Code,
-                        title = stringResource(R.string.set_code_font),
-                        description = stringResource(R.string.set_used_by_inline_code_and_fenced_code),
-                        value = state.codeFont.typefaceName,
-                        onClick = { choiceDialogKey = "appearance-code-font" },
+                        title = stringResource(R.string.set_theme_colours),
+                        description = stringResource(R.string.set_theme_colours_description),
+                        value = stringResource(R.string.set_theme_colours_value, stringResource(state.themeChoice.shortLabelRes), colours),
+                        onClick = { openSettingsDestination(SettingsDestination.THEME_COLOURS) },
                     )
                 }
             }
@@ -2553,7 +2544,6 @@ fun SettingsScreen(
                     searchResult.isItemVisible("video-timeline-size") ||
                     searchResult.isItemVisible("video-quality-wifi") ||
                     searchResult.isItemVisible("video-quality-mobile") ||
-                    searchResult.isItemVisible("video-speed-controls") ||
                     searchResult.isItemVisible("video-double-tap-seek") ||
                     searchResult.isItemVisible("video-hold-double-speed") ||
                     searchResult.isItemVisible("video-picture-in-picture") ||
@@ -2634,16 +2624,8 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "media-quality-mobile" },
                     )
                 }
-                // VIDEO07 (#227, owner): each extra behind its own setting, off by default.
-                if (searchResult.isItemVisible("video-speed-controls")) item("video-speed-controls") {
-                    ToggleRow(
-                        icon = Symbols.Speed,
-                        title = stringResource(R.string.set_playback_speed),
-                        description = stringResource(R.string.set_full_screen_speed_button_0_25_to),
-                        checked = state.videoSpeedControls,
-                        onCheckedChange = state::updateVideoSpeedControls,
-                    )
-                }
+                // VIDEO07 (#227, owner): each extra behind its own setting. Playback
+                // speed is no longer one of them (ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1).
                 if (searchResult.isItemVisible("video-double-tap-seek")) item("video-double-tap-seek") {
                     ToggleRow(
                         icon = Symbols.Forward10,
@@ -2828,14 +2810,17 @@ fun SettingsScreen(
                         description = when {
                             cacheClearInProgress -> stringResource(R.string.all_clearing_cached_media)
                             mediaCacheStatus != null && cacheOperationMessage != null ->
-                                "${cacheOperationMessage?.asString()} · ${videoMediaCacheSummary(requireNotNull(mediaCacheStatus))}"
-                            mediaCacheStatus != null -> videoMediaCacheSummary(requireNotNull(mediaCacheStatus))
+                                "${cacheOperationMessage?.asString()} · ${videoMediaCacheSummary(requireNotNull(mediaCacheStatus))}" +
+                                    pictureCacheSummary(imageCacheBytes)
+                            mediaCacheStatus != null ->
+                                videoMediaCacheSummary(requireNotNull(mediaCacheStatus)) + pictureCacheSummary(imageCacheBytes)
                             mediaCacheReadFailed -> stringResource(R.string.all_media_cache_size_is_unavailable)
                             else -> stringResource(R.string.all_checking_media_cache)
                         },
                     ) {
                         TextButton(
-                            enabled = !cacheClearInProgress && mediaCacheStatus?.bytesUsed?.let { it > 0L } == true,
+                            enabled = !cacheClearInProgress &&
+                                (mediaCacheStatus?.bytesUsed?.let { it > 0L } == true || (imageCacheBytes ?: 0L) > 0L),
                             onClick = { cacheClearConfirmationVisible = true },
                         ) {
                             Text(stringResource(R.string.set_clear))
@@ -3833,6 +3818,19 @@ internal fun turnOffAfterDeviceUnlock(
 enum class SettingsPaneRole { SINGLE, LIST, DETAIL }
 
 /** ISSUE265_SAVE_FOR_OFFLINE_V1: how much the offline images take, and Clear. */
+/** ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: " · Pictures 12 MB of 512 MB", or nothing before it is read. */
+@Composable
+private fun pictureCacheSummary(bytes: Long?): String =
+    if (bytes == null) {
+        ""
+    } else {
+        " · " + stringResource(
+            R.string.set_media_cache_pictures,
+            formatVideoMediaCacheBytes(bytes),
+            formatVideoMediaCacheBytes(IMAGE_DISK_CACHE_MAX_BYTES),
+        )
+    }
+
 @Composable
 private fun OfflineImagesRow() {
     val context = androidx.compose.ui.platform.LocalContext.current

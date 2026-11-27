@@ -170,6 +170,10 @@ data class RedditSubscriptionsUiState(
     // REDDITFAV01_SUBSCRIPTIONS_CARRY_REDDIT_FAVORITES_V1: the communities
     // Reddit marks as favorites, as read with [communities].
     val favoriteCommunityNames: Set<String> = emptySet(),
+    // ISSUE321_FOLLOWED_USERS_ARE_READ_FROM_THE_SUBSCRIPTIONS_V1: the users
+    // this account follows, as Reddit's list last said (Reddit's spelling); null until
+    // a list was read from Reddit this run (the cache does not keep them).
+    val followedUsernames: Set<String>? = null,
 ) {
     init {
         require(accountStableId == null || accountStableId.isNotBlank()) {
@@ -204,6 +208,9 @@ data class RedditPeopleSearchUiState(
     val failureDetails: FailureDetails? = null,
     val failureHttpStatusCode: Int? = null,
     val contentRevision: Long = 0L,
+    // SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1: whether this answer also
+    // looked the query up as a whole username (a submitted search does, suggestions do not).
+    val exactNameLookedUp: Boolean = false,
 ) {
     init {
         require(accountStableId == null || accountStableId.isNotBlank()) {
@@ -244,6 +251,9 @@ data class RedditCommunityDiscoveryUiState(
     val failureHttpStatusCode: Int? = null,
     val contentRevision: Long = 0L,
     val peopleSearch: RedditPeopleSearchUiState = RedditPeopleSearchUiState(),
+    // SEARCHAUDIT01_A_LOADED_SEARCH_IS_REUSED_ONLY_WITH_THE_SAME_NSFW_CHOICE_V1: whether a full
+    // search or Popular was asked with NSFW communities ("Show NSFW posts" when it started).
+    val listingIncludeOver18: Boolean? = null,
 ) {
     init {
         require(accountStableId == null || accountStableId.isNotBlank()) {

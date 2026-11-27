@@ -4,19 +4,20 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.util.JsonWriter
 import java.io.StringWriter
-import java.util.UUID
 
 /**
  * Syncs the local backup history with a user-chosen folder, possibly shared
  * by several devices.
  *
  * BACKUP08_SAFE_VAULT_SYNC_V1:
- * - a file is written to a temporary name and then renamed over the old
- *   one, so an interrupted write never leaves a truncated backup (providers
- *   that cannot rename are written in place, as before); temporary files
- *   left by an interrupted sync are removed after an hour;
- * - a file this build cannot read (truncated, or written by a newer build)
- *   no longer stops the sync: it is counted and left untouched;
+ * - BACKUP10_A_FILE_IS_REPLACED_IN_PLACE_V1: an existing file is written in place. Deleting it
+ *   first and renaming a temporary file over it left a moment with no file of that name, in
+ *   which another device created one and the rename got a provider's '(1)' name nobody reads.
+ *   A write cut short leaves a damaged file that the next push writes again; temporary files
+ *   left by older builds are removed after an hour;
+ * - a file this build cannot read no longer stops the sync: it is counted, and when it comes
+ *   from a newer build or is too large to read (BACKUP10_A_NEWER_BACKUP_IS_NEVER_OVERWRITTEN_V1)
+ *   it is never written over with this device's older copy;
  * - only files this device read and then removed locally are deleted, never
  *   a file another device added after the read, nor an unreadable one.
  */
@@ -29,16 +30,23 @@ class SettingsBackupVault internal constructor(
     fun readSnapshots(): VaultSnapshotRead {
         val snapshots = mutableListOf<SettingsSnapshot>()
         var unreadableFiles = 0
+        val protectedNames = hashSetOf<String>()
         folder.list()
             .filter { document -> document.name.endsWith(SNAPSHOT_FILE_SUFFIX) }
             .forEach { document ->
-                val snapshot = runCatching {
-                    require(document.size <= 0L || document.size <= MAX_SNAPSHOT_BYTES) {
-                        "${document.name} is too large"
-                    }
-                    SettingsSnapshotCodec.decode(folder.read(document, MAX_SNAPSHOT_BYTES.toInt()))
-                }.getOrNull()
-                if (snapshot == null) unreadableFiles += 1 else snapshots += snapshot
+                if (document.size > MAX_SNAPSHOT_BYTES) {
+                    unreadableFiles += 1
+                    protectedNames += document.name
+                    return@forEach
+                }
+                val text = runCatching { folder.read(document, MAX_SNAPSHOT_BYTES.toInt()) }.getOrNull()
+                val snapshot = text?.let { runCatching { SettingsSnapshotCodec.decode(it) }.getOrNull() }
+                if (snapshot == null) {
+                    unreadableFiles += 1
+                    if (text == null || writtenByANewerBuild(text)) protectedNames += document.name
+                } else {
+                    snapshots += snapshot
+                }
             }
         val tombstoneDocument = folder.list().firstOrNull { it.name == TOMBSTONE_FILE_NAME }
         val tombstones = tombstoneDocument?.let { document ->
@@ -47,6 +55,7 @@ class SettingsBackupVault internal constructor(
         }
         return VaultSnapshotRead(
             snapshots = snapshots,
+            protectedNames = protectedNames,
             unreadableFiles = unreadableFiles + if (tombstoneDocument != null && tombstones == null) 1 else 0,
             tombstones = tombstones.orEmpty(),
             tombstonesUnreadable = tombstoneDocument != null && tombstones == null,
@@ -58,9 +67,11 @@ class SettingsBackupVault internal constructor(
      * times of the folder's files; equal to the last read means nothing to
      * merge, so every file need not be read and decoded again.
      */
-    fun listingSignature(): String = folder.list()
-        .sortedBy(VaultDocument::name)
-        .joinToString("\n") { document -> "${document.name}|${document.size}|${document.lastModifiedEpochMillis}" }
+    fun listingSignature(): String = vaultSignatureOf(listing())
+
+    /** Each file's size and time by name, for [signatureOf] and to see who else wrote. */
+    fun listing(): Map<String, String> = folder.list()
+        .associate { document -> document.name to "${document.size}|${document.lastModifiedEpochMillis}" }
 
     fun sync(
         snapshots: List<SettingsSnapshot>,
@@ -70,13 +81,18 @@ class SettingsBackupVault internal constructor(
         // OCB-456: the folder's deletion list could not be read; it is left
         // as it is and no deletion is applied from this device's copy alone.
         vaultTombstonesUnreadable: Boolean = false,
-    ) {
+        // BACKUP10_A_NEWER_BACKUP_IS_NEVER_OVERWRITTEN_V1: files of a newer build, never written over.
+        protectedNames: Set<String> = emptySet(),
+    ): Set<String> {
+        val touched = hashSetOf<String>()
         val documents = folder.list()
         removeStaleTemporaryFiles(documents)
         val documentsByName = documents.associateBy(VaultDocument::name)
         snapshots.forEach { snapshot ->
             val name = snapshotFileName(snapshot.id)
+            if (name in protectedNames) return@forEach
             if (documentsByName[name] == null || existingSnapshots[snapshot.id] != snapshot) {
+                touched += name
                 writeReplacing(
                     existing = documentsByName[name],
                     name = name,
@@ -94,9 +110,13 @@ class SettingsBackupVault internal constructor(
                 (id in existingSnapshots || id in tombstones) && id !in localIds
             }
             .filterNot { vaultTombstonesUnreadable }
-            .forEach(folder::delete)
+            .forEach { document ->
+                touched += document.name
+                folder.delete(document)
+            }
 
         if (tombstones.isNotEmpty() && !vaultTombstonesUnreadable) {
+            touched += TOMBSTONE_FILE_NAME
             writeReplacing(
                 existing = folder.list().firstOrNull { it.name == TOMBSTONE_FILE_NAME },
                 name = TOMBSTONE_FILE_NAME,
@@ -104,27 +124,18 @@ class SettingsBackupVault internal constructor(
             )
         }
 
+        touched += MANIFEST_FILE_NAME
         writeReplacing(
             existing = folder.list().firstOrNull { it.name == MANIFEST_FILE_NAME },
             name = MANIFEST_FILE_NAME,
             content = encodeManifest(snapshots, generatedAtEpochMillis),
         )
+        return touched
     }
 
     private fun writeReplacing(existing: VaultDocument?, name: String, content: String) {
-        val temporary = folder.create("$name$TEMPORARY_MARKER${UUID.randomUUID()}", SNAPSHOT_MIME_TYPE)
-        try {
-            folder.write(temporary, content)
-        } catch (error: Exception) {
-            runCatching { folder.delete(temporary) }
-            throw error
-        }
-        if (existing != null) folder.delete(existing)
-        if (folder.rename(temporary, name) == null) {
-            // The provider cannot rename: write in place, then drop the copy.
-            folder.write(folder.create(name, SNAPSHOT_MIME_TYPE), content)
-            runCatching { folder.delete(temporary) }
-        }
+        // BACKUP10_A_FILE_IS_REPLACED_IN_PLACE_V1
+        folder.write(existing ?: folder.create(name, SNAPSHOT_MIME_TYPE), content)
     }
 
     private fun removeStaleTemporaryFiles(documents: List<VaultDocument>) {
@@ -160,7 +171,7 @@ class SettingsBackupVault internal constructor(
         return output.toString()
     }
 
-    private companion object {
+    internal companion object {
         const val SNAPSHOT_MIME_TYPE = "application/json"
         const val SNAPSHOT_FILE_SUFFIX = ".subshell-settings.json"
         const val MANIFEST_FILE_NAME = "manifest.json"
@@ -171,12 +182,35 @@ class SettingsBackupVault internal constructor(
         const val STALE_TEMPORARY_FILE_MILLIS = 60L * 60L * 1000L
 
         fun snapshotFileName(id: String) = "$id$SNAPSHOT_FILE_SUFFIX"
+
+        /** A backup that names a schema later than this build's. */
+        fun writtenByANewerBuild(text: String): Boolean = runCatching {
+            val version = kotlinx.serialization.json.Json.parseToJsonElement(text)
+                .let { it as kotlinx.serialization.json.JsonObject }["schemaVersion"]
+                ?.let { (it as kotlinx.serialization.json.JsonPrimitive).content.toInt() }
+            version != null && version > SETTINGS_BACKUP_SCHEMA_VERSION
+        }.getOrDefault(false)
     }
 }
 
 data class VaultSnapshotRead(
     val snapshots: List<SettingsSnapshot>,
+    val protectedNames: Set<String> = emptySet(),
     val unreadableFiles: Int,
     val tombstones: Map<String, Long> = emptyMap(),
     val tombstonesUnreadable: Boolean = false,
 )
+
+/** OCB-454: the folder's state as one string; equal to the last read means nothing to read. */
+internal fun vaultSignatureOf(listing: Map<String, String>): String =
+    listing.entries.sortedBy { it.key }.joinToString("\n") { (name, entry) -> "$name|$entry" }
+
+/**
+ * BACKUP10_A_FILE_WRITTEN_MEANWHILE_IS_READ_V1: the folder after a push counts as read only when
+ * every file that changed during it is one this push wrote or deleted; a file another device
+ * wrote meanwhile (a deletion, a new backup) is read by the next refresh instead of skipped.
+ */
+internal fun signatureAfterPush(before: Map<String, String>, after: Map<String, String>, touched: Set<String>): String? {
+    val changed = (before.keys + after.keys).filter { before[it] != after[it] }
+    return if (changed.all { name -> name in touched || SettingsBackupVault.TEMPORARY_MARKER in name }) vaultSignatureOf(after) else null
+}

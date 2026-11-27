@@ -143,11 +143,6 @@ internal fun postScoreForEffectiveVote(
     effectiveVote: Int,
 ): Int = serverScore + (effectiveVote - serverVote)
 
-internal fun voteTargetControlEnabled(
-    inFlightTargets: Set<String>,
-    target: String,
-): Boolean = target !in inFlightTargets
-
 internal fun nextPostVoteDirection(
     currentVote: Int,
     pressedDirection: Int,
@@ -750,6 +745,7 @@ internal data class PortableBackupState(
 class SubshellState(
     initialThemeMode: ThemeMode = DefaultSubshellSettings.themeMode,
     initialDynamicColor: Boolean = false,
+    initialThemePalette: io.github.brealorg.subshell.ui.theme.ThemePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(),
     initialPureBlackDarkTheme: Boolean = false,
     initialAppTextScale: AppTextScale = AppTextScale.DEFAULT,
     initialAppUiScale: AppUiScale = AppUiScale.DEFAULT,
@@ -815,7 +811,6 @@ class SubshellState(
     initialPlaybackOptionsPlacement: PlaybackOptionsPlacement = PlaybackOptionsPlacement.POST_AND_FULLSCREEN,
     initialVideoSubtitleDefault: VideoSubtitleDefault = VideoSubtitleDefault.WHEN_MARKED,
     initialVideoAudioDefault: VideoAudioDefault = VideoAudioDefault.VIDEO_DEFAULT,
-    initialVideoSpeedControls: Boolean = false,
     initialVideoDoubleTapSeek: Boolean = false,
     initialVideoHoldForDoubleSpeed: Boolean = false,
     initialVideoPinchToZoom: Boolean = false,
@@ -891,6 +886,8 @@ class SubshellState(
     private val persistActiveAccountId: (String) -> Unit = {},
     private val persistActiveAccountUsername: (String) -> Unit = {},
     private val persistPreference: (String, String) -> Unit = { _, _ -> },
+    // VISITWRITE01: where the comment visit history is written; null = on the caller's thread.
+    commentVisitHistoryExecutor: java.util.concurrent.Executor? = null,
     private val loadInboxActivityDismissedIds: (String) -> Set<String> = { emptySet() },
     private val persistInboxActivityDismissedIds: (String, Set<String>) -> Unit = { _, _ -> },
     private val loadInboxActivityClearBoundary: (String) -> Long = { 0L },
@@ -960,7 +957,7 @@ class SubshellState(
     initialFilteredPostsSummary: Boolean = false,
     initialSavedSearchesEnabled: Boolean = false,
     initialScrollPositionIndicator: Boolean = false,
-    initialRandomNsfwCommunityPlacement: RandomNsfwCommunityPlacement = RandomNsfwCommunityPlacement.OFF,
+    initialRandomCommunityPlacement: RandomCommunityPlacement = RandomCommunityPlacement.OFF,
     initialPinnedPostsPresentation: PinnedPostsPresentation = PinnedPostsPresentation.CARDS,
     initialPostLayout: PostLayout = PostLayout.LARGE,
     initialListThumbnailSide: ListThumbnailSide = ListThumbnailSide.RIGHT,
@@ -1085,6 +1082,7 @@ class SubshellState(
     private val settings = SettingsState(
         initialThemeMode = initialThemeMode,
         initialDynamicColor = initialDynamicColor,
+        initialThemePalette = initialThemePalette,
         initialPureBlackDarkTheme = initialPureBlackDarkTheme,
         initialAppTextScale = initialAppTextScale,
         initialAppUiScale = initialAppUiScale,
@@ -1127,7 +1125,7 @@ class SubshellState(
         initialFilteredPostsSummary = initialFilteredPostsSummary,
         initialSavedSearchesEnabled = initialSavedSearchesEnabled,
         initialScrollPositionIndicator = initialScrollPositionIndicator,
-        initialRandomNsfwCommunityPlacement = initialRandomNsfwCommunityPlacement,
+        initialRandomCommunityPlacement = initialRandomCommunityPlacement,
         initialPinnedPostsPresentation = initialPinnedPostsPresentation,
         initialResumeFeedPosition = initialResumeFeedPosition,
         initialResumeFeedPositionAge = initialResumeFeedPositionAge,
@@ -1157,7 +1155,6 @@ class SubshellState(
         initialPlaybackOptionsPlacement = initialPlaybackOptionsPlacement,
         initialVideoSubtitleDefault = initialVideoSubtitleDefault,
         initialVideoAudioDefault = initialVideoAudioDefault,
-        initialVideoSpeedControls = initialVideoSpeedControls,
         initialVideoDoubleTapSeek = initialVideoDoubleTapSeek,
         initialVideoHoldForDoubleSpeed = initialVideoHoldForDoubleSpeed,
         initialVideoPinchToZoom = initialVideoPinchToZoom,
@@ -1176,6 +1173,8 @@ class SubshellState(
     var searchFocusRequest by uiRequests::searchFocusRequest
     var themeMode by settings::themeMode
     var dynamicColor by settings::dynamicColor
+    var themePalette by settings::themePalette
+        private set
     var pureBlackDarkTheme by settings::pureBlackDarkTheme
         private set
     var appTextScale by settings::appTextScale
@@ -1239,6 +1238,20 @@ class SubshellState(
         get() = settings.commentActionPlacement
     var commentActionOnboardingVisible by settings::commentActionOnboardingVisible
         private set
+
+    // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1: a backup the reader chose to
+    // review from the folder question; Settings › Backup & restore opens its preview and
+    // clears it. Not saved: a restart simply does not reopen the preview.
+    var pendingBackupRestoreId by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    // SYNC01_DEVICES_KEEP_IN_STEP_THROUGH_THE_BACKUP_FOLDER_V1: a first sync waiting for the
+    // reader's yes, and a counter the backup screen bumps to ask for a sync now.
+    internal var pendingDeviceSyncPlan by androidx.compose.runtime.mutableStateOf<io.github.brealorg.subshell.backup.sync.DeviceSyncPlan?>(null)
+    var deviceSyncRequests by androidx.compose.runtime.mutableIntStateOf(0)
+    // SYNC02_THE_DEVICE_LIST_IS_READ_AGAIN_AFTER_EVERY_ROUND_V1: bumped after each sync round
+    // writes this device's file, so an open backup screen lists a device that just appeared.
+    var deviceSyncRounds by androidx.compose.runtime.mutableIntStateOf(0)
+        internal set
     var commentTimeFormat by settings::commentTimeFormat
     var commentCollapseMode by settings::commentCollapseMode
         private set
@@ -1280,17 +1293,30 @@ class SubshellState(
     var commentPictureLoading by settings::commentPictureLoading
         private set
 
+    // MEDIANETWORK01_ONE_NETWORK_REPORT_FOR_VIDEO_AND_PICTURES_V1 (review 2026-11-21): one
+    // report from the video coordinator's network monitor; video autoplay and comment
+    // pictures each read it their own way. null until the coordinator is composed.
+    private var mediaNetwork by mutableStateOf<io.github.brealorg.subshell.media.VideoNetworkSnapshot?>(null)
+    private var mediaNetworkKnown by mutableStateOf(false)
+
     // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1: only a metered network holds
     // comment pictures under "Wi-Fi only"; offline they still come from the cache.
     // null until the network monitor reports (ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1).
-    var mediaNetworkMetered by mutableStateOf<Boolean?>(null)
-        private set
+    val mediaNetworkMetered: Boolean?
+        get() = mediaNetwork?.let { io.github.brealorg.subshell.media.picturesNetworkMetered(it, mediaNetworkKnown) }
 
     val commentPicturesLoadAutomatically: Boolean
         get() = commentPicturesLoadAutomatically(commentPictureLoading, mediaNetworkMetered)
 
-    fun updateMediaNetworkMetered(metered: Boolean?) {
-        mediaNetworkMetered = metered
+    fun updateMediaNetwork(snapshot: io.github.brealorg.subshell.media.VideoNetworkSnapshot, known: Boolean) {
+        val wasUnmetered = videoNetworkUnmetered
+        mediaNetwork = snapshot
+        mediaNetworkKnown = known
+        if (videoNetworkUnmetered != wasUnmetered) {
+            // Like switching autoplay off: a video the reader started keeps playing.
+            if (!videoAutoplayAllowed) feedAutoplayMediaId = null
+            reconcileVideoPlayback()
+        }
     }
     var highlightNewComments by settings::highlightNewComments
     var showCommentAvatars by settings::showCommentAvatars
@@ -1302,6 +1328,7 @@ class SubshellState(
     private val commentThread = CommentThreadState(
         initialCommentVisitHistoryToken = initialCommentVisitHistoryToken,
         persistPreference = persistPreference,
+        visitHistoryExecutor = commentVisitHistoryExecutor,
     )
     var showUnreadMarker by settings::showUnreadMarker
     var inboxNotificationsEnabled by settings::inboxNotificationsEnabled
@@ -1356,7 +1383,7 @@ class SubshellState(
         private set
     var scrollPositionIndicator by settings::scrollPositionIndicator
         private set
-    var randomNsfwCommunityPlacement by settings::randomNsfwCommunityPlacement
+    var randomCommunityPlacement by settings::randomCommunityPlacement
         private set
     var pinnedPostsPresentation by settings::pinnedPostsPresentation
         private set
@@ -1399,19 +1426,18 @@ class SubshellState(
 
     // VIDEO02_AUTOPLAY_FOLLOWS_WIFI_ONLY_V1 (#227): "Wi-Fi only" was never read;
     // every check asked only for NEVER, so videos autoplayed on mobile data.
-    var videoNetworkUnmetered by mutableStateOf(true)
-        private set
+    // Unmetered until the coordinator reports, as before (MEDIANETWORK01).
+    val videoNetworkUnmetered: Boolean
+        get() = mediaNetwork?.let { it.networkClass == io.github.brealorg.subshell.media.VideoNetworkClass.UNMETERED } ?: true
 
     val videoAutoplayAllowed: Boolean
         get() = videoAutoplayAllows(videoAutoplay, videoNetworkUnmetered)
 
-    fun updateVideoNetworkUnmetered(unmetered: Boolean) {
-        if (videoNetworkUnmetered == unmetered) return
-        videoNetworkUnmetered = unmetered
-        // Like switching autoplay off: a video the reader started keeps playing.
-        if (!videoAutoplayAllowed) feedAutoplayMediaId = null
-        reconcileVideoPlayback()
-    }
+    /** A validated network, metered or not: what the tests of autoplay need. */
+    internal fun updateVideoNetworkUnmetered(unmetered: Boolean) = updateMediaNetwork(
+        io.github.brealorg.subshell.media.VideoNetworkSnapshot(hasInternetCapability = true, validated = true, metered = !unmetered),
+        known = true,
+    )
     var startVideosMuted by settings::startVideosMuted
     var loopVideos by settings::loopVideos
     var feedVideoMuted by mutableStateOf(
@@ -1428,7 +1454,6 @@ class SubshellState(
     var playbackOptionsPlacement by settings::playbackOptionsPlacement
     var videoSubtitleDefault by settings::videoSubtitleDefault
     var videoAudioDefault by settings::videoAudioDefault
-    var videoSpeedControls by settings::videoSpeedControls
     var videoDoubleTapSeek by settings::videoDoubleTapSeek
     var videoHoldForDoubleSpeed by settings::videoHoldForDoubleSpeed
     var videoPinchToZoom by settings::videoPinchToZoom
@@ -1962,13 +1987,17 @@ class SubshellState(
 
     /** The submitted search on screen, as it would be saved; null before a submit. */
     val currentSavedSearch: SavedSearch?
-        get() = searchSubmittedQuery.takeIf(String::isNotBlank)?.let { query ->
+        // SEARCHAUDIT01_A_LINK_IS_OPENED_NOT_SEARCHED_V1: a link is not a search to keep.
+        get() = searchSubmittedQuery.takeIf(String::isNotBlank)
+            ?.takeIf { query -> resolveRedditTarget(normalizeSearchQuery(query)) == null }
+            ?.let { query ->
             normalizedSavedSearchOrNull(
                 SavedSearch(
                     query = query,
                     scope = searchScope,
                     area = searchArea,
                     community = searchOriginCommunity.takeIf { searchArea == SearchArea.CURRENT_COMMUNITY },
+                    order = searchOrder,
                 ),
             )
         }
@@ -1994,6 +2023,8 @@ class SubshellState(
         searchScope = normalized.scope.takeIf { it in availableSearchScopes }
             ?: availableSearchScopes.firstOrNull()
             ?: SearchScope.POSTS
+        // SEARCHAUDIT01_A_SAVED_SEARCH_KEEPS_ITS_ORDER_V1: it runs in the order it was saved with.
+        updateSearchOrder(normalized.order ?: RedditSearchOrder.DEFAULT)
         searchSession = searchSession.updateDraft(normalized.query)
         refreshCurrentRouteSnapshot()
     }
@@ -2260,6 +2291,10 @@ class SubshellState(
     fun saveFeedPositions() {
         val positionFile = feedPositionStore ?: return
         if (!resumeFeedPosition) return
+        // FEEDAUDIT01_POSITIONS_ARE_NOT_SAVED_BEFORE_THEY_ARE_READ_V1 (code review 2026-11-23):
+        // leaving the app at a cold start, before the file was read, wrote nothing over it and
+        // every account's positions were gone. Until the read is in, the file is what to keep.
+        if (feedPositionsResumePending) return
         val positions = feedScrollAnchorStore.positionsToSave(
             accountSessionCatalog.map(AccountSessionSummary::stableId),
         )
@@ -2799,72 +2834,18 @@ class SubshellState(
     }
 
     fun switchAccount(accountIdOrUsername: String) {
-        if (currentNavigationRoute is SubshellRoute.PostComposer) {
-            archiveCurrentPostComposerDraft()
-        }
         val selected = accountSessionCatalog.firstOrNull { account ->
             account.stableId == accountIdOrUsername
         } ?: accountSessionCatalog.singleOrNull { account ->
             account.username.equals(accountIdOrUsername, ignoreCase = true)
         } ?: throw IllegalArgumentException("Unknown account session: $accountIdOrUsername")
+        // ACCOUNTAUDIT01_PICKING_THE_ACTIVE_ACCOUNT_CHANGES_NOTHING_V1 (review 2026-11-23): the
+        // switcher's tap on the account already active ran a full reset (open post, scroll and
+        // in-flight overrides lost).
+        if (selected.stableId == activeAccountId && selected.username == activeAccountUsername) return
 
         selectAccountSession(selected.stableId)
-        activeAccountId = selected.stableId
-        activeAccountUsername = selected.username
-        joinedCommunityIds.clear()
-        // ROOMWAIT01_ONE_COMMUNITY_READ_PER_LOAD_V1 (#243): already canonical.
-        joinedCommunityIds.addAll(loadJoinedCommunityIds(selected.username))
-        favoriteCommunityNames.clear()
-        favoriteCommunityNames.addAll(
-            normalizeFavoriteCommunityNames(
-                loadFavoriteCommunityNames(selected.stableId),
-            ),
-        )
-        favoriteCustomFeedPaths.clear()
-        favoriteCustomFeedPaths.addAll(
-            normalizeFavoriteCustomFeedPaths(
-                loadFavoriteCustomFeedPaths(selected.stableId),
-            ),
-        )
-        hiddenCommunityNames.clear()
-        hiddenCommunityNames.addAll(
-            normalizeFavoriteCommunityNames(
-                loadHiddenCommunityNames(selected.stableId),
-            ),
-        )
-        communityMuteClockEpochMillis = currentTimeMillis()
-        communityMutes.clear()
-        communityMutes.addAll(
-            activeCommunityMutesAt(
-                decodeCommunityMutes(loadCommunityMuteEntries(selected.stableId)),
-                communityMuteClockEpochMillis,
-            ),
-        )
-        recentCommunityVisits.clear()
-        recentCommunityVisits.addAll(
-            normalizeRecentCommunityVisits(
-                loadRecentCommunityVisits(selected.stableId),
-            ),
-        )
-        searchHistory.reloadForAccount(selected.stableId)
-        userTagState.reloadForAccount(selected.stableId)
-        savedSearchState.reloadForAccount(selected.stableId)
-        communityPostWatchState.reloadForAccount(selected.stableId)
-        searchSession = SearchSessionSnapshot()
-        refreshCurrentRouteSnapshot()
-        clearAuthenticatedPostVoteState()
-        clearAuthenticatedPostSaveState()
-        clearAuthenticatedPostFollowState()
-        clearAuthenticatedContentSafetyState()
-        replaceAccountPostActions(
-            actions = loadAccountPostActions(selected.username),
-            username = selected.username,
-        )
-        persistActiveAccountId(selected.stableId)
-        persistActiveAccountUsername(selected.username)
-        sanitizeSearchFiltersForActiveAccount()
-        invalidatePostPaging()
-        navigate(MainDestination.HOME)
+        applyActiveAccount(selected)
     }
 
     fun synchronizeAccountSessions(snapshot: AccountSessionDirectorySnapshot) {
@@ -2881,11 +2862,19 @@ class SubshellState(
         ) {
             return
         }
+        applyActiveAccount(selected)
+    }
 
+    /**
+     * ACCOUNTAUDIT01_EVERY_ACCOUNT_CHANGE_LEAVES_THE_OLD_ACCOUNTS_SCREENS_V1 (review 2026-11-23):
+     * one reset for every way the active account changes. A sign-in or logout (the directory's
+     * change) kept the old account's screens (its conversation, mod queue) under the new account;
+     * only a switch from the switcher went Home. The two copies of this reset had drifted.
+     */
+    private fun applyActiveAccount(selected: AccountSessionSummary) {
         if (currentNavigationRoute is SubshellRoute.PostComposer) {
             archiveCurrentPostComposerDraft()
         }
-
         activeAccountId = selected.stableId
         activeAccountUsername = selected.username
         joinedCommunityIds.clear()
@@ -2929,7 +2918,7 @@ class SubshellState(
         communityPostWatchState.reloadForAccount(selected.stableId)
         searchSession = SearchSessionSnapshot()
         refreshCurrentRouteSnapshot()
-        clearAuthenticatedPostVoteState()
+        clearVoteStateForAccountSwitch()
         clearAuthenticatedPostSaveState()
         clearAuthenticatedPostFollowState()
         clearAuthenticatedContentSafetyState()
@@ -2941,6 +2930,7 @@ class SubshellState(
         persistActiveAccountUsername(selected.username)
         sanitizeSearchFiltersForActiveAccount()
         invalidatePostPaging()
+        navigate(MainDestination.HOME)
     }
 
     // CROSSPOST01A1E_SOURCE_BOUND_ENTRY_AND_DRAFT_REOPEN_V1
@@ -3936,6 +3926,14 @@ class SubshellState(
     fun consumePostEditRequest(postId: String): Boolean =
         uiRequests.consumePostEditRequest(postId)
 
+    /** ISSUE321: Message on a profile opens New message to that user. */
+    fun openNewMessageTo(username: String) {
+        val recipient = username.trim().removePrefix("u/")
+        if (recipient.isEmpty() || !activeAccountIsAuthenticated) return
+        uiRequests.requestNewMessagePrefill(NewMessagePrefill(recipientUsername = recipient, text = ""))
+        openSecondary(SecondaryDestination.NEW_MESSAGE)
+    }
+
     internal fun consumeNewMessagePrefill(): NewMessagePrefill? =
         uiRequests.consumeNewMessagePrefill()
 
@@ -4753,7 +4751,7 @@ class SubshellState(
 
 
     fun toggleSaved(comment: Comment) {
-        postSaves.toggleSaved(comment)
+        postSaves.toggleSaved(comment, threadPostId = selectedPost?.id)
     }
 
     fun hidePost(postId: String) {
@@ -4808,15 +4806,16 @@ class SubshellState(
     }
 
     fun vote(comment: Comment, direction: Int) {
-        postVotes.vote(comment, direction)
+        // Comments are voted in the open thread: its post is where the vote is read back.
+        postVotes.vote(comment, direction, threadPostId = selectedPost?.id)
     }
 
     fun synchronizePostVoteState(postVoteState: PostVoteUiState) {
         postVotes.synchronizePostVoteState(postVoteState)
     }
 
-    private fun clearAuthenticatedPostVoteState() {
-        postVotes.clearAuthenticatedPostVoteState()
+    private fun clearVoteStateForAccountSwitch() {
+        postVotes.clearForAccountSwitch()
     }
 
     fun synchronizeContentSafetyState(contentSafetyState: ContentSafetyUiState) {
@@ -4998,6 +4997,9 @@ class SubshellState(
         )
         reconcileVideoPlayback()
     }
+
+    internal val feedViewportMotionMetricsForTest: FeedViewportMotionMetrics
+        get() = feedViewportMotionMetrics
 
     fun updateFeedViewportMotionMetrics(metrics: FeedViewportMotionMetrics) {
         if (feedViewportMotionMetrics == metrics) return
@@ -5870,6 +5872,40 @@ class SubshellState(
         communityPostWatchState.applyRestored(prepared.watchedCommunities)
     }
 
+    /**
+     * SYNC02_A_SYNC_CHANGES_ONLY_THE_LISTS_V1: what a device sync applies. A full restore also
+     * re-applies every setting, which hid revealed spoilers and NSFW media, stopped a playing GIF
+     * and reset the community sort while the reader was browsing; a sync touches the lists only.
+     */
+    internal fun applySyncedLists(prepared: PreparedBackupRestore) {
+        applyRestoredFavoriteCommunityNamesToLiveState(prepared.favoriteCommunities)
+        applyRestoredFavoriteCustomFeedPathsToLiveState(prepared.favoriteCustomFeeds)
+        applyRestoredHiddenCommunityNamesToLiveState(prepared.hiddenCommunities)
+        applyRestoredCommunityMutesToLiveState(prepared.communityMutes)
+        prepared.moderatorSavedResponses?.let(moderatorResponses::applyRestored)
+        userTagState.applyRestored(prepared.userTags)
+        savedSearchState.applyRestored(prepared.savedSearches)
+        communityPostWatchState.applyRestored(prepared.watchedCommunities)
+    }
+
+    /**
+     * SYNC02_SYNC_WATCHES_ONLY_ITS_LISTS_V1: the lists a device sync covers, without settings or
+     * drafts, so watching them for changes does not read every setting on each keystroke.
+     */
+    internal fun captureSyncableLists(): PortableBackupState = PortableBackupState(
+        settings = SubshellSettings(),
+        joinedCommunityIdsByAccount = emptyMap(),
+        favoriteCommunityNamesByAccount = captureFavoriteCommunityNamesByAccount(),
+        favoriteCustomFeedPathsByAccount = captureFavoriteCustomFeedPathsByAccount(),
+        hiddenCommunityNamesByAccount = captureHiddenCommunityNamesByAccount(),
+        communityMutesByAccount = captureCommunityMutesByAccount(),
+        postComposerDraftsByAccount = emptyMap(),
+        moderatorSavedResponses = captureModeratorSavedResponses(),
+        userTagsByAccount = captureUserTagsByAccount(),
+        savedSearchesByAccount = captureSavedSearchesByAccount(),
+        watchedCommunityNamesByAccount = captureWatchedCommunityNamesByAccount(),
+    )
+
     fun toggleCommunity(communityId: String) {
         communityPreferences.toggleCommunity(communityId)
     }
@@ -5940,6 +5976,9 @@ class SubshellState(
 
     fun commentVisitBaseline(accountStableId: String, postId: String): Set<String>? =
         commentThread.commentVisitBaseline(accountStableId, postId)
+
+    internal fun commentVisitBaselineForVisit(accountStableId: String, postId: String, visitId: Int) =
+        commentThread.commentVisitBaselineForVisit(accountStableId, postId, visitId)
 
     fun recordCommentVisit(
         accountStableId: String,
@@ -6055,6 +6094,10 @@ class SubshellState(
 
     fun updateCommentSwipeRightAction(action: CommentSwipeAction) {
         settings.updateCommentSwipeRightAction(action)
+    }
+
+    fun updateThemePalette(palette: io.github.brealorg.subshell.ui.theme.ThemePalette) {
+        settings.updateThemePalette(palette)
     }
 
     fun updateSwipeDistance(distance: SwipeDistance) {
@@ -6199,6 +6242,25 @@ class SubshellState(
         persistContentFilters(type, updated)
     }
 
+    // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1
+    fun addTopicFilter(value: String) = updateTopicFilters(contentFilters.addingTopic(value))
+
+    fun removeTopicFilter(value: String) = updateTopicFilters(contentFilters.removingTopic(value))
+
+    fun keepCommunityOutOfTopicFilter(community: String) =
+        updateTopicFilters(contentFilters.addingTopicException(community))
+
+    fun letTopicFilterHideCommunity(community: String) =
+        updateTopicFilters(contentFilters.removingTopicException(community))
+
+    private fun updateTopicFilters(updated: ContentFilters) {
+        if (updated == contentFilters) return
+        contentFilters = updated
+        val stored = updated.toStorageMap()
+        persistPreference(CONTENT_FILTER_TOPICS_KEY, stored.getValue(CONTENT_FILTER_TOPICS_KEY))
+        persistPreference(CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY, stored.getValue(CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY))
+    }
+
     // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1: both keys of the type.
     private fun persistContentFilters(type: ContentFilterType, filters: ContentFilters) {
         val stored = filters.toStorageMap()
@@ -6287,8 +6349,8 @@ class SubshellState(
         settings.updateScrollPositionIndicator(enabled)
     }
 
-    fun updateRandomNsfwCommunityPlacement(placement: RandomNsfwCommunityPlacement) {
-        settings.updateRandomNsfwCommunityPlacement(placement)
+    fun updateRandomCommunityPlacement(placement: RandomCommunityPlacement) {
+        settings.updateRandomCommunityPlacement(placement)
     }
 
     fun updatePinnedPostsPresentation(presentation: PinnedPostsPresentation) {
@@ -6303,11 +6365,53 @@ class SubshellState(
         settings.updateListThumbnailSide(side)
     }
 
-    /** ISSUE211: whether "Random NSFW community" shows at [placement] now. */
-    fun offersRandomNsfwCommunity(placement: RandomNsfwCommunityPlacement): Boolean =
-        showNsfwPosts && activeAccountIsAuthenticated &&
-            placement != RandomNsfwCommunityPlacement.OFF &&
-            randomNsfwCommunityPlacement == placement
+    /** ISSUE319: whether "Random community" shows at [placement] now (signed in only). */
+    fun offersRandomCommunity(placement: RandomCommunityPlacement): Boolean =
+        activeAccountIsAuthenticated &&
+            placement != RandomCommunityPlacement.OFF &&
+            randomCommunityPlacement == placement
+
+    /** ISSUE211/ISSUE319: "Random NSFW community" beside it, only while NSFW posts show. */
+    fun offersRandomNsfwCommunity(placement: RandomCommunityPlacement): Boolean =
+        showNsfwPosts && offersRandomCommunity(placement)
+
+    /** ISSUE319: never drawn: the reader's hidden and muted communities. */
+    fun excludesFromRandomCommunity(name: String): Boolean =
+        isCommunityHidden(name) || isCommunityMuted(name)
+
+    // ISSUE319_ANOTHER_ONE_REPLACES_THE_RANDOM_COMMUNITY_V1 (#319, owner): a
+    // community opened through Random offers "Another one" of the same kind;
+    // it replaces that community, so Back goes to where the reader started.
+    var randomCommunityVisit by mutableStateOf<io.github.brealorg.subshell.model.RandomCommunityVisit?>(null)
+        private set
+
+    /** The kind "Another one" draws on the community route now shown, if Random opened it. */
+    fun randomKindOfCurrentCommunity(): io.github.brealorg.subshell.model.RandomCommunityKind? {
+        val visit = randomCommunityVisit ?: return null
+        val current = routeStack.current as? SubshellRoute.Community ?: return null
+        return visit.kind.takeIf {
+            current.communityName.equals(visit.communityName, ignoreCase = true) &&
+                visit.accountId == activeAccountId
+        }
+    }
+
+    fun openRandomCommunity(name: String, kind: io.github.brealorg.subshell.model.RandomCommunityKind) {
+        val normalizedName = runCatching { normalizeRedditCommunityName(name) }.getOrNull() ?: return
+        if (randomKindOfCurrentCommunity() != null) {
+            replaceCurrentRoute(
+                SubshellRoute.Community(
+                    destination = destination,
+                    communityName = normalizedName,
+                    sort = preferredCommunitySort(communitySortPreferences, normalizedName, defaultCommunitySort),
+                ),
+            )
+            recordRecentCommunityVisit(normalizedName)
+            showChrome()
+        } else {
+            openSubreddit(normalizedName)
+        }
+        randomCommunityVisit = io.github.brealorg.subshell.model.RandomCommunityVisit(normalizedName, kind, activeAccountId)
+    }
 
     fun updateBackTwiceToExit(enabled: Boolean) {
         settings.updateBackTwiceToExit(enabled)
@@ -6396,10 +6500,6 @@ class SubshellState(
         settings.updatePlaybackOptionsPlacement(value)
     }
 
-    fun updateVideoSpeedControls(enabled: Boolean) {
-        settings.updateVideoSpeedControls(enabled)
-    }
-
     fun updateVideoDoubleTapSeek(enabled: Boolean) {
         settings.updateVideoDoubleTapSeek(enabled)
     }
@@ -6459,6 +6559,9 @@ class SubshellState(
     fun captureSettings(): SubshellSettings = SubshellSettings(
         themeMode = themeMode,
         dynamicColor = dynamicColor,
+        themeColour = themePalette.colour,
+        themeStyle = themePalette.style,
+        themeContrast = themePalette.contrast,
         pureBlackDarkTheme = pureBlackDarkTheme,
         appTextScale = appTextScale,
         appUiScale = appUiScale,
@@ -6508,7 +6611,7 @@ class SubshellState(
         filteredPostsSummary = filteredPostsSummary,
         savedSearchesEnabled = savedSearchesEnabled,
         scrollPositionIndicator = scrollPositionIndicator,
-        randomNsfwCommunityPlacement = randomNsfwCommunityPlacement,
+        randomCommunityPlacement = randomCommunityPlacement,
         pinnedPostsPresentation = pinnedPostsPresentation,
         resumeFeedPosition = resumeFeedPosition,
         resumeFeedPositionAge = resumeFeedPositionAge,
@@ -6538,7 +6641,6 @@ class SubshellState(
         playbackOptionsPlacement = playbackOptionsPlacement,
         videoSubtitleDefault = videoSubtitleDefault,
         videoAudioDefault = videoAudioDefault,
-        videoSpeedControls = videoSpeedControls,
         videoDoubleTapSeek = videoDoubleTapSeek,
         videoHoldForDoubleSpeed = videoHoldForDoubleSpeed,
         videoPinchToZoom = videoPinchToZoom,
@@ -6559,6 +6661,7 @@ class SubshellState(
     private fun applyRestoredSettingsToLiveState(settings: SubshellSettings) {
         themeMode = settings.themeMode
         dynamicColor = settings.dynamicColor
+        themePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(settings.themeColour, settings.themeStyle, settings.themeContrast)
         pureBlackDarkTheme = settings.pureBlackDarkTheme
         appTextScale = settings.appTextScale
         appUiScale = settings.appUiScale
@@ -6622,7 +6725,7 @@ class SubshellState(
         filteredPostsSummary = settings.filteredPostsSummary
         savedSearchesEnabled = settings.savedSearchesEnabled
         scrollPositionIndicator = settings.scrollPositionIndicator
-        randomNsfwCommunityPlacement = settings.randomNsfwCommunityPlacement
+        randomCommunityPlacement = settings.randomCommunityPlacement
         pinnedPostsPresentation = settings.pinnedPostsPresentation
         resumeFeedPositionAge = settings.resumeFeedPositionAge
         resumeFeedPositionStart = settings.resumeFeedPositionStart
@@ -6654,7 +6757,6 @@ class SubshellState(
         playbackOptionsPlacement = settings.playbackOptionsPlacement
         videoSubtitleDefault = settings.videoSubtitleDefault
         videoAudioDefault = settings.videoAudioDefault
-        videoSpeedControls = settings.videoSpeedControls
         videoDoubleTapSeek = settings.videoDoubleTapSeek
         videoHoldForDoubleSpeed = settings.videoHoldForDoubleSpeed
         videoPinchToZoom = settings.videoPinchToZoom

@@ -75,6 +75,8 @@ internal class ConfiguredCustomFeedCreator(
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val requiredScopes: Set<String>,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // The active account, asked before and again right before each write is sent.
+    private val activeAccountStableId: () -> String? = accountCoordinator::activeAuthenticatedAccountId,
 ) : CustomFeedCreator {
     override suspend fun create(
         request: CustomFeedCreateRequest,
@@ -95,7 +97,7 @@ internal class ConfiguredCustomFeedCreator(
                 ) {
                     return@withContext failed(CustomFeedCreateFailureKind.VALIDATION)
                 }
-                if (accountCoordinator.activeAuthenticatedAccountId() != account) {
+                if (activeAccountStableId() != account) {
                     return@withContext failed(CustomFeedCreateFailureKind.ACCOUNT_CHANGED)
                 }
                 val slug = customFeedSlug(displayName)
@@ -133,7 +135,7 @@ internal class ConfiguredCustomFeedCreator(
                 if (!session.tokens.grants(requiredScopes)) {
                     return@withContext CustomFeedCreateResult.AuthorizationRequired
                 }
-                if (accountCoordinator.activeAuthenticatedAccountId() != account) {
+                if (activeAccountStableId() != account) {
                     return@withContext failed(CustomFeedCreateFailureKind.ACCOUNT_CHANGED)
                 }
                 val model = buildJsonObject {
@@ -233,11 +235,16 @@ internal class ConfiguredCustomFeedCreator(
             ) {
                 return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.VALIDATION)
             }
-            if (accountCoordinator.activeAuthenticatedAccountId() != account) {
+            if (activeAccountStableId() != account) {
                 return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.ACCOUNT_CHANGED)
             }
             val session = resolveManageSession(account, authorizedSession)
                 ?: return@withContext CustomFeedManageResult.AuthorizationRequired
+            // CUSTOMFEEDAUDIT01_A_SAVE_OR_DELETE_RECHECKS_THE_ACCOUNT_AT_DISPATCH_V1: the session lookup
+            // may refresh a token over the network; a switch meanwhile sends nothing (as create does).
+            if (activeAccountStableId() != account) {
+                return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.ACCOUNT_CHANGED)
+            }
             val model = buildJsonObject {
                 put("display_name", displayName)
                 put("visibility", request.visibility.apiValue)
@@ -301,11 +308,16 @@ internal class ConfiguredCustomFeedCreator(
             if (account.isEmpty() || pathSegments == null) {
                 return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.VALIDATION)
             }
-            if (accountCoordinator.activeAuthenticatedAccountId() != account) {
+            if (activeAccountStableId() != account) {
                 return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.ACCOUNT_CHANGED)
             }
             val session = resolveManageSession(account, authorizedSession)
                 ?: return@withContext CustomFeedManageResult.AuthorizationRequired
+            // CUSTOMFEEDAUDIT01_A_SAVE_OR_DELETE_RECHECKS_THE_ACCOUNT_AT_DISPATCH_V1: the session lookup
+            // may refresh a token over the network; a switch meanwhile sends nothing (as create does).
+            if (activeAccountStableId() != account) {
+                return@withContext CustomFeedManageResult.Failed(CustomFeedManageFailureKind.ACCOUNT_CHANGED)
+            }
             when (val result = writeClient(session).deleteStatus(pathSegments)) {
                 is NetworkResult.Success -> CustomFeedManageResult.Deleted
                 is NetworkResult.HttpFailure -> CustomFeedManageResult.Failed(

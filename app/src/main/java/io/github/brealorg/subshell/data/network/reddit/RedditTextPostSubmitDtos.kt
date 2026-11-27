@@ -60,6 +60,17 @@ internal data class RedditSubmittedTextPost(
     val galleryRemoteImageUris: List<String> = emptyList(),
     // Set only by source-verified listing reconciliation, not by the submit ACK.
     val verifiedCrosspostFullname: String? = null,
+    // WRITEAUDIT01_A_NEW_POST_SHOWS_REDDITS_OWN_MARKS_V1: read from the post after the submit;
+    // null when that read failed.
+    val redditMarks: RedditSubmittedPostMarks? = null,
+)
+
+/** What Reddit set on a new post, which may differ from what the composer sent. */
+internal data class RedditSubmittedPostMarks(
+    val nsfw: Boolean,
+    val spoiler: Boolean,
+    val flairText: String?,
+    val linkUrl: String?,
 )
 
 internal sealed interface RedditTextPostSubmitPayload {

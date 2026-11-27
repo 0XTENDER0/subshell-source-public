@@ -19,6 +19,13 @@ import java.util.concurrent.TimeUnit
 internal const val UPDATE01_FOREGROUND_STALE_INTERVAL_MILLIS =
     60L * 60L * 1000L
 
+/**
+ * APPLOCKAUDIT01_A_REJECTED_MANIFEST_IS_NOT_UP_TO_DATE_V1 (code review 2026-11-25): what one check
+ * found. [UNUSABLE]: the manifest was read but rejected (a newer schema, invalid, too large);
+ * "Check now" said "You have the latest version." for it.
+ */
+internal enum class UpdateCheckOutcome { FAILED, UNUSABLE, CHECKED }
+
 internal object UpdateCheckCoordinator {
     /**
      * Returns false only when the manifest could not be fetched: that is no
@@ -32,9 +39,21 @@ internal object UpdateCheckCoordinator {
         enabled: Boolean =
             UpdateRuntimePolicy.enabled(BuildConfig.APPLICATION_ID, BuildConfig.DEBUG),
         currentVersionCode: Int = BuildConfig.VERSION_CODE,
-    ): Boolean {
+    ): Boolean =
+        checkOutcome(context, force, nowEpochMillis, client, enabled, currentVersionCode) != UpdateCheckOutcome.FAILED
+
+    /** As [check], saying whether a manifest that was read could be used. */
+    suspend fun checkOutcome(
+        context: Context,
+        force: Boolean,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        client: UpdateManifestSource = UpdateManifestClient(),
+        enabled: Boolean =
+            UpdateRuntimePolicy.enabled(BuildConfig.APPLICATION_ID, BuildConfig.DEBUG),
+        currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    ): UpdateCheckOutcome {
         val appContext = context.applicationContext
-        if (!enabled) return true
+        if (!enabled) return UpdateCheckOutcome.CHECKED
 
         val store = UpdateStateStore(appContext)
         if (
@@ -44,7 +63,7 @@ internal object UpdateCheckCoordinator {
                 UPDATE01_FOREGROUND_STALE_INTERVAL_MILLIS,
             )
         ) {
-            return true
+            return UpdateCheckOutcome.CHECKED
         }
 
         val fetch = client.fetch()
@@ -54,14 +73,14 @@ internal object UpdateCheckCoordinator {
         } else {
             store.recordUnusableManifest(nowEpochMillis)
         }
-        if (fetch !is UpdateManifestFetch.Completed) return false
+        if (fetch !is UpdateManifestFetch.Completed) return UpdateCheckOutcome.FAILED
         store.recordCheck(nowEpochMillis)
-        val release = fetch.release ?: return true
+        val release = fetch.release ?: return UpdateCheckOutcome.UNUSABLE
 
         // UPDATE03: a stale copy never replaces a newer release we know; a
         // later correction does, and reopens the markers below it.
         val known = store.knownRelease()
-        if (!updateManifestSupersedes(release, known, nowEpochMillis)) return true
+        if (!updateManifestSupersedes(release, known, nowEpochMillis)) return UpdateCheckOutcome.CHECKED
         // UPDATE06_ONLY_A_CORRECTION_REOPENS_MARKERS_V1 (#63): a repeat check of
         // the same (or a newer) release keeps its notified/presented markers.
         if (updateManifestCorrects(release, known)) {
@@ -74,7 +93,7 @@ internal object UpdateCheckCoordinator {
             // offer or notification for the withdrawn release goes too.
             UpdatePresentationCoordinator.withdrawAvailable()
             runCatching { UpdateNotificationCenter.cancel(appContext) }
-            return true
+            return UpdateCheckOutcome.CHECKED
         }
 
         store.saveAvailableRelease(release)
@@ -90,7 +109,7 @@ internal object UpdateCheckCoordinator {
         ) {
             store.markNotified(release.versionCode)
         }
-        return true
+        return UpdateCheckOutcome.CHECKED
     }
 }
 

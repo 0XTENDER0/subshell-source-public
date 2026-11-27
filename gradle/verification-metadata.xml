@@ -349,7 +349,8 @@
       </component>
       <component group="androidx.compose" name="compose-bom" version="2026.05.00">
          <artifact name="compose-bom-2026.05.00.pom">
-            <sha256 value="5c1f1c2fe2fb4322beb5f0d9fda7c96a1f523a800edf95a80974f74bbe48c8c2" origin="Verified" reason="Media3 1.11.1 names this BOM; Gradle reads its pom to resolve the conflict with 2026.09.00. Signed by Google's androidx key 0F06FF86 (signature valid), which is not trusted for androidx.compose"/>
+            <pgp value="0F06FF86BEEAF4E71866EE5232EE5355A6BC6E42"/>
+            <sha256 value="5c1f1c2fe2fb4322beb5f0d9fda7c96a1f523a800edf95a80974f74bbe48c8c2" origin="Verified" reason="Media3 1.11.1 names this BOM; Gradle reads its pom to resolve the conflict with 2026.09.00. Signed by Google's androidx key 0F06FF86 (signature valid). Owner 2026-11-23: that key is trusted for this one file (pgp above), after Gradle's cache cleanup deleted the cached pom and the online refetch also got its .asc"/>
          </artifact>
       </component>
       <component group="androidx.compose.animation" name="animation-core-jvmstubs" version="1.12.1">

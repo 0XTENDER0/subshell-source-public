@@ -85,7 +85,7 @@ class Backup04A5UserTagsTest {
                     mapOf(
                         "r/android" to PortableUserTag("community", "RED", ""),
                         "blank" to PortableUserTag("  ", "RED", "  "),
-                    ) + (1..BACKUP04A5_MAX_TAGS_PER_ACCOUNT + 10).associate { index ->
+                    ) + (1..2_000 + 10).associate { index ->
                         "user$index" to PortableUserTag("t$index", "RED", "")
                     }
                 ),
@@ -93,7 +93,8 @@ class Backup04A5UserTagsTest {
         )
         assertEquals(setOf("acct"), normalized.keys)
         val tags = normalized.getValue("acct")
-        assertEquals(BACKUP04A5_MAX_TAGS_PER_ACCOUNT, tags.size)
+        // BACKUP10_A_BACKUP_KEEPS_EVERY_ITEM_V1: no longer cut at 2 000 per account.
+        assertEquals(2_000 + 10, tags.size)
         assertFalse(tags.containsKey("r/android"))
         assertFalse(tags.containsKey("blank"))
     }

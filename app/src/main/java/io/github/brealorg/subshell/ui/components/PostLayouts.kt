@@ -1,5 +1,7 @@
 package io.github.brealorg.subshell.ui.components
 
+import io.github.brealorg.subshell.model.feedImageUri
+import io.github.brealorg.subshell.model.thumbnailTargetWidthPx
 import androidx.compose.ui.res.pluralStringResource
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.model.Post
 import io.github.brealorg.subshell.model.PostKind
@@ -417,6 +421,14 @@ internal fun postThumbnailUri(post: Post): String? =
         ?: post.gallery.firstOrNull()?.remoteImageUri?.takeIf(String::isNotBlank)
 
 /**
+ * ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: the same copy a Large card
+ * shows (and "Save for offline" stores), not the original.
+ */
+internal fun postThumbnailFeedUri(post: Post, targetWidthPx: Int): String? =
+    post.feedImageUri(targetWidthPx)?.takeIf(String::isNotBlank)
+        ?: post.gallery.firstOrNull()?.feedImageUri(targetWidthPx)?.takeIf(String::isNotBlank)
+
+/**
  * A still picture of a post. Sensitive media follows the reader's setting
  * exactly as Large does: hidden shows nothing, load-on-tap loads nothing until
  * tapped, blurred stays blurred until revealed.
@@ -442,9 +454,11 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
         post.kind in MediaViewerKinds -> ({ state.openMedia(post) })
         else -> null
     }
+    var tile by remember { mutableStateOf(IntSize.Zero) }
     Box(
         modifier = modifier
             .testTag(POST_THUMBNAIL_TEST_TAG)
+            .onSizeChanged { tile = it }
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(
                 if (onClick == null) {
@@ -469,11 +483,23 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
             coverOnly -> Icon(Symbols.Visibility, contentDescription = stringResource(R.string.feed_sensitive_media_tap_to_load), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val blurModifier = if (revealed) Modifier else Modifier.blur(16.dp)
-                val uri = postThumbnailUri(post)
+                // ISSUE315_A_PICTURE_IS_DECODED_TO_THE_SIZE_SHOWN_V1: the copy and
+                // the decode follow the tile; the feed copy is what may be stored.
+                val feedTargetWidthPx = rememberFeedImageTargetWidthPx()
+                val feedUri = postThumbnailFeedUri(post, feedTargetWidthPx)
+                val uri = if (tile == IntSize.Zero) {
+                    feedUri
+                } else {
+                    postThumbnailFeedUri(post, minOf(feedTargetWidthPx, thumbnailTargetWidthPx(tile.width, tile.height)))
+                }
                 val asset = post.mediaAsset ?: post.gallery.firstOrNull()?.asset
                 when {
+                    // The tile's size is known after its first layout.
+                    uri != null && tile == IntSize.Zero -> Unit
                     uri != null -> RemoteImage(
                         uri = uri,
+                        thumbnail = RemoteThumbnail(tile.width, tile.height, feedUri),
+                        fallbackUri = postThumbnailUri(post),
                         label = label,
                         modifier = Modifier.fillMaxSize().then(blurModifier),
                         contentScale = ContentScale.Crop,

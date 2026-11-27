@@ -64,16 +64,23 @@ class Backup08VaultSyncSafetyTest {
         }
     }
 
+    /**
+     * BACKUP10_A_FILE_IS_REPLACED_IN_PLACE_V1 (was: a failed write leaves the existing file intact, through a
+     * temporary file and a rename, which left a moment with no file of that name): a failed write is
+     * reported, and the next push writes the file whole again.
+     */
     @Test
-    fun aFailedWriteLeavesTheExistingFileIntact() {
-        val folder = FakeFolder(failWritesTo = ".tmp-")
+    fun aFailedWriteIsReportedAndTheNextPushWritesTheFileAgain() {
+        val folder = FakeFolder(failWritesTo = "a.subshell-settings.json")
         folder.put("a.subshell-settings.json", "previous")
         try {
             SettingsBackupVault(folder).sync(listOf(snapshot("a")), existingSnapshots = emptyMap(), generatedAtEpochMillis = 1L)
             fail("the write should fail")
         } catch (_: IllegalStateException) {
         }
-        assertEquals("previous", folder.files["a.subshell-settings.json"])
+        folder.failWritesTo = null
+        SettingsBackupVault(folder).sync(listOf(snapshot("a")), existingSnapshots = emptyMap(), generatedAtEpochMillis = 2L)
+        assertEquals("a", SettingsSnapshotCodec.decode(folder.files.getValue("a.subshell-settings.json")).id)
         assertTrue(folder.files.keys.none { ".tmp-" in it })
     }
 
@@ -121,7 +128,7 @@ class Backup08VaultSyncSafetyTest {
 
     private class FakeFolder(
         private val canRename: Boolean = true,
-        private val failWritesTo: String? = null,
+        var failWritesTo: String? = null,
     ) : BackupVaultFolder {
         val files = linkedMapOf<String, String>()
         private val modified = mutableMapOf<String, Long>()
@@ -144,7 +151,7 @@ class Backup08VaultSyncSafetyTest {
 
         override fun write(document: VaultDocument, content: String) {
             val name = document.handle as String
-            if (failWritesTo != null && failWritesTo in name) error("disk full")
+            if (failWritesTo?.let { it in name } == true) error("disk full")
             files[name] = content
         }
 

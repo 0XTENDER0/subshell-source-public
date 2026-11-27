@@ -3,6 +3,7 @@ package io.github.brealorg.subshell.data.privateprefs
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.brealorg.subshell.data.cache.CachePayloadSeal
+import io.github.brealorg.subshell.data.cache.isDefinitelyUnreadable
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -19,6 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
  *   already did for text they could not read).
  * - A value that cannot be sealed is not written (the in-memory state keeps it, the next change
  *   writes again: LOWUI1_FAILED_PREFERENCE_WRITE_IS_NOT_A_CRASH_V1). Never plain text.
+ *   SEALAUDIT01_A_DROPPED_SEALED_VALUE_FAILS_THE_COMMIT_V1: [SharedPreferences.Editor.commit] then
+ *   writes nothing from that editor and returns false, so a caller that must not go on without
+ *   the value (the post guard, a restore) knows; [SharedPreferences.Editor.apply] writes the rest.
  * - A sealed value is a text with a type marker, so a set comes back as a set.
  */
 internal class SealedKeysPreferences(
@@ -29,16 +33,23 @@ internal class SealedKeysPreferences(
     private val seal by lazy(sealOf)
 
     // Opening a value costs a Keystore call. The sealed text is unique to its value, so the opened
-    // text is remembered under it; a write remembers what it wrote, and warm() fills it for the
+    // text is remembered with it; a write remembers what it wrote, and warm() fills it for the
     // values already stored (off the main thread, with the other start-up preferences).
-    private val opened = ConcurrentHashMap<String, String>()
-    private val latest = ConcurrentHashMap<String, String>()
+    // SEALAUDIT01_AN_OPENED_VALUE_IS_REMEMBERED_BY_KEY_V1: one entry per key, compared with the
+    // stored text (the file hands back the same String, so the comparison is a reference check);
+    // it was a map keyed by key + the whole sealed text, a copy hashed on every read (~330 KB for
+    // the visit history) and kept beside the file's own.
+    private class Opened(val stored: String, val plain: String)
+
+    private val opened = ConcurrentHashMap<String, Opened>()
+
+    // SEALAUDIT01_THE_SWEEP_NEVER_OVERWRITES_A_NEWER_WRITE_V1: the editors' commit and apply and the
+    // sweep's check-and-apply take this lock, so the sweep writes only what is still stored as it read it.
+    private val writeLock = Any()
 
     /** Remembers [plain] for [stored] and forgets what was remembered for the key before. */
     private fun remember(key: String, stored: String, plain: String) {
-        val memo = memoKey(key, stored)
-        latest.put(key, memo)?.takeIf { it != memo }?.let(opened::remove)
-        opened[memo] = plain
+        opened[key] = Opened(stored, plain)
     }
 
     /** Opens every sealed value once, so the first reads on the main thread find them in memory. */
@@ -79,8 +90,8 @@ internal class SealedKeysPreferences(
      */
     fun sealLegacyValues(): Int {
         if (!seal.encrypts) return 0
-        val editor = delegate.edit()
-        var sealed = 0
+        class Sealed(val key: String, val before: Any?, val stored: String, val plain: String)
+        val pending = mutableListOf<Sealed>()
         delegate.all.forEach { (key, value) ->
             if (!isSealedKey(key)) return@forEach
             val plain = when {
@@ -93,12 +104,23 @@ internal class SealedKeysPreferences(
             }
             val stored = seal.seal(plain, placeOf(key))
             if (stored.startsWith(CachePayloadSeal.UNAVAILABLE_PREFIX)) return@forEach
-            remember(key, stored, plain)
-            editor.putString(key, stored)
-            sealed += 1
+            pending += Sealed(key, value, stored, plain)
         }
-        if (sealed > 0) editor.apply()
-        return sealed
+        if (pending.isEmpty()) return 0
+        // Sealing took Keystore time; a value the reader changed meanwhile is theirs and stays.
+        return synchronized(writeLock) {
+            val now = delegate.all
+            val editor = delegate.edit()
+            var sealed = 0
+            pending.forEach { item ->
+                if (now[item.key] != item.before) return@forEach
+                remember(item.key, item.stored, item.plain)
+                editor.putString(item.key, item.stored)
+                sealed += 1
+            }
+            if (sealed > 0) editor.apply()
+            sealed
+        }
     }
 
     override fun getAll(): MutableMap<String, *> {
@@ -175,22 +197,26 @@ internal class SealedKeysPreferences(
         }
     }
 
-    private fun openedOrNull(key: String, stored: String): String? {
-        opened[memoKey(key, stored)]?.let { return it }
+    private fun openedOrNull(key: String, stored: String): String? = opening(key, stored).getOrNull()
+
+    /** The opened value, or why it could not be opened. */
+    private fun opening(key: String, stored: String): Result<String> {
+        opened[key]?.takeIf { it.stored == stored }?.let { return Result.success(it.plain) }
         val plain = try {
             seal.open(stored, placeOf(key))
-        } catch (_: RuntimeException) {
-            return null
+        } catch (error: RuntimeException) {
+            return Result.failure(error)
         }
         remember(key, stored, plain)
-        return plain
+        return Result.success(plain)
     }
-
-    private fun memoKey(key: String, stored: String): String = key + '\u0000' + stored
 
     private inner class SealingEditor(
         private val inner: SharedPreferences.Editor,
     ) : SharedPreferences.Editor {
+        /** Whether a sealed value of this editor could not be sealed and was left out. */
+        private var dropped = false
+
         override fun putString(key: String, value: String?): SharedPreferences.Editor {
             when {
                 !isSealedKey(key) -> inner.putString(key, value)
@@ -241,22 +267,31 @@ internal class SealedKeysPreferences(
             return this
         }
 
-        override fun commit(): Boolean = inner.commit()
+        override fun commit(): Boolean = if (dropped) false else synchronized(writeLock) { inner.commit() }
 
-        override fun apply() = inner.apply()
+        override fun apply() = synchronized(writeLock) { inner.apply() }
 
         private fun putSealed(key: String, plain: String) {
             keepWhatCannotBeOpened(key)
             val stored = seal.seal(plain, placeOf(key))
-            if (stored.startsWith(CachePayloadSeal.UNAVAILABLE_PREFIX)) return
+            if (stored.startsWith(CachePayloadSeal.UNAVAILABLE_PREFIX)) {
+                dropped = true
+                return
+            }
             remember(key, stored, plain)
             inner.putString(key, stored)
         }
 
-        /** The first write over a sealed value that cannot be opened keeps it, so it is not lost. */
+        /**
+         * The first write over a sealed value that cannot be opened keeps it, so it is not lost.
+         * SEALAUDIT01_ONLY_A_LOST_VALUE_IS_KEPT_ASIDE_V1: only a value that is lost (another key, damage);
+         * one the Keystore cannot open just now is the reader's current value, not an old copy.
+         */
         private fun keepWhatCannotBeOpened(key: String) {
             val current = storedString(key) ?: return
-            if (!CachePayloadSeal.isSealed(current) || openedOrNull(key, current) != null) return
+            if (!CachePayloadSeal.isSealed(current)) return
+            val failure = opening(key, current).exceptionOrNull() ?: return
+            if (!failure.isDefinitelyUnreadable()) return
             val keptKey = UNREADABLE_KEY_PREFIX + key
             if (!delegate.contains(keptKey)) inner.putString(keptKey, current)
         }
@@ -273,6 +308,8 @@ internal class SealedKeysPreferences(
         const val DEVICE_PREFERENCES_NAME = "subshell_device_preferences"
         const val REDDIT_FAVORITES_PREFERENCES_NAME = "subshell_reddit_favorites"
         const val CONVERSATION_REPLIES_PREFERENCES_NAME = "subshell_conversation_replies"
+        const val COMMUNITY_POST_SEEN_PREFERENCES_NAME = "subshell_community_posts"
+        const val COMMUNITY_TOPICS_PREFERENCES_NAME = "subshell_community_topics"
 
         /** Which keys of each file are about the reader; a file not listed here has none. */
         private val SEALED_KEYS_BY_FILE: Map<String, (String) -> Boolean> = mapOf(
@@ -282,6 +319,13 @@ internal class SealedKeysPreferences(
             // ISSUE305_A_NOTIFICATION_REPLY_IS_SEALED_V1: the typed reply waits here
             // for its worker, sealed like the target beside it.
             CONVERSATION_REPLIES_PREFERENCES_NAME to { key -> key.startsWith("target:") || key.startsWith("text:") },
+            // NOTIFAUDIT01_WHAT_WAS_SEEN_IS_SEALED_V1: the communities an account watched, with
+            // what it last saw there, one sealed value per account.
+            // ISSUE322_WHAT_A_WATCHED_COMMUNITY_BROUGHT_IS_KEPT_V1: and what each check found.
+        COMMUNITY_POST_SEEN_PREFERENCES_NAME to { key -> key.startsWith("seen.") || key.startsWith("activity.") },
+            // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: what the communities
+            // in the reader's feeds say about themselves (which ones the reader saw).
+            COMMUNITY_TOPICS_PREFERENCES_NAME to { key -> key.startsWith("texts.") },
         )
 
         private val lock = Any()
@@ -336,6 +380,7 @@ private val SEALED_KEY_PREFIXES = listOf(
     "post_composer_drafts",
     "post_composer_crosspost_drafts",
     "composer09_text_post_submit_attempt",
+    "comment_submit_unknown_outcomes",
     // What the reader joined, favours, watches and visited.
     "joined_community_ids.",
     "favorite_community_names.",
@@ -351,7 +396,12 @@ private val SEALED_KEY_PREFIXES = listOf(
     "content_filter_",
 )
 
-private val DEVICE_SEALED_PREFIXES = listOf("search_history.v1.", "search_index.v1.")
+private val DEVICE_SEALED_PREFIXES = listOf(
+    "search_history.v1.",
+    "search_index.v1.",
+    // ISSUE319_A_RANDOM_COMMUNITY_IS_REALLY_RANDOM_V1: the latest random picks per account.
+    "random_community_picks.v1.",
+)
 
 /**
  * The keys that are about the reader. A test checks each one against the code that writes it, so a

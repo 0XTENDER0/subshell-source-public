@@ -16,6 +16,7 @@ import io.github.brealorg.subshell.data.auth.OAuthClientMode
 import io.github.brealorg.subshell.data.auth.communityWikiAuthorizationContextKey
 import io.github.brealorg.subshell.data.auth.communityWikiCommunityFromAuthorizationContextKey
 import kotlin.coroutines.cancellation.CancellationException
+import io.github.brealorg.subshell.data.normalizeRedditCommunityName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,23 @@ internal class CommunityWikiCoordinator(
     private val wikiClientMode: OAuthClientMode?,
     private val activeAuthenticatedAccountStableId: () -> String?,
     private val scope: CoroutineScope,
+    // WIKIAUDIT01_A_WIKI_PAGE_IS_READ_AGAIN_AFTER_TEN_MINUTES_V1: a monotonic clock in milliseconds.
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
+    // When each index or page shown was read from Reddit, by account and request key. A loaded
+    // index or page was reused for the rest of the process; the wiki has no pull-to-refresh, so a
+    // page edited meanwhile stayed old until the process died. Older than ten minutes, it is read
+    // again when asked for.
+    private val loadedAtMillis = mutableMapOf<String, Long>()
+
+    private fun loadedKey(account: String, target: AuthenticatedRedditCommunityWikiTarget) =
+        account + "|" + target.requestKey
+
+    private fun readRecently(account: String, target: AuthenticatedRedditCommunityWikiTarget): Boolean {
+        val loadedAt = loadedAtMillis[loadedKey(account, target)] ?: return false
+        return nowMillis() - loadedAt < COMMUNITY_WIKI_FRESH_MILLIS
+    }
+
     private val _redditCommunityWikiUiState =
         MutableStateFlow(RedditCommunityWikiUiState())
     private var redditCommunityWikiJob: Job? = null
@@ -55,8 +72,10 @@ internal class CommunityWikiCoordinator(
         val target = try {
             AuthenticatedRedditCommunityWikiTarget.index(rawCommunityName)
         } catch (_: IllegalArgumentException) {
+            redditCommunityWikiJob?.cancel()
             _redditCommunityWikiUiState.value = RedditCommunityWikiUiState(
                 accountStableId = accountStableId.trim().takeIf(String::isNotEmpty),
+                communityName = runCatching { normalizeRedditCommunityName(rawCommunityName) }.getOrNull(),
                 failureKind = RedditCommunityWikiUiFailureKind.PROTOCOL,
             )
             return
@@ -79,13 +98,17 @@ internal class CommunityWikiCoordinator(
                 rawPagePath = rawPagePath,
             )
         } catch (_: IllegalArgumentException) {
-            _redditCommunityWikiUiState.value =
-                _redditCommunityWikiUiState.value.copy(
-                    loading = false,
-                    loadingRequestKey = null,
-                    failureKind = RedditCommunityWikiUiFailureKind.PROTOCOL,
-                    failureRetryable = false,
-                )
+            // WIKIAUDIT01_AN_INVALID_PAGE_LINK_SAYS_SO_V1: the
+            // failure belongs to this account and community (it was written onto whatever state was
+            // current, which the wiki asking for this page never matched: a spinner for good).
+            redditCommunityWikiJob?.cancel()
+            val community = runCatching { normalizeRedditCommunityName(rawCommunityName) }.getOrNull()
+            _redditCommunityWikiUiState.value = RedditCommunityWikiUiState(
+                accountStableId = accountStableId.trim().takeIf(String::isNotEmpty),
+                communityName = community,
+                failureKind = RedditCommunityWikiUiFailureKind.PROTOCOL,
+                failureRetryable = false,
+            )
             return
         }
         loadRedditCommunityWiki(
@@ -125,7 +148,7 @@ internal class CommunityWikiCoordinator(
         if (matches && current.loadingRequestKey == target.requestKey) {
             return
         }
-        if (matches && alreadyLoaded && !forceRefresh) {
+        if (matches && alreadyLoaded && !forceRefresh && readRecently(account, target)) {
             if (target.pagePath == null) {
                 _redditCommunityWikiUiState.value = current.copy(
                     page = null,
@@ -190,7 +213,8 @@ internal class CommunityWikiCoordinator(
             }
 
             _redditCommunityWikiUiState.value = when (result) {
-                is AuthenticatedRedditCommunityWikiResult.IndexLoaded ->
+                is AuthenticatedRedditCommunityWikiResult.IndexLoaded -> {
+                    loadedAtMillis[loadedKey(account, target)] = nowMillis()
                     latest.copy(
                         index = result.index,
                         page = null,
@@ -204,8 +228,10 @@ internal class CommunityWikiCoordinator(
                         failureHttpStatusCode = null,
                         contentRevision = latest.contentRevision + 1L,
                     )
+                }
 
-                is AuthenticatedRedditCommunityWikiResult.PageLoaded ->
+                is AuthenticatedRedditCommunityWikiResult.PageLoaded -> {
+                    loadedAtMillis[loadedKey(account, target)] = nowMillis()
                     latest.copy(
                         page = result.page,
                         loading = false,
@@ -218,6 +244,7 @@ internal class CommunityWikiCoordinator(
                         failureHttpStatusCode = null,
                         contentRevision = latest.contentRevision + 1L,
                     )
+                }
 
                 AuthenticatedRedditCommunityWikiResult.AuthorizationRequired ->
                     latest.copy(
@@ -320,6 +347,18 @@ internal class CommunityWikiCoordinator(
                 ),
                 clientMode = clientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // WIKIAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1: nothing is left waiting and
+            // no session failure is shown.
+            runCatching {
+                authorizer.cancelPendingAuthorization(
+                    owner = AuthCapabilityAuthorizationOwner.COMMUNITY_WIKI_READ,
+                    contextKey = contextKey,
+                )
+            }
+            _redditCommunityWikiUiState.value =
+                _redditCommunityWikiUiState.value.copy(authorizing = false, authorizationRequired = true)
+            throw cancelled
         } catch (_: Exception) {
             runCatching {
                 authorizer.cancelPendingAuthorization(
@@ -382,6 +421,10 @@ internal class CommunityWikiCoordinator(
             return
         }
 
+        // WIKIAUDIT01_AN_AUTHORIZATION_LEAVES_ANOTHER_COMMUNITYS_WIKI_ALONE_V1: while another
+        // community's wiki is shown, this authorization settles without touching its state
+        // (it took over r/b's wiki: a spinner for good, or the authorize card over a loaded page).
+        val elsewhere = showsAnotherCommunity(account, community)
         val current = _redditCommunityWikiUiState.value
             .takeIf { it.matches(account, community) }
             ?: RedditCommunityWikiUiState(
@@ -395,7 +438,7 @@ internal class CommunityWikiCoordinator(
                 owner = AuthCapabilityAuthorizationOwner.COMMUNITY_WIKI_READ,
                 contextKey = contextKey,
             )
-            _redditCommunityWikiUiState.value = current.copy(
+            if (!elsewhere) _redditCommunityWikiUiState.value = current.copy(
                 authorizing = false,
                 authorizationRequired = true,
                 failureKind = null,
@@ -414,7 +457,7 @@ internal class CommunityWikiCoordinator(
                 owner = AuthCapabilityAuthorizationOwner.COMMUNITY_WIKI_READ,
                 contextKey = contextKey,
             )
-            _redditCommunityWikiUiState.value = current.copy(
+            if (!elsewhere) _redditCommunityWikiUiState.value = current.copy(
                 authorizing = false,
                 authorizationRequired = true,
                 failureKind = RedditCommunityWikiUiFailureKind.SESSION,
@@ -423,7 +466,7 @@ internal class CommunityWikiCoordinator(
             return
         }
 
-        _redditCommunityWikiUiState.value = current.copy(
+        if (!elsewhere) _redditCommunityWikiUiState.value = current.copy(
             authorizing = true,
             authorizationRequired = true,
             failureKind = null,
@@ -451,7 +494,7 @@ internal class CommunityWikiCoordinator(
                     result.accountStableId != account ||
                     activeAuthenticatedAccountStableId() != account
                 ) {
-                    _redditCommunityWikiUiState.value =
+                    if (!elsewhere) _redditCommunityWikiUiState.value =
                         _redditCommunityWikiUiState.value.copy(
                             authorizing = false,
                             authorizationRequired = true,
@@ -461,7 +504,7 @@ internal class CommunityWikiCoordinator(
                     return
                 }
 
-                _redditCommunityWikiUiState.value =
+                if (!elsewhere) _redditCommunityWikiUiState.value =
                     _redditCommunityWikiUiState.value.copy(
                         authorizing = false,
                         authorizationRequired = false,
@@ -476,6 +519,8 @@ internal class CommunityWikiCoordinator(
                             !target.isIndex
                     }
                     ?.second
+                // Shown elsewhere: the wiki asked for loads with the new grant when it is opened again.
+                if (elsewhere) return
                 if (asked != null) {
                     loadRedditCommunityWiki(
                         accountStableId = account,
@@ -492,7 +537,7 @@ internal class CommunityWikiCoordinator(
             }
 
             is AuthCapabilityAuthorizationResult.Failed -> {
-                _redditCommunityWikiUiState.value =
+                if (!elsewhere) _redditCommunityWikiUiState.value =
                     _redditCommunityWikiUiState.value.copy(
                         authorizing = false,
                         authorizationRequired = true,
@@ -527,6 +572,7 @@ internal class CommunityWikiCoordinator(
                 owner = AuthCapabilityAuthorizationOwner.COMMUNITY_WIKI_READ,
                 contextKey = contextKey,
             ) -> {
+                if (showsAnotherCommunity(account, community)) return true
                 val current = _redditCommunityWikiUiState.value
                     .takeIf { it.matches(account, community) }
                     ?: RedditCommunityWikiUiState(
@@ -545,7 +591,14 @@ internal class CommunityWikiCoordinator(
             else -> false
         }
     }
+
+    private fun showsAnotherCommunity(account: String, community: String): Boolean {
+        val current = _redditCommunityWikiUiState.value
+        return current.communityName != null && !current.matches(account, community)
+    }
 }
+
+private const val COMMUNITY_WIKI_FRESH_MILLIS = 10L * 60L * 1_000L
 
 private fun AuthenticatedRedditCommunityWikiFailureKind.toCommunityWikiUiFailureKind():
     RedditCommunityWikiUiFailureKind = when (this) {

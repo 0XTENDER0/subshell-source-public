@@ -1,5 +1,10 @@
 package io.github.brealorg.subshell.data.network.reddit
 
+import io.github.brealorg.subshell.topics.CommunityTopics
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
 import io.github.brealorg.subshell.language.ContentLanguages
 import io.github.brealorg.subshell.language.postLanguageKey
 import io.github.brealorg.subshell.language.postLanguageText
@@ -47,15 +52,31 @@ class RedditListingNetworkDataSource(
         timePeriod: RedditListingTimePeriod = RedditListingTimePeriod.ALL,
         request: RepositoryPageRequest = RepositoryPageRequest(),
     ): NetworkResult<NetworkPage<Post>> {
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: feeds that mix
+        // communities carry each community's own text while the topic filter
+        // is on, and r/all leaves out the communities it hides
+        // (ISSUE318_REDDIT_LEAVES_OUT_HIDDEN_COMMUNITIES_V1).
+        val mixed = community != null && community.trim().lowercase() in TOPIC_FILTERED_FEEDS
+        val communityDetail = mixed && CommunityTopics.active
+        val excluding = if (communityDetail && community.equals("all", ignoreCase = true)) {
+            CommunityTopics.excludedForRequest()
+        } else {
+            emptyList()
+        }
         return httpClient.getJson(
             request = redditListingJsonRequest(
                 community = community,
                 sort = sort,
                 timePeriod = timePeriod,
                 request = request,
+                communityDetail = communityDetail,
+                excluding = excluding,
             ),
             deserializer = RedditReadListingDto.serializer(),
-        ).map { listing -> listing.toNetworkPage(SubshellNetworkJson.providerJson, clock.epochSeconds()) }
+        ).map { listing ->
+            if (communityDetail) CommunityTopics.record(listing.communityTexts())
+            listing.toNetworkPage(SubshellNetworkJson.providerJson, clock.epochSeconds())
+        }
     }
 
     suspend fun searchPosts(
@@ -163,6 +184,8 @@ internal fun redditListingJsonRequest(
     sort: RedditListingSort = RedditListingSort.BEST,
     timePeriod: RedditListingTimePeriod = RedditListingTimePeriod.ALL,
     request: RepositoryPageRequest = RepositoryPageRequest(),
+    communityDetail: Boolean = false,
+    excluding: List<String> = emptyList(),
 ): JsonGetRequest {
     require(request.limit in 1..RedditListingNetworkDataSource.REDDIT_MAX_LISTING_LIMIT) {
         "Reddit listing limit must be between 1 and " +
@@ -173,13 +196,15 @@ internal fun redditListingJsonRequest(
         pathSegments = buildList {
             if (normalizedCommunity != null) {
                 add("r")
-                add(normalizedCommunity)
+                // Reddit's own "r/all-a-b" form; each name passes the same check.
+                add((listOf(normalizedCommunity) + excluding.map { it.normalizeCommunityName() }).joinToString("-"))
             }
             add(sort.pathSegment)
         },
         queryParameters = buildList {
             add("raw_json" to "1")
             add("limit" to request.limit.toString())
+            if (communityDetail) add("sr_detail" to "true")
             if (sort.supportsTimePeriod) {
                 add("t" to timePeriod.apiValue)
             }
@@ -273,6 +298,20 @@ private fun String.normalizeCommunityName(): String {
     }
     return normalized
 }
+
+/** The feeds that mix communities and so are topic-filtered. */
+private val TOPIC_FILTERED_FEEDS = setOf("all", "popular")
+
+/** Each post's community with its title and short description, from sr_detail. */
+private fun RedditReadListingDto.communityTexts(): List<Pair<String, String>> =
+    data.children.mapNotNull { child ->
+        val post = (child as? JsonObject)?.get("data") as? JsonObject ?: return@mapNotNull null
+        val name = (post["subreddit"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        val detail = post["sr_detail"] as? JsonObject ?: return@mapNotNull null
+        val title = (detail["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val description = (detail["public_description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        name to "$title | $description"
+    }
 
 private val RedditListingSort.supportsTimePeriod: Boolean
     get() = this == RedditListingSort.TOP || this == RedditListingSort.CONTROVERSIAL

@@ -43,8 +43,10 @@ class Step3PostVoteTransportTest {
                 override suspend fun ensureAuthorized(accountStableId: String): AuthSessionResult =
                     AuthSessionResult.Authenticated(session)
             },
-            callFactory = OkHttpClient.Builder().addInterceptor {
-                attempts += 1
+            callFactory = OkHttpClient.Builder().addInterceptor { chain ->
+                // VOTEAUDIT01_A_LOST_ANSWER_IS_READ_BACK_V1: the read-back after the lost
+                // answer is a GET; only the vote itself (a POST) is counted.
+                if (chain.request().method == "POST") attempts += 1
                 throw IOException("connection reset")
             }.build(),
             endpoint = NetworkEndpoint.https("https://oauth.reddit.test/"),

@@ -99,7 +99,6 @@ class SettingsBackupContractTest {
         playbackOptionsPlacement = PlaybackOptionsPlacement.EVERYWHERE,
         videoSubtitleDefault = VideoSubtitleDefault.SYSTEM_CAPTIONS,
         videoAudioDefault = VideoAudioDefault.DEVICE_LANGUAGE,
-        videoSpeedControls = true,
         videoDoubleTapSeek = true,
         videoHoldForDoubleSpeed = true,
         videoPinchToZoom = true,
@@ -131,7 +130,6 @@ class SettingsBackupContractTest {
                 SubshellSettings.PLAYBACK_OPTIONS_PLACEMENT,
                 SubshellSettings.VIDEO_SUBTITLE_DEFAULT,
                 SubshellSettings.VIDEO_AUDIO_DEFAULT,
-                SubshellSettings.VIDEO_SPEED_CONTROLS,
                 SubshellSettings.VIDEO_DOUBLE_TAP_SEEK,
                 SubshellSettings.VIDEO_HOLD_FOR_DOUBLE_SPEED,
                 SubshellSettings.VIDEO_PINCH_TO_ZOOM,
@@ -174,7 +172,6 @@ class SettingsBackupContractTest {
         assertEquals(PlaybackOptionsPlacement.POST_AND_FULLSCREEN, restored.playbackOptionsPlacement)
         assertEquals(VideoSubtitleDefault.WHEN_MARKED, restored.videoSubtitleDefault)
         assertEquals(VideoAudioDefault.VIDEO_DEFAULT, restored.videoAudioDefault)
-        assertEquals(false, restored.videoSpeedControls)
         assertEquals(true, restored.videoDoubleTapSeek)
         assertEquals(true, restored.videoHoldForDoubleSpeed)
         assertEquals(true, restored.videoPinchToZoom)

@@ -78,6 +78,10 @@ internal fun InboxNotificationPolicy.allows(kind: ActivityKind): Boolean = when 
     ActivityKind.MENTION -> mentions
     ActivityKind.MESSAGE -> privateMessages
     ActivityKind.MOD -> redditNotices
+    // ISSUE322: notified by the community check, never by the inbox's.
+    ActivityKind.COMMUNITY_POSTS,
+    ActivityKind.COMMUNITY_COMMENTS,
+    -> false
 }
 
 internal fun inboxNotificationTarget(
@@ -272,7 +276,14 @@ internal object InboxNotificationCenter {
         var postedCount = 0
 
         events.forEach { event ->
-            val notificationId = stableNotificationId(event.eventKey)
+            // INBOXAUDIT01_ONE_CONVERSATION_IS_ONE_NOTIFICATION_V1 (code review 2026-11-24): the id
+            // came from the event (the newest message), so each new message in a conversation was
+            // another notification beside the old one; a conversation now updates its own.
+            val notificationId = if (event.kind == ActivityKind.MESSAGE) {
+                stableNotificationId("message-thread:${event.inboxItemId}")
+            } else {
+                stableNotificationId(event.eventKey)
+            }
             val pendingIntent = PendingIntent.getActivity(
                 appContext,
                 notificationPendingIntentRequestCode(
@@ -425,7 +436,8 @@ internal object InboxNotificationCenter {
         var postedCount = 0
 
         events.forEach { event ->
-            val notificationId = stableNotificationId(event.eventKey)
+            // INBOXAUDIT01_ONE_CONVERSATION_IS_ONE_NOTIFICATION_V1
+            val notificationId = stableNotificationId("modmail-conversation:${event.conversationId}")
             val pendingIntent = PendingIntent.getActivity(
                 appContext,
                 notificationPendingIntentRequestCode(
@@ -784,7 +796,9 @@ internal object InboxNotificationCenter {
                 .filterNot { existing ->
                     existing.kind == record.kind &&
                         existing.accountStableId == record.accountStableId &&
-                        existing.eventKey == record.eventKey
+                        // INBOXAUDIT01_ONE_CONVERSATION_IS_ONE_NOTIFICATION_V1: the record of the
+                        // notification this one replaces goes with it.
+                        (existing.eventKey == record.eventKey || existing.notificationId == record.notificationId)
                 } + record
 
             if (!writePostedRecords(preferences, updated)) {

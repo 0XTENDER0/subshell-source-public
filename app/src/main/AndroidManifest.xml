@@ -128,6 +128,16 @@
                 <data android:pathPrefix="/u/" />
                 <data android:pathPrefix="/user/" />
                 <data android:pathPrefix="/comments/" />
+                <!-- LINKAUDIT01_EVERY_ROUTED_REDDIT_PATH_IS_OFFERED_V1 (code review 2026-11-24):
+                     the paths resolveRedditTarget opens besides the four above; a gallery or
+                     search link from another app went to the browser. -->
+                <data android:pathPrefix="/gallery/" />
+                <data android:pathPrefix="/search" />
+                <data android:pathPrefix="/message/compose" />
+                <data android:pathPrefix="/me/m/" />
+                <data android:pathPrefix="/link/" />
+                <data android:pathPrefix="/video/" />
+                <data android:path="/media" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -138,6 +148,16 @@
                 <data android:host="redd.it" />
             </intent-filter>
         </activity>
+        <!-- LINKAUDIT01_A_SHORTCUT_REACHES_THE_RUNNING_SUBSHELL_V1: launcher shortcuts land here
+             and are forwarded to MainActivity in Subshell's own task. Shortcuts are started
+             with Subshell's identity, so it need not be exported. -->
+        <activity
+            android:name="io.github.brealorg.subshell.shortcuts.LauncherShortcutLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- ISSUE33_SHARE_INTO_SUBSHELL_V1: off by default; Settings enables it. -->
         <activity-alias
             android:name="io.github.brealorg.subshell.ShareIntoSubshell"

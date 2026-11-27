@@ -460,7 +460,9 @@ class SubshellHttpClient(
     // request or answer does.
     private fun Response.reportRefusal(providerReason: String?) {
         if (!isRedditApiRefusalStatus(code)) return
-        RedditRefusals.report(REDDIT_REFUSAL_API, code, providerReason ?: forbiddenReasonOrNull())
+        val reason = providerReason ?: forbiddenReasonOrNull()
+        if (isExpectedRedditRefusal(request.url.encodedPath, code, reason)) return
+        RedditRefusals.report(REDDIT_REFUSAL_API, code, reason)
     }
 
     private fun <T> Response.toNetworkResult(
@@ -651,3 +653,14 @@ private fun kotlinx.serialization.json.JsonElement.reasonTokenOrNull(): String? 
  */
 internal fun redditBlockPageReason(text: String): String? =
     REDDIT_BLOCK_PAGE_REASON.takeIf { text.contains("blocked by network security", ignoreCase = true) }
+
+/**
+ * DIAG05_THE_EXPECTED_MORECHILDREN_BLOCK_IS_NOT_A_REFUSAL_V1 (2026-11-21): Reddit answers
+ * /api/morechildren with its block page for third-party apps; the loader expects that,
+ * remembers it per account and Client ID and reads the replies through the thread (#281).
+ * Counted as a refusal it made every report show "11 refusals" that were no problem. Every
+ * other refusal, and this path with any other status or reason, is still recorded.
+ */
+internal fun isExpectedRedditRefusal(encodedPath: String, statusCode: Int, reason: String?): Boolean =
+    statusCode == 403 && reason == REDDIT_BLOCK_PAGE_REASON &&
+        encodedPath.trimEnd('/').endsWith("/api/morechildren")

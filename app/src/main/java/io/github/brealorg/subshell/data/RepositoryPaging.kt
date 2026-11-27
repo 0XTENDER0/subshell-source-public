@@ -71,16 +71,19 @@ enum class RedditListingTimePeriod(
  * ISSUE289_SEARCH_RESULTS_CAN_BE_SORTED_V1: Reddit's search orders. Relevance, Top and Most
  * comments take a time range; Hot and New ignore it.
  */
+// SEARCHAUDIT01_SEARCH_TEXTS_ARE_RESOURCES_V1: [label] is the English name (code, tests); the menu
+// shows [labelRes].
 enum class RedditSearchSort(
     val apiValue: String,
     val label: String,
     val supportsTimePeriod: Boolean,
+    @androidx.annotation.StringRes val labelRes: Int,
 ) {
-    RELEVANCE(apiValue = "relevance", label = "Relevance", supportsTimePeriod = true),
-    HOT(apiValue = "hot", label = "Hot", supportsTimePeriod = false),
-    TOP(apiValue = "top", label = "Top", supportsTimePeriod = true),
-    NEW(apiValue = "new", label = "New", supportsTimePeriod = false),
-    COMMENTS(apiValue = "comments", label = "Most comments", supportsTimePeriod = true),
+    RELEVANCE(apiValue = "relevance", label = "Relevance", supportsTimePeriod = true, labelRes = io.github.brealorg.subshell.R.string.sort_search_relevance),
+    HOT(apiValue = "hot", label = "Hot", supportsTimePeriod = false, labelRes = io.github.brealorg.subshell.R.string.sort_feed_hot),
+    TOP(apiValue = "top", label = "Top", supportsTimePeriod = true, labelRes = io.github.brealorg.subshell.R.string.sort_feed_top),
+    NEW(apiValue = "new", label = "New", supportsTimePeriod = false, labelRes = io.github.brealorg.subshell.R.string.sort_feed_new),
+    COMMENTS(apiValue = "comments", label = "Most comments", supportsTimePeriod = true, labelRes = io.github.brealorg.subshell.R.string.sort_search_most_comments),
 }
 
 data class RedditSearchOrder(
@@ -107,11 +110,12 @@ enum class RedditProfilePostSort(
     val apiValue: String,
     val label: String,
     val supportsTimePeriod: Boolean,
+    @androidx.annotation.StringRes val labelRes: Int,
 ) {
-    NEW(apiValue = "new", label = "New", supportsTimePeriod = false),
-    HOT(apiValue = "hot", label = "Hot", supportsTimePeriod = false),
-    TOP(apiValue = "top", label = "Top", supportsTimePeriod = true),
-    CONTROVERSIAL(apiValue = "controversial", label = "Controversial", supportsTimePeriod = true),
+    NEW(apiValue = "new", label = "New", supportsTimePeriod = false, labelRes = io.github.brealorg.subshell.R.string.sort_feed_new),
+    HOT(apiValue = "hot", label = "Hot", supportsTimePeriod = false, labelRes = io.github.brealorg.subshell.R.string.sort_feed_hot),
+    TOP(apiValue = "top", label = "Top", supportsTimePeriod = true, labelRes = io.github.brealorg.subshell.R.string.sort_feed_top),
+    CONTROVERSIAL(apiValue = "controversial", label = "Controversial", supportsTimePeriod = true, labelRes = io.github.brealorg.subshell.R.string.sort_feed_controversial),
 }
 
 data class RedditProfilePostsOrder(
@@ -544,14 +548,28 @@ class RepositoryPager<T>(
                 ),
         )
 
-        val result = loadPage(
-            RepositoryPageRequest(
-                cursor = requestCursor,
-                limit = pageSize,
-                queryKey = queryKey,
-                operation = operation,
-            ),
-        )
+        // FEEDAUDIT01_A_CACHE_FAILURE_IS_A_LOAD_ERROR_NOT_A_CRASH_V1 (code review 2026-11-23): a
+        // store that cannot be read (disk I/O, a locked or full database, a closed store) threw out
+        // of the paging thread and was rethrown on the main thread, killing the app during an
+        // ordinary feed load. It is a load failure the reader can retry.
+        val result = try {
+            loadPage(
+                RepositoryPageRequest(
+                    cursor = requestCursor,
+                    limit = pageSize,
+                    queryKey = queryKey,
+                    operation = operation,
+                ),
+            )
+        } catch (error: Exception) {
+            RepositoryResult.Error(
+                message = "Couldn't read the stored feed",
+                failureDetails = io.github.brealorg.subshell.data.error.FailureDetails(
+                    retryable = true,
+                    localKind = io.github.brealorg.subshell.data.error.LocalFailureKind.STORAGE,
+                ).withExceptionClass(error),
+            )
+        }
         update(applyResult(operation, result))
         return snapshot
     }

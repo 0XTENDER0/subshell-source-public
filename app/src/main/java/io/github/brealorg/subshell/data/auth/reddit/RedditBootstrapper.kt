@@ -15,14 +15,16 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditFeedUpdater
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.KeyedMutex
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
 import io.github.brealorg.subshell.data.auth.StoredOAuthSession
 import io.github.brealorg.subshell.data.auth.authenticatedAccountId
 import io.github.brealorg.subshell.data.auth.auth06cInitialFeedRequest
 import io.github.brealorg.subshell.data.auth.live02FeedPageRequest
 import io.github.brealorg.subshell.data.auth.authenticatedRedditFeedQueryKey
+import io.github.brealorg.subshell.data.auth.belongsTo
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.safeJsonPathText
@@ -48,17 +50,15 @@ internal class RedditBootstrapper(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val cacheStore: RoomSubshellCacheStore,
 ) : AuthenticatedRedditBootstrapper {
     override suspend fun synchronize(
         session: StoredOAuthSession,
     ): AuthenticatedRedditBootstrapResult {
         if (
-            configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-            configuration.scopes != RedditOAuth.coreReadScopes ||
-            session.clientMode != configuration.clientMode ||
-            session.clientIdFingerprint != configuration.clientIdFingerprint
+            !configuration.isLiveCoreReadConfiguration() ||
+            !session.belongsTo(configuration)
         ) {
             return AuthenticatedRedditBootstrapResult.Failed(
                 kind = AuthenticatedRedditBootstrapFailureKind.CLIENT_CONFIGURATION,
@@ -142,7 +142,7 @@ internal class RedditFeedUpdater(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val cacheStore: RoomSubshellCacheStore,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -156,10 +156,13 @@ internal class RedditFeedUpdater(
         operation: RepositoryLoadOperation,
         target: AuthenticatedRedditFeedTarget,
     ): AuthenticatedRedditFeedUpdateResult = withContext(ioDispatcher) {
-        updateLocks.withLock(accountStableId to target) {
+        // FEEDAUDIT01_ONE_LOCK_PER_STORED_LIST_V1 (code review 2026-11-23): the lock follows the
+        // stored list. Keyed on the target, two refreshes of one search (Show NSFW turned off
+        // while it loaded; the setting is not part of the stored key) ran at once and the last
+        // to finish decided the list.
+        updateLocks.withLock(authenticatedRedditFeedQueryKey(accountStableId, target)) {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes ||
+                !configuration.isLiveCoreReadConfiguration() ||
                 operation !in io.github.brealorg.subshell.data.auth.LIVE02_USER_INITIATED_OPERATIONS
             ) {
                 return@withLock failed(
@@ -199,9 +202,7 @@ internal class RedditFeedUpdater(
                 )
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditFeedUpdateFailureKind.CLIENT_CONFIGURATION,
@@ -248,9 +249,12 @@ internal class RedditFeedUpdater(
                 is PostFeedSyncResult.HttpFailure -> AuthenticatedRedditFeedUpdateResult.Failed(
                     kind = AuthenticatedRedditFeedUpdateFailureKind.HTTP,
                     retryable = result.retryable,
+                    // FEEDAUDIT01_ONE_STATUS_MAPPING_FOR_EVERY_FEED_WRITE_V1: as the bootstrap maps
+                    // it. A status outside 100..599 (a proxy's 999) failed FailureDetails' check
+                    // and the reader was told the storage failed.
                     details = FailureDetails(
-                        httpStatusCode = result.statusCode,
-                        retryAfterMs = result.retryAfterMs,
+                        httpStatusCode = result.statusCode.takeIf { it in 100..599 },
+                        retryAfterMs = result.retryAfterMs?.coerceAtLeast(0L),
                         retryable = result.retryable,
                         providerCode = io.github.brealorg.subshell.data.error.SafeFailureText.fromUntrusted(result.providerReason),
                     ),

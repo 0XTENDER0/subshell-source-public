@@ -53,10 +53,10 @@ class Issue44PostFlairRichTextCacheTest {
 
     @Test
     fun payloadsWrittenBeforeTheFieldStillDecodeWithoutRichText() {
-        val fields = SubshellCacheCodec.decodeMutationFields(SubshellCacheCodec.encodePost(post), expectedSize = 38)
+        val fields = SubshellCacheCodec.decodeMutationFields(SubshellCacheCodec.encodePost(post), expectedSize = 39)
         val crosspostIndex = 16
         val crosspostFields =
-            SubshellCacheCodec.decodeMutationFields(requireNotNull(fields[crosspostIndex]), expectedSize = 25)
+            SubshellCacheCodec.decodeMutationFields(requireNotNull(fields[crosspostIndex]), expectedSize = 26)
 
         val historicalCrosspost = SubshellCacheCodec.encodeMutationFields(*crosspostFields.take(24).toTypedArray())
         val historical = SubshellCacheCodec.encodeMutationFields(

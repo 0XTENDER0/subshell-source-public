@@ -12,10 +12,11 @@ enum class NavigationLabelMode(@androidx.annotation.StringRes val labelRes: Int)
     OFF( io.github.brealorg.subshell.R.string.navigation_label_mode_off),
 }
 
-// ISSUE211_RANDOM_NSFW_COMMUNITY_V1 (#211, owner): where "Random NSFW
-// community" is offered, chosen in Settings; Off by default, and shown only
-// while NSFW posts are.
-enum class RandomNsfwCommunityPlacement(@androidx.annotation.StringRes val labelRes: Int) {
+// ISSUE211_RANDOM_NSFW_COMMUNITY_V1 / ISSUE319 (owner): where "Random
+// community" is offered, with "Random NSFW community" beside it while NSFW
+// posts show; chosen in Settings, Off by default. Stored under the #211 key,
+// so a placement chosen before (and older backups) keeps working.
+enum class RandomCommunityPlacement(@androidx.annotation.StringRes val labelRes: Int) {
     OFF( io.github.brealorg.subshell.R.string.random_nsfw_community_placement_off),
     SEARCH( io.github.brealorg.subshell.R.string.random_nsfw_community_placement_search),
     COMMUNITIES( io.github.brealorg.subshell.R.string.random_nsfw_community_placement_communities),
@@ -208,6 +209,12 @@ data class SubshellSettings(
     // SETTINGSREVIEW01_DYNAMIC_COLOUR_ON_BY_DEFAULT_V1 (owner 2026-10-17): Material
     // You colours by default, as on Google's own apps (Android 12+ only).
     val dynamicColor: Boolean = true,
+    // ISSUE317_THEME_CHOICES_ARE_BACKED_UP_BESIDE_DYNAMIC_COLOUR_V1 (#317): the basic
+    // colour, style and contrast; an older app leaves them unread (BACKUP07) and gives
+    // wallpaper colours or Subshell's palette, an older backup gives today's look.
+    val themeColour: io.github.brealorg.subshell.ui.theme.ThemeColour = io.github.brealorg.subshell.ui.theme.ThemeColour.SUBSHELL,
+    val themeStyle: io.github.brealorg.subshell.ui.theme.ThemeStyle = io.github.brealorg.subshell.ui.theme.ThemeStyle.TONAL_SPOT,
+    val themeContrast: io.github.brealorg.subshell.ui.theme.ThemeContrast = io.github.brealorg.subshell.ui.theme.ThemeContrast.SYSTEM,
     val pureBlackDarkTheme: Boolean = false,
     val appTextScale: AppTextScale = AppTextScale.DEFAULT,
     val appUiScale: AppUiScale = AppUiScale.DEFAULT,
@@ -285,7 +292,7 @@ data class SubshellSettings(
     // ISSUE205_PASSIVE_SCROLL_POSITION_INDICATOR_V1: on by default since DEFAULTS102.
     val scrollPositionIndicator: Boolean = true,
     // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: off by default; only while NSFW is shown.
-    val randomNsfwCommunityPlacement: RandomNsfwCommunityPlacement = RandomNsfwCommunityPlacement.OFF,
+    val randomCommunityPlacement: RandomCommunityPlacement = RandomCommunityPlacement.OFF,
     // ISSUE230_PINNED_POSTS_FIRST_V1: backed up like the other display settings.
     val pinnedPostsPresentation: PinnedPostsPresentation = PinnedPostsPresentation.CARDS,
     // ISSUE234_FEED_POST_LAYOUTS_V1: backed up (owner); older backups leave them unchanged.
@@ -314,7 +321,6 @@ data class SubshellSettings(
     val playbackOptionsPlacement: PlaybackOptionsPlacement = PlaybackOptionsPlacement.POST_AND_FULLSCREEN,
     val videoSubtitleDefault: VideoSubtitleDefault = VideoSubtitleDefault.WHEN_MARKED,
     val videoAudioDefault: VideoAudioDefault = VideoAudioDefault.VIDEO_DEFAULT,
-    val videoSpeedControls: Boolean = false,
     val videoDoubleTapSeek: Boolean = true,
     val videoHoldForDoubleSpeed: Boolean = true,
     // ISSUE231_PINCH_TO_ZOOM_VIDEOS_V1 (owner): on by default since DEFAULTS102, backed up.
@@ -330,6 +336,9 @@ data class SubshellSettings(
     fun toStorageMap(): Map<String, String> = linkedMapOf(
         THEME_MODE to themeMode.name,
         DYNAMIC_COLOR to dynamicColor.toString(),
+        THEME_COLOUR to themeColour.name,
+        THEME_STYLE to themeStyle.name,
+        THEME_CONTRAST to themeContrast.name,
         PURE_BLACK_DARK_THEME to pureBlackDarkTheme.toString(),
         APP_TEXT_SCALE to appTextScale.name,
         APP_UI_SCALE to appUiScale.name,
@@ -384,7 +393,7 @@ data class SubshellSettings(
         FILTERED_POSTS_SUMMARY to filteredPostsSummary.toString(),
         SAVED_SEARCHES_ENABLED to savedSearchesEnabled.toString(),
         SCROLL_POSITION_INDICATOR to scrollPositionIndicator.toString(),
-        RANDOM_NSFW_COMMUNITY_PLACEMENT to randomNsfwCommunityPlacement.name,
+        RANDOM_COMMUNITY_PLACEMENT to randomCommunityPlacement.name,
         PINNED_POSTS_PRESENTATION to pinnedPostsPresentation.name,
         POST_LAYOUT to postLayout.name,
         LIST_THUMBNAIL_SIDE to listThumbnailSide.name,
@@ -408,7 +417,6 @@ data class SubshellSettings(
         PLAYBACK_OPTIONS_PLACEMENT to playbackOptionsPlacement.name,
         VIDEO_SUBTITLE_DEFAULT to videoSubtitleDefault.name,
         VIDEO_AUDIO_DEFAULT to videoAudioDefault.name,
-        VIDEO_SPEED_CONTROLS to videoSpeedControls.toString(),
         VIDEO_DOUBLE_TAP_SEEK to videoDoubleTapSeek.toString(),
         VIDEO_HOLD_FOR_DOUBLE_SPEED to videoHoldForDoubleSpeed.toString(),
         VIDEO_PINCH_TO_ZOOM to videoPinchToZoom.toString(),
@@ -426,6 +434,9 @@ data class SubshellSettings(
     companion object {
         const val THEME_MODE = "theme_mode"
         const val DYNAMIC_COLOR = "dynamic_color"
+        const val THEME_COLOUR = "theme_colour"
+        const val THEME_STYLE = "theme_style"
+        const val THEME_CONTRAST = "theme_contrast"
         const val PURE_BLACK_DARK_THEME = "pure_black_dark_theme"
         const val APP_TEXT_SCALE = "app_text_scale"
         const val APP_UI_SCALE = "app_ui_scale"
@@ -485,7 +496,7 @@ data class SubshellSettings(
         const val FILTERED_POSTS_SUMMARY = "filtered_posts_summary"
         const val SAVED_SEARCHES_ENABLED = "saved_searches_enabled"
         const val SCROLL_POSITION_INDICATOR = "scroll_position_indicator"
-        const val RANDOM_NSFW_COMMUNITY_PLACEMENT = "random_nsfw_community_placement"
+        const val RANDOM_COMMUNITY_PLACEMENT = "random_nsfw_community_placement"
         const val PINNED_POSTS_PRESENTATION = "pinned_posts_presentation"
         const val POST_LAYOUT = "post_layout"
         const val LIST_THUMBNAIL_SIDE = "list_thumbnail_side"
@@ -530,17 +541,23 @@ data class SubshellSettings(
          * for settings long gone, and the debug-only Feed preview, now device-local).
          * New backups leave them out; reading an older backup drops them quietly
          * instead of keeping them as unreadable values.
+         * ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1 (owner 2026-11-22): the
+         * Playback speed setting is gone; speed is offered in every video.
          */
         internal val RETIRED_SETTING_KEYS = setOf(
             DISCOVER_EXPANDED,
             SUBS_EXPLORE_SHORTCUT_MODE,
             DRAWER_VIEW_ALL_COMMUNITIES,
             FEED_PREVIEW_STATE,
+            VIDEO_SPEED_CONTROLS,
         )
 
         val storageKeys = setOf(
             THEME_MODE,
             DYNAMIC_COLOR,
+            THEME_COLOUR,
+            THEME_STYLE,
+            THEME_CONTRAST,
             PURE_BLACK_DARK_THEME,
             APP_TEXT_SCALE,
             APP_UI_SCALE,
@@ -595,7 +612,7 @@ data class SubshellSettings(
             FILTERED_POSTS_SUMMARY,
             SAVED_SEARCHES_ENABLED,
             SCROLL_POSITION_INDICATOR,
-            RANDOM_NSFW_COMMUNITY_PLACEMENT,
+            RANDOM_COMMUNITY_PLACEMENT,
             PINNED_POSTS_PRESENTATION,
             POST_LAYOUT,
             LIST_THUMBNAIL_SIDE,
@@ -619,7 +636,6 @@ data class SubshellSettings(
             PLAYBACK_OPTIONS_PLACEMENT,
             VIDEO_SUBTITLE_DEFAULT,
             VIDEO_AUDIO_DEFAULT,
-            VIDEO_SPEED_CONTROLS,
             VIDEO_DOUBLE_TAP_SEEK,
             VIDEO_HOLD_FOR_DOUBLE_SPEED,
             VIDEO_PINCH_TO_ZOOM,
@@ -632,7 +648,9 @@ data class SubshellSettings(
             REDUCE_MOTION,
         ) + ContentFilterType.entries.map(ContentFilterType::storageKey) +
             // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
-            ContentFilterType.entries.map(ContentFilterType::scopedStorageKey)
+            ContentFilterType.entries.map(ContentFilterType::scopedStorageKey) +
+            // ISSUE318: the topic list and its exceptions.
+            listOf(CONTENT_FILTER_TOPICS_KEY, CONTENT_FILTER_TOPIC_EXCEPTIONS_KEY)
 
         /**
          * BACKUP07_ONLY_BACKED_UP_SETTINGS_OVERWRITE_V1
@@ -695,6 +713,9 @@ data class SubshellSettings(
             return SubshellSettings(
                 themeMode = enumValue(THEME_MODE, compatibleValues, ThemeMode.entries),
                 dynamicColor = booleanValue(DYNAMIC_COLOR, compatibleValues),
+                themeColour = enumValue(THEME_COLOUR, compatibleValues, io.github.brealorg.subshell.ui.theme.ThemeColour.entries),
+                themeStyle = enumValue(THEME_STYLE, compatibleValues, io.github.brealorg.subshell.ui.theme.ThemeStyle.entries),
+                themeContrast = enumValue(THEME_CONTRAST, compatibleValues, io.github.brealorg.subshell.ui.theme.ThemeContrast.entries),
                 pureBlackDarkTheme = booleanValue(PURE_BLACK_DARK_THEME, compatibleValues),
                 appTextScale = enumValue(APP_TEXT_SCALE, compatibleValues, AppTextScale.entries),
                 appUiScale = enumValue(APP_UI_SCALE, compatibleValues, AppUiScale.entries),
@@ -856,10 +877,10 @@ data class SubshellSettings(
                 filteredPostsSummary = booleanValue(FILTERED_POSTS_SUMMARY, compatibleValues),
                 savedSearchesEnabled = booleanValue(SAVED_SEARCHES_ENABLED, compatibleValues),
                 scrollPositionIndicator = booleanValue(SCROLL_POSITION_INDICATOR, compatibleValues),
-                randomNsfwCommunityPlacement = enumValue(
-                    RANDOM_NSFW_COMMUNITY_PLACEMENT,
+                randomCommunityPlacement = enumValue(
+                    RANDOM_COMMUNITY_PLACEMENT,
                     compatibleValues,
-                    RandomNsfwCommunityPlacement.entries,
+                    RandomCommunityPlacement.entries,
                 ),
                 pinnedPostsPresentation = enumValue(
                     PINNED_POSTS_PRESENTATION,
@@ -946,7 +967,6 @@ data class SubshellSettings(
                     compatibleValues,
                     VideoAudioDefault.entries,
                 ),
-                videoSpeedControls = booleanValue(VIDEO_SPEED_CONTROLS, compatibleValues),
                 videoDoubleTapSeek = booleanValue(VIDEO_DOUBLE_TAP_SEEK, compatibleValues),
                 videoHoldForDoubleSpeed = booleanValue(VIDEO_HOLD_FOR_DOUBLE_SPEED, compatibleValues),
                 videoPinchToZoom = booleanValue(VIDEO_PINCH_TO_ZOOM, compatibleValues),

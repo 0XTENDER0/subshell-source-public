@@ -69,7 +69,8 @@ class LowInboxTest {
     }
 
     @Test
-    fun aBaselineOlderThanTwoHoursIsRetakenSilently() {
+    // INBOXAUDIT01_A_CHECK_HELD_BACK_BY_ANDROID_STILL_NOTIFIES_V1: the limit was 2 hours; it is 7 days.
+    fun aBaselineOlderThanSevenDaysIsRetakenSilently() {
         var now = 1_000_000_000L
         val store = InboxBackgroundEventStore(context) { now }
 
@@ -79,7 +80,7 @@ class LowInboxTest {
         assertTrue(fresh.initializedBefore)
         assertEquals(listOf("b"), fresh.newEventKeys)
 
-        now += 3L * 60L * 60L * 1_000L
+        now += 8L * 24L * 60L * 60L * 1_000L
         val stale = store.reconcile("acct", listOf("a", "b", "c", "d"))
         assertFalse("weeks of other activity are not announced", stale.initializedBefore)
 

@@ -32,6 +32,43 @@ internal object UpdateNotificationCenter {
     private const val NOTIFICATION_ID = 0x55A1
     private const val REQUEST_CODE = 0x55A1
 
+    private const val CONFIRMATION_NOTIFICATION_ID = 0x55A2
+
+    /**
+     * APPLOCKAUDIT01_A_CONFIRMATION_AFTER_A_PROCESS_DEATH_IS_NOTIFIED_V1: Android's install question
+     * for an update this process does not know (it was started again for the answer). Without the
+     * notification permission it tries to open the question itself, as the in-process path does.
+     */
+    fun postConfirmation(context: Context, confirm: Intent): Boolean {
+        val appContext = context.applicationContext
+        if (!canPost(appContext)) {
+            return runCatching { appContext.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+        ensureChannel(appContext)
+        val open = PendingIntent.getActivity(
+            appContext,
+            CONFIRMATION_NOTIFICATION_ID,
+            Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_subshell)
+            .setContentTitle(appContext.getString(R.string.update_notification_confirm))
+            .setContentText(appContext.getString(R.string.upd_android_is_waiting_for_you_to))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(appContext).notify(CONFIRMATION_NOTIFICATION_ID, notification)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun cancelConfirmation(context: Context) {
+        NotificationManagerCompat.from(context.applicationContext).cancel(CONFIRMATION_NOTIFICATION_ID)
+    }
+
     fun cancel(context: Context) {
         NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
     }

@@ -72,9 +72,15 @@ internal data class FeedScrollAnchor(
     fun resolveOffset(itemKeys: List<String>): Int =
         if (itemKeys.isEmpty() || awaitingFind) 0 else pixelOffset
 
-    /** True once the restore has placed this anchor's own row (or it names none). */
+    /**
+     * True once the restore has placed this anchor's own row (or it names none).
+     * FEEDAUDIT01_A_RESTORE_WHOSE_ROW_IS_GONE_STILL_SETTLES_V1 (code review 2026-11-23): also once
+     * the list reaches the place the row was. A row that is gone (hidden, removed, filtered) never
+     * comes back; the restore kept placing the reader there on every change of the list and undid
+     * a scroll to the top. A shorter list may still be loading: the restore waits for it.
+     */
     fun settlesIn(itemKeys: List<String>): Boolean =
-        !awaitingFind && (itemKey == null || itemKey in itemKeys)
+        !awaitingFind && (itemKey == null || itemKey in itemKeys || itemKeys.size > fallbackIndex)
 
     companion object {
         val Start = FeedScrollAnchor(itemKey = null, fallbackIndex = 0, pixelOffset = 0)

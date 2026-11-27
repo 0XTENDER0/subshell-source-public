@@ -105,7 +105,14 @@ internal fun LazyListScope.communityWikiItems(
     onRetryIndex: () -> Unit,
     onRetryPage: (String) -> Unit,
 ) {
-    if (!matches || state.loading) {
+    // WIKIAUDIT01_A_WIKI_PAGE_IS_READ_AGAIN_AFTER_TEN_MINUTES_V1: what is shown stays while it is
+    // read again.
+    val shownWhileLoading = if (selectedPagePath == null) {
+        state.index != null
+    } else {
+        state.page?.path == selectedPagePath
+    }
+    if (!matches || (state.loading && !shownWhileLoading)) {
         item("wiki-loading") {
             CommunityWikiLoading(
                 label = if (selectedPagePath == null) {
@@ -113,6 +120,24 @@ internal fun LazyListScope.communityWikiItems(
                 } else {
                     stringResource(R.string.all_loading_wiki_page)
                 },
+            )
+        }
+        return
+    }
+
+    // WIKIAUDIT01_AN_AUTHORIZATION_FAILURE_IS_SHOWN_V1: a failed authorization says why (the
+    // card showed "Enable wiki access" again, and for a name too long to authorize, for good).
+    val authorizationFailure = state.failureKind
+    if (state.authorizationRequired && authorizationFailure != null && !state.authorizing) {
+        item("wiki-authorization-failure-${authorizationFailure.name}") {
+            CommunityWikiFailure(
+                kind = authorizationFailure,
+                webUrl = communityWikiWebUrl(communityName, selectedPagePath),
+                httpStatusCode = state.failureHttpStatusCode,
+                details = state.failureDetails,
+                retryable = state.failureRetryable,
+                onRetry = if (state.failureRetryable) onAuthorize else null,
+                offerReddit = true,
             )
         }
         return
@@ -467,6 +492,7 @@ private fun CommunityWikiFailure(
     details: io.github.brealorg.subshell.data.error.FailureDetails?,
     retryable: Boolean,
     onRetry: (() -> Unit)?,
+    offerReddit: Boolean = false,
 ) {
     val title: String
     val message: String
@@ -499,7 +525,7 @@ private fun CommunityWikiFailure(
         }
     }
 
-    val openOnReddit = kind == RedditCommunityWikiUiFailureKind.UNAVAILABLE
+    val openOnReddit = offerReddit || kind == RedditCommunityWikiUiFailureKind.UNAVAILABLE
     CommunityWikiNotice(
         title = title,
         message = message,

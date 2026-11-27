@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.update
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -74,8 +78,23 @@ internal object SubshellWidgets {
         scope.launch { refresh(appContext) }
     }
 
+    /**
+     * OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1 (code review 2026-11-26): Glance keeps
+     * a widget's session for a while after it draws, and an update that reaches a running session
+     * only recomposes it; the data was read once before the composition, so a refresh (the app
+     * lock hiding content, a new Posts source) could draw the old values. Each refresh counts up
+     * [revision], which the compositions read their data again on.
+     */
+    val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+    /** What a widget shows may have changed: read it again (running sessions too) and draw. */
+    fun markChanged() {
+        revision.update { it + 1 }
+    }
+
     suspend fun refresh(context: Context) {
         val appContext = context.applicationContext
+        markChanged()
         listOf(InboxWidget(), PostsWidget()).forEach { widget ->
             try {
                 widget.updateAll(appContext)
@@ -103,28 +122,58 @@ class PostsWidgetReceiver : GlanceAppWidgetReceiver() {
 
 internal class InboxWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val content = SubshellWidgetData.inbox(context)
-        val nowEpochSeconds = System.currentTimeMillis() / 1_000
+        val firstRevision = SubshellWidgets.revision.value
+        val first = InboxWidgetDraw(SubshellWidgetData.inbox(context), System.currentTimeMillis() / 1_000)
         val actions = InboxWidgetActions(context)
         provideContent {
+            // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1
+            val draw = rememberWidgetData(first, firstRevision, SubshellWidgets.revision) {
+                InboxWidgetDraw(SubshellWidgetData.inbox(context), System.currentTimeMillis() / 1_000)
+            }
             GlanceTheme {
-                InboxWidgetBody(content, nowEpochSeconds, actions)
+                InboxWidgetBody(draw.content, draw.nowEpochSeconds, actions)
             }
         }
     }
 }
 
+private class InboxWidgetDraw(val content: InboxWidgetContent, val nowEpochSeconds: Long)
+
 internal class PostsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val content = SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
+        val firstRevision = SubshellWidgets.revision.value
+        val first = SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
         val actions = PostsWidgetActions(context)
         provideContent {
+            // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: the source is read again too.
+            val content = rememberWidgetData(first, firstRevision, SubshellWidgets.revision) {
+                SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
+            }
             GlanceTheme {
                 PostsWidgetBody(content, actions)
             }
         }
     }
+}
+
+/**
+ * OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: [first] (read at [firstRevision]) until
+ * [revision] moves on; then [load] again, keeping the last value shown while it reads.
+ */
+@Composable
+internal fun <T> rememberWidgetData(
+    first: T,
+    firstRevision: Long,
+    revision: kotlinx.coroutines.flow.StateFlow<Long>,
+    load: suspend () -> T,
+): T {
+    // Collected inside produceState: a Glance session has no activity lifecycle, and
+    // LIFECYCLECOLLECT01 keeps plain collectAsState out of app sources.
+    val state = produceState(first, revision, firstRevision) {
+        revision.filter { it != firstRevision }.collectLatest { value = load() }
+    }
+    return state.value
 }
 
 /** The intents an Inbox widget starts; the item intent is the notification's own. */

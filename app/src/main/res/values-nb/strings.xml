@@ -62,7 +62,6 @@
     <string name="set_audio_language">Lydspråk</string>
     <string name="set_playback_options_button">Knapp for avspillingsvalg</string>
     <string name="set_video_timeline_size">Størrelse på videotidslinjen</string>
-    <string name="set_random_nsfw_community">Tilfeldig NSFW-fellesskap</string>
     <string name="set_post_layout">Innleggsoppsett</string>
     <string name="set_thumbnail">Miniatyrbilde</string>
     <string name="set_start_feed">Startfeed</string>
@@ -113,7 +112,6 @@
     <string name="set_home_and_community_feeds_open_where_you">Hjem- og fellesskapsfeeder åpnes der du var, også etter at appen er lukket</string>
     <string name="set_after_this_long_a_feed_starts_at">Etter så lang tid starter en feed øverst igjen</string>
     <string name="set_show_the_posts_you_were_reading_or">Vis innleggene du leste, eller last nye og let etter plassen din på de fire første sidene</string>
-    <string name="set_where_a_button_opens_a_random_nsfw">Hvor en knapp åpner et tilfeldig NSFW-fellesskap fra Reddits egne lister</string>
     <string name="set_show_filtered_post_count">Vis antall filtrerte innlegg</string>
     <string name="set_a_row_at_the_top_of_a">En rad øverst i en feed sier hvor mange innlegg filtrene dine skjuler, med en måte å vise dem på</string>
     <string name="set_scroll_position_indicator">Scrollposisjon</string>
@@ -176,8 +174,6 @@
     <string name="set_quality_audio_and_subtitles">Kvalitet, lyd og undertekster</string>
     <string name="set_compact_standard_or_large">Kompakt, standard eller stor</string>
     <string name="set_adaptive_quality_ceiling">Tak for adaptiv kvalitet</string>
-    <string name="set_playback_speed">Avspillingshastighet</string>
-    <string name="set_full_screen_speed_button_0_25_to">Hastighetsknapp i fullskjerm, 0,25× til 2×</string>
     <string name="set_double_tap_to_skip">Dobbelttrykk for å hoppe</string>
     <string name="set_full_screen_left_side_back_10_s">Fullskjerm · venstre side tilbake 10 s, høyre side fremover</string>
     <string name="set_hold_for_2_speed">Hold for 2× hastighet</string>
@@ -204,6 +200,7 @@
     <string name="set_clean_links">Rens lenker</string>
     <string name="set_remove_tracking_parameters_utm_fbclid_and_similar">Fjern sporingsparametere (utm_, fbclid og lignende) fra lenker du åpner, kopierer eller deler</string>
     <string name="set_media_cache">Mediebuffer</string>
+    <string name="set_media_cache_pictures">Bilder %1$s av %2$s</string>
     <string name="set_downloaded_videos">Nedlastede videoer</string>
     <string name="set_reduce_motion">Reduser bevegelse</string>
     <string name="set_inspect_loading_offline_error_and_empty_layouts">Se på oppsett for lasting, frakoblet, feil og tomt</string>
@@ -539,6 +536,7 @@
     <string name="error_read_subshell_couldn_t_store_the_reddit_feed">subshell kunne ikke lagre Reddit-feeden på denne enheten.</string>
     <string name="error_read_there_are_no_more_posts_in_this">Det er ikke flere innlegg i denne listen.</string>
     <string name="error_read_posts_already_loaded_remain_visible">Innlegg som allerede er lastet, vises fortsatt.</string>
+    <string name="error_read_profile_posts_already_loaded_remain_visible">Profilinnlegg som allerede er lastet, vises fortsatt.</string>
     <string name="error_read_couldn_t_load_more_posts">Kunne ikke laste flere innlegg</string>
     <string name="error_read_reddit_returned_http">Reddit sendte HTTP %1$s.</string>
     <string name="error_read_loaded_posts_remain_visible">Innleggene som er lastet, vises fortsatt.</string>
@@ -1200,6 +1198,11 @@
     <string name="comp_reddit_did_not_provide_a_playable_video">Reddit ga ingen video som kan spilles av.</string>
     <string name="comp_playback_speed">Avspillingshastighet, %1$s</string>
     <string name="comp_play_video">Spill av video</string>
+    <string name="comp_video_seek_back_hint">−%1$d s</string>
+    <string name="comp_video_seek_forward_hint">+%1$d s</string>
+    <string name="comp_pip_play">Spill av</string>
+    <string name="comp_pip_pause">Pause</string>
+    <string name="comp_speed_normal">Normal</string>
     <string name="comp_2_speed">2× hastighet</string>
     <string name="comp_exit_full_screen">Avslutt fullskjerm</string>
     <string name="comp_text_3">%1$s / %2$s</string>
@@ -1578,7 +1581,6 @@
     <string name="notice_randomnsfwco_couldn_t_find_an_nsfw_community">Fant ikke et NSFW-fellesskap</string>
     <string name="notice_randomnsfwco_couldn_t_reach_reddit_try_again_in">Fikk ikke kontakt med Reddit. Prøv igjen om litt.</string>
     <string name="notice_randomnsfwco_finding_a_community">Finner et fellesskap…</string>
-    <string name="notice_randomnsfwco_random_nsfw_community">Tilfeldig NSFW-fellesskap</string>
     <string name="notice_shareintosub_nothing_to_post">Ingenting å legge ut</string>
     <string name="notice_shareintosub_subshell_can_post_links_text_and_images">subshell kan legge ut lenker, tekst og bilder</string>
     <string name="notice_shareintosub_sign_in_to_reddit_to_post">Logg inn på Reddit for å legge ut</string>
@@ -1621,6 +1623,17 @@
     <string name="notif_reply">Svar</string>
     <string name="notif_reply_not_sent">Svaret ditt ble ikke sendt. Åpne samtalen for å prøve igjen.</string>
     <string name="notif_reply_unknown">Svaret ditt ble kanskje ikke sendt. Åpne samtalen for å sjekke.</string>
+    <string name="notif_community_new_posts">Nye innlegg</string>
+    <string name="notif_community_new_comments">Nye kommentarer</string>
+    <string name="notif_channel_community_posts_description">Nye innlegg i fellesskapene du får varsler fra</string>
+    <string name="notif_channel_community_comments_description">Nye kommentarer i fellesskapene du får varsler fra</string>
+    <string name="notif_community_new_post_in">Nytt innlegg i %1$s</string>
+    <string name="notif_community_new_comment_in">Ny kommentar i %1$s</string>
+    <string name="notif_community_nsfw_post_title_hidden">NSFW-innlegg, tittelen er skjult</string>
+    <string name="notif_community_nsfw_comment_text_hidden">I et NSFW-innlegg, teksten er skjult</string>
+    <string name="notif_community_post_without_title">Innlegg uten tittel</string>
+    <string name="notif_community_comment_by">%1$s: %2$s</string>
+    <string name="notif_community_comment_by_on">%1$s under «%2$s»: %3$s</string>
     <string name="widget_inbox_title">Innboks</string>
     <string name="widget_inbox_signed_out">Logg inn på Reddit i subshell for å se innboksen din her.</string>
     <string name="widget_inbox_locked">subshell er låst. Åpne den for å se innboksen din.</string>
@@ -2445,8 +2458,6 @@
     <string name="all_no_images_saved_use_save_for_offline">Ingen lagrede bilder. Bruk Lagre for frakoblet bruk i Hjem-menyen.</string>
     <string name="all_couldn_t_load_more_profile_posts">Kunne ikke laste flere profilinnlegg</string>
     <string name="all_couldn_t_refresh_posts">Kunne ikke oppdatere innleggene</string>
-    <string name="all_posts_already_loaded">Innleggene er allerede lastet</string>
-    <string name="all_profile_posts_already_loaded">Profilinnleggene er allerede lastet</string>
     <string name="all_blocking">Blokkerer…</string>
     <string name="all_unblock">Opphev blokkering</string>
     <string name="all_unblocking">Opphever blokkering…</string>
@@ -3435,8 +3446,6 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="scr_community_notifications_on_detail">Nye innlegg sjekkes hvert 15. minutt</string>
     <string name="scr_community_notifications_limit">Du får varsler fra %1$d fellesskap</string>
     <string name="scr_community_notifications_limit_detail">Slå av ett først i Innstillinger › Varsler › Nye innlegg</string>
-    <string name="scr_community_notifications_not_allowed">Varsler er ikke tillatt</string>
-    <string name="scr_community_notifications_not_allowed_detail">Tillat varsler for subshell for å få nye innlegg</string>
     <string name="scr_community_notifications_off">Varsler av for %1$s</string>
     <string name="scr_community_notifications_off_detail">Ingen flere varsler om nye innlegg herfra</string>
     <string name="scr_sort_posts_description">Sorter innlegg: %1$s</string>
@@ -3640,6 +3649,29 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="post_unfollow">Slutt å følge innlegg</string>
     <string name="feed_resume_not_found_title">Fant ikke der du slapp</string>
     <string name="feed_resume_not_found">Det var ikke blant de nyeste innleggene, så feeden starter øverst.</string>
+    <string name="offline_saved_title">Lagret for frakoblet lesing</string>
+    <string name="offline_not_saved_title">Ikke lagret for frakoblet lesing</string>
+    <string name="offline_sign_in_to_save">Logg inn på Reddit for å lagre innlegg for frakoblet lesing.</string>
+    <string name="offline_feed_failed">Kunne ikke lese feeden fra Reddit. Ingenting nytt ble lagret.</string>
+    <string name="offline_save_stopped">Lagringen stoppet før den var ferdig. Prøv igjen.</string>
+    <string name="offline_channel_name">Frakoblet</string>
+    <string name="offline_channel_description">Fremdrift mens innlegg lagres for frakoblet lesing</string>
+    <plurals name="offline_progress">
+        <item quantity="one">%1$d av %2$d innlegg</item>
+        <item quantity="other">%1$d av %2$d innlegg</item>
+    </plurals>
+    <plurals name="offline_ready_posts">
+        <item quantity="one">%1$d innlegg, %2$s og %3$s er klare for frakoblet lesing.</item>
+        <item quantity="other">%1$d innlegg, %2$s og %3$s er klare for frakoblet lesing.</item>
+    </plurals>
+    <plurals name="offline_ready_threads">
+        <item quantity="one">%d kommentartråd</item>
+        <item quantity="other">%d kommentartråder</item>
+    </plurals>
+    <plurals name="offline_ready_images">
+        <item quantity="one">%d bilde</item>
+        <item quantity="other">%d bilder</item>
+    </plurals>
     <string name="offline_saving_title">Lagrer for frakoblet lesing</string>
     <string name="offline_saving">De %1$d øverste innleggene, kommentarene og bildene deres lastes ned i bakgrunnen</string>
     <string name="help_reddit_api_2027_note">Reddit planlegger å stenge API-tilgangen for uregistrerte apper 12. januar 2027. subshell kan da slutte å laste nytt innhold; det som er lagret, kan fortsatt leses.</string>
@@ -3907,6 +3939,8 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="app_not_set_up">Ikke satt opp</string>
     <string name="upd_couldn_t_reach_the_update_information">Fikk ikke tak i oppdateringsinformasjonen. Prøv igjen senere.</string>
     <string name="upd_you_have_the_latest_version">Du har den nyeste versjonen.</string>
+    <string name="upd_the_update_information_couldn_t_be_read">Oppdateringsinformasjonen kunne ikke leses. Prøv igjen senere.</string>
+    <string name="update_notification_confirm">Fullfør oppdateringen av subshell</string>
     <string name="upd_android_is_waiting_for_you_to">Android venter på at du bekrefter oppdateringen.</string>
     <string name="upd_update_checks_are_off_in_this">Oppdateringssjekker er slått av i denne versjonen.</string>
     <string name="upd_subshell_is_available">subshell %1$s er tilgjengelig</string>
@@ -4000,4 +4034,133 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="comp_comment_picture_tap_to_load">Bilde, trykk for å laste inn</string>
     <string name="comp_comment_gif_tap_to_load">GIF, trykk for å laste inn</string>
     <string name="comp_load_comment_picture">Last inn</string>
+    <string name="backup_found_title">Fant en sikkerhetskopi</string>
+    <string name="backup_found_text">Mappen har en sikkerhetskopi fra en annen telefon: %1$s. Vil du se gjennom den og velge hva som skal gjenopprettes?</string>
+    <string name="backup_review_and_restore">Se gjennom og gjenopprett</string>
+    <string name="backup_not_now">Ikke nå</string>
+    <string name="backup_cloud_folder_hint">En mappe som Google Drive, Nextcloud eller Syncthing holder synkronisert, tar også med sikkerhetskopiene til en ny telefon.</string>
+    <string name="notice_backupnudge_title">Ta vare på oppsettet ditt?</string>
+    <string name="notice_backupnudge_text">Velg en sikkerhetskopimappe, så overlever innstillingene en ny telefon eller en ny installasjon. En mappe som Google Drive, Nextcloud eller Syncthing holder synkronisert, fungerer også.</string>
+    <string name="notice_backupnudge_choose">Velg mappe</string>
+    <string name="sync_title">Hold enhetene i takt</string>
+    <string name="sync_description">Skjulte og dempede fellesskap, favoritter, varsler om nye innlegg, private notater, lagrede søk og lagrede moderatorsvar følger deg mellom enheter som bruker denne sikkerhetskopimappen (en mappe som Syncthing, Nextcloud eller Google Drive holder synkronisert). Innstillinger, utkast og innlogginger blir på hver enhet. Den siste endringen vinner; en fjerning huskes i 90 dager.</string>
+    <string name="sync_first_title">Synkronisere med de andre enhetene dine?</string>
+    <string name="sync_first_text">Dette endrer følgende her. En sikkerhetskopi av slik det er nå lagres først, så du kan angre i Sikkerhetskopi og gjenoppretting.</string>
+    <string name="sync_apply">Synkroniser</string>
+    <string name="sync_not_now">Ikke nå</string>
+    <string name="sync_safety_name">Før synkronisering med andre enheter</string>
+    <string name="sync_no_devices_yet">Ingen annen enhet har synkronisert gjennom denne mappen ennå.</string>
+    <string name="sync_count_line">%1$s: %2$d lagt til, %3$d fjernet, %4$d endret</string>
+    <plurals name="sync_unreadable_files">
+        <item quantity="one">%1$d synkroniseringsfil kunne ikke leses og blir latt være.</item>
+        <item quantity="other">%1$d synkroniseringsfiler kunne ikke leses og blir latt være.</item>
+    </plurals>
+    <string name="backup_copying_to_folder">Kopierer til mappen …</string>
+    <plurals name="sync_clock_ahead">
+        <item quantity="one">Klokken på %1$s ser ut til å gå %2$d minutt foran denne enheten. Endringene derfra regnes som gjort nå.</item>
+        <item quantity="other">Klokken på %1$s ser ut til å gå %2$d minutter foran denne enheten. Endringene derfra regnes som gjort nå.</item>
+    </plurals>
+    <!-- ISSUE319 random community -->
+    <string name="drawer_random_community">Tilfeldig fellesskap</string>
+    <string name="set_random_community">Tilfeldig fellesskap</string>
+    <string name="set_where_buttons_open_a_random_community">Hvor knapper åpner et tilfeldig fellesskap fra Reddit, og et tilfeldig NSFW-fellesskap ved siden av mens NSFW-innlegg vises</string>
+    <string name="random_community_chip">Tilfeldig</string>
+    <string name="random_nsfw_community_chip">Tilfeldig NSFW</string>
+    <string name="random_community_another_one">En til</string>
+    <string name="notice_random_reddit_offered_no_community">Reddit tilbød ikke noe fellesskap å åpne</string>
+    <string name="notice_random_none_could_be_opened">Ingen av fellesskapene Reddit tilbød, kunne åpnes. Prøv igjen.</string>
+    <string name="notice_random_no_community_in_your_languages">Ingen fellesskap på dine språk</string>
+    <string name="notice_random_every_community_reddit_offered_is_in">Alle fellesskapene Reddit tilbød, er på et språk som er utelatt i Innstillinger › Navigasjon og gester › Språk.</string>
+    <string name="notice_random_couldn_t_find_a_community">Fant ikke et fellesskap</string>
+    <!-- ISSUE318 topic filter -->
+    <string name="topic_filter_title">Emner</string>
+    <string name="topic_filter_row_description">Skjul fellesskap i Populær og Alle etter hva de sier at de handler om</string>
+    <string name="topic_filter_explanation">Et fellesskap i Populær eller Alle skjules når dets egen tittel eller korte beskrivelse nevner et av disse ordene eller uttrykkene. Fellesskap du er medlem av, skjules aldri, og en omtale etter «no» eller «without» teller ikke.</string>
+    <string name="topic_filter_add_label">Ord eller uttrykk</string>
+    <string name="topic_filter_placeholder">anime, U.S. politics, Bollywood</string>
+    <string name="topic_filter_add">Legg til emne</string>
+    <string name="topic_filter_draft_matches_none">Ingen fellesskap sett så langt nevner det.</string>
+    <string name="topic_filter_draft_matches">Ville skjult: %1$s</string>
+    <string name="topic_filter_no_topics">Ingen emner ennå</string>
+    <string name="topic_filter_topics_title">Emner · %1$d</string>
+    <string name="topic_filter_matches_title">Fellesskap de nevner · %1$d</string>
+    <string name="topic_filter_matches_none">Ingen av fellesskapene sett i Populær og Alle så langt. Flere dukker opp når du scroller der.</string>
+    <string name="topic_filter_match_hidden">Skjult: nevner «%1$s»</string>
+    <string name="topic_filter_match_kept">Ikke skjult av deg: nevner «%1$s»</string>
+    <string name="topic_filter_match_joined">Du er medlem, så det blir: nevner «%1$s»</string>
+    <string name="topic_filter_dont_hide">Ikke skjul</string>
+    <string name="topic_filter_hide_it">Skjul</string>
+    <string name="sort_search_relevance">Relevans</string>
+    <string name="sort_search_most_comments">Flest kommentarer</string>
+    <string name="search_select_a_community">Velg et fellesskap</string>
+    <string name="search_select_a_person">Velg en bruker</string>
+    <!-- ISSUE321 profile actions and Following -->
+    <string name="scr_profile_tab_following">Følger</string>
+    <string name="profile_actions_for">Handlinger for u/%1$s</string>
+    <string name="profile_unfollow">Slutt å følge</string>
+    <string name="profile_unfollowing">Slutter å følge…</string>
+    <string name="profile_following_in_progress">Følger…</string>
+    <string name="profile_message">Melding</string>
+    <string name="profile_share">Del</string>
+    <string name="profile_share_title">Del profil</string>
+    <string name="profile_couldn_t_share">Kunne ikke dele denne profilen</string>
+    <string name="profile_following_loading">Henter hvem du følger…</string>
+    <string name="profile_following_loading_detail">Leser listen fra Reddit.</string>
+    <string name="profile_following_empty">Du følger ingen</string>
+    <string name="profile_following_empty_detail">Følg folk fra profilen deres for å se dem her.</string>
+    <string name="profile_following_couldn_t_load">Kunne ikke hente hvem du følger</string>
+    <plurals name="custom_feeds_count">
+        <item quantity="one">%1$d feed</item>
+        <item quantity="other">%1$d feeder</item>
+    </plurals>
+    <string name="custom_feed_visibility_private">Privat</string>
+    <string name="custom_feed_visibility_public">Offentlig</string>
+    <string name="custom_feed_visibility_hidden">Skjult</string>
+    <!-- ISSUE322 community activity -->
+    <string name="scr_community_watched_without_notifications">Følger med på %1$s uten varsler</string>
+    <string name="scr_community_watched_without_notifications_detail">Nye innlegg vises i Innboks › Aktivitet. Tillat varsler for subshell for å få dem i varsellinjen også.</string>
+    <plurals name="activity_community_new_posts">
+        <item quantity="one">Nytt innlegg i %2$s</item>
+        <item quantity="other">%1$d nye innlegg i %2$s</item>
+    </plurals>
+    <plurals name="activity_community_new_comments">
+        <item quantity="one">Ny kommentar i %2$s</item>
+        <item quantity="other">%1$d nye kommentarer i %2$s</item>
+    </plurals>
+    <string name="settings_destination_theme_colours_title">Tema og farger</string>
+    <string name="set_theme_colours">Tema og farger</string>
+    <string name="set_theme_colours_description">Lyst eller mørkt, farger, stil og kontrast</string>
+    <string name="set_theme_colours_value">%1$s · %2$s</string>
+    <string name="set_section_size_text">Størrelse og tekst</string>
+    <string name="set_section_voting">Stemmer</string>
+    <string name="set_section_colours">Farger</string>
+    <string name="theme_mode">Modus</string>
+    <string name="theme_colours">Farger</string>
+    <string name="theme_colour_wallpaper">Bakgrunnsfarger</string>
+    <string name="theme_colour_wallpaper_short">Bakgrunn</string>
+    <string name="theme_colours_description">Farger fra bakgrunnsbildet, eller én farge som alle de andre lages fra</string>
+    <string name="theme_colour_subshell">Subshell</string>
+    <string name="theme_colour_red">Rød</string>
+    <string name="theme_colour_pink">Rosa</string>
+    <string name="theme_colour_purple">Lilla</string>
+    <string name="theme_colour_indigo">Indigo</string>
+    <string name="theme_colour_blue">Blå</string>
+    <string name="theme_colour_teal">Blågrønn</string>
+    <string name="theme_colour_green">Grønn</string>
+    <string name="theme_colour_yellow">Gul</string>
+    <string name="theme_style">Stil</string>
+    <string name="theme_style_description">Hvor sterkt fargen brukes</string>
+    <string name="theme_style_tonal_spot">Tonal spot</string>
+    <string name="theme_style_neutral">Nøytral</string>
+    <string name="theme_style_vibrant">Livlig</string>
+    <string name="theme_style_expressive">Uttrykksfull</string>
+    <string name="theme_style_monochrome">Monokrom</string>
+    <string name="theme_contrast">Kontrast</string>
+    <string name="theme_contrast_system">System</string>
+    <string name="theme_contrast_standard">Standard</string>
+    <string name="theme_contrast_medium">Middels</string>
+    <string name="theme_contrast_high">Høy</string>
+    <string name="theme_contrast_description">Hvor tydelig tekst og knapper skiller seg fra bakgrunnen</string>
+    <string name="theme_contrast_follows_wallpaper">Bakgrunnsfarger følger Androids egen kontrastinnstilling.</string>
+    <string name="theme_contrast_system_before_14">Android har en kontrastinnstilling fra Android 14; før det er System det samme som Standard.</string>
 </resources>

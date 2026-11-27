@@ -58,7 +58,6 @@ import io.github.brealorg.subshell.ui.uiDebugLog
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -175,13 +174,7 @@ internal fun RuntimeStateBridge(
             userBlockRequester = onSetUserBlocked,
         )
     }
-    val nextCommunityMuteExpiry = state.nextCommunityMuteExpiryEpochMillis
-    LaunchedEffect(state.activeAccountId, nextCommunityMuteExpiry) {
-        val delayMillis = state.millisUntilNextCommunityMuteExpiry()
-            ?: return@LaunchedEffect
-        delay(delayMillis + 50L)
-        state.refreshCommunityMuteClock()
-    }
+    CommunityMuteClockEffect(state)
     LaunchedEffect(state.drawerSidePreference, state.interactionSide) {
         val explicitDrawerSide = explicitDrawerSidePreference(
             preference = state.drawerSidePreference,

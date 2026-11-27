@@ -8,13 +8,14 @@ import io.github.brealorg.subshell.R
 import io.github.brealorg.subshell.ui.UiText
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement
-import io.github.brealorg.subshell.ui.app.RandomNsfwCommunityButton
+import io.github.brealorg.subshell.ui.RandomCommunityPlacement
+import io.github.brealorg.subshell.ui.app.RandomCommunityButtons
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import io.github.brealorg.subshell.ui.SavedSearch
 import io.github.brealorg.subshell.ui.components.routeTopBarWindowInsets
 import io.github.brealorg.subshell.ui.identityKey
+import io.github.brealorg.subshell.ui.normalizeSearchQuery
 import io.github.brealorg.subshell.ui.scopeSummary
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -177,6 +178,9 @@ fun SearchScreen(
         Boolean?,
         Boolean,
     ) -> Unit = { _, _, _, _, _ -> },
+    // SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1: people suggested while typing
+    // (account, query); null asks through onLoadRedditCommunityDiscovery, as before.
+    onSuggestPeople: ((String, String) -> Unit)? = null,
     onRefreshRedditFeed: (
         String,
         RedditMainFeed,
@@ -358,7 +362,9 @@ fun SearchScreen(
         emptyList()
     }
 
-    val draftPeopleAutocompleteQuery = query.trim().takeIf { normalizedQuery ->
+    // SEARCHAUDIT01_A_DRAFT_PEOPLE_QUERY_IS_NORMALIZED_LIKE_THE_ANSWER_V1: the coordinator keeps the
+    // query with runs of spaces made one; only trimmed, "john  smith" never matched its own answer.
+    val draftPeopleAutocompleteQuery = normalizeSearchQuery(query).takeIf { normalizedQuery ->
         draftSuggestionsActive &&
             shouldLoadLivePeopleDraftSuggestions(
                 authenticated = state.activeAccountIsAuthenticated,
@@ -392,13 +398,14 @@ fun SearchScreen(
         if (draftPeopleAutocompleteQuery != null) {
             delay(250L)
             // SEARCH01C2A2_UNIFIED_DRAFT_COMMUNITIES_PEOPLE_SUGGESTIONS
-            onLoadRedditCommunityDiscovery(
-                state.activeAccountId,
-                draftPeopleAutocompleteQuery,
-                null,
-                null,
-                false,
-            )
+            onSuggestPeople?.invoke(state.activeAccountId, draftPeopleAutocompleteQuery)
+                ?: onLoadRedditCommunityDiscovery(
+                    state.activeAccountId,
+                    draftPeopleAutocompleteQuery,
+                    null,
+                    null,
+                    false,
+                )
         }
     }
     val draftRemotePeopleResults = if (draftPeopleAutocompleteQuery != null) {
@@ -467,13 +474,18 @@ fun SearchScreen(
                 redditCommunityDiscoveryState.items
         }
     }
+    // SEARCHAUDIT01_A_SUBMITTED_SEARCH_LOADS_AGAIN_AFTER_EDITING_V1: suggestions while editing and
+    // the submitted search share the coordinator's job, so a suggestion could cancel the submitted
+    // search before it answered; coming back to the submitted words asks again (the coordinator
+    // answers at once when it still holds that search).
     LaunchedEffect(
         submittedCommunitySearchEligible,
         state.activeAccountId,
         submittedQuery,
         state.searchSubmissionRevision,
+        draftSuggestionsActive,
     ) {
-        if (submittedCommunitySearchEligible) {
+        if (submittedCommunitySearchEligible && !draftSuggestionsActive) {
             onLoadRedditCommunityDiscovery(
                 state.activeAccountId,
                 submittedQuery,
@@ -488,8 +500,9 @@ fun SearchScreen(
         state.activeAccountId,
         submittedQuery,
         state.searchSubmissionRevision,
+        draftSuggestionsActive,
     ) {
-        if (submittedPeopleSearchEligible) {
+        if (submittedPeopleSearchEligible && !draftSuggestionsActive) {
             // SEARCH01C2A1_PEOPLE_PROVIDER_OWNS_ITS_SUBMITTED_DISPATCH
             onLoadRedditCommunityDiscovery(
                 state.activeAccountId,
@@ -886,7 +899,12 @@ fun SearchScreen(
         // posts and the reverse sent a search nobody showed.
         val scopeIncludesPosts =
             state.searchScope == SearchScope.ALL || state.searchScope == SearchScope.POSTS
+        // SEARCHAUDIT01_A_LINK_IS_OPENED_NOT_SEARCHED_V1: a link (or r/x, u/x) is opened by its
+        // direct action; it is never sent to Reddit's post search.
+        val submittedIsLink =
+            planSearchQuery(submitted, area, state.activeAccountIsAuthenticated).directAction != null
         if (
+            !submittedIsLink &&
             state.activeAccountIsAuthenticated &&
             scopeIncludesPosts &&
             submitted.length in 2..REDDIT_SEARCH_QUERY_MAX_LENGTH
@@ -1000,7 +1018,8 @@ fun SearchScreen(
         state.recentSearches.toList(),
         // ISSUE206_SAVED_SEARCHES_V1
         state.savedSearches.toList(),
-        state.offersRandomNsfwCommunity(RandomNsfwCommunityPlacement.SEARCH),
+        state.offersRandomCommunity(RandomCommunityPlacement.SEARCH),
+        state.offersRandomNsfwCommunity(RandomCommunityPlacement.SEARCH),
         recentIndexedPeople,
         recentCommunities,
         suggestedCommunities,
@@ -1023,9 +1042,9 @@ fun SearchScreen(
         buildList {
             when {
                 query.isBlank() && submittedQuery.isBlank() -> {
-                    // ISSUE211_RANDOM_NSFW_COMMUNITY_V1
-                    if (state.offersRandomNsfwCommunity(RandomNsfwCommunityPlacement.SEARCH)) {
-                        add("random-nsfw-community")
+                    // ISSUE211/ISSUE319
+                    if (state.offersRandomCommunity(RandomCommunityPlacement.SEARCH)) {
+                        add("random-community")
                     }
                     if (state.savedSearches.isNotEmpty()) {
                         add("saved-searches-title")
@@ -1134,7 +1153,7 @@ fun SearchScreen(
                             ) {
                                 addAll(
                                     submittedUserResults.take(SEARCH01C2B_ALL_PEOPLE_PREVIEW_LIMIT).map { user ->
-                                        "user-${user.username}"
+                                        searchUserRowKey(user.username)
                                     },
                                 )
                             }
@@ -1164,7 +1183,7 @@ fun SearchScreen(
                             add("user-results-title")
                             if (submittedUserResults.isEmpty()) add("no-users")
                             else addAll(
-                                submittedUserResults.map { user -> "user-${user.username}" },
+                                submittedUserResults.map { user -> searchUserRowKey(user.username) },
                             )
                         }
                     }
@@ -1353,10 +1372,10 @@ fun SearchScreen(
                 },
             ) {
                 if (query.isBlank() && submittedQuery.isBlank()) {
-                    // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: where the reader chose it.
-                    if (state.offersRandomNsfwCommunity(RandomNsfwCommunityPlacement.SEARCH)) {
-                        item("random-nsfw-community") {
-                            RandomNsfwCommunityButton(state, RandomNsfwCommunityPlacement.SEARCH)
+                    // ISSUE211/ISSUE319: where the reader chose it.
+                    if (state.offersRandomCommunity(RandomCommunityPlacement.SEARCH)) {
+                        item("random-community") {
+                            RandomCommunityButtons(state, RandomCommunityPlacement.SEARCH)
                         }
                     }
                     // ISSUE206_SAVED_SEARCHES_V1 (#206): first in the hub.
@@ -1388,7 +1407,14 @@ fun SearchScreen(
                                     state.updateSearchQuery(
                                         recent.take(REDDIT_SEARCH_QUERY_MAX_LENGTH),
                                     )
-                                    submitCurrentSearch()
+                                    // SEARCHAUDIT01_A_LINK_IS_OPENED_NOT_SEARCHED_V1: a link kept in
+                                    // recent searches opens as it did when it was typed.
+                                    val recentAction = planSearchQuery(
+                                        recent.take(REDDIT_SEARCH_QUERY_MAX_LENGTH),
+                                        state.searchArea,
+                                        state.activeAccountIsAuthenticated,
+                                    ).directAction
+                                    if (recentAction != null) openDirectSearchAction(recentAction) else submitCurrentSearch()
                                     focusManager.clearFocus()
                                     keyboard?.hide()
                                 },
@@ -1649,7 +1675,7 @@ fun SearchScreen(
                                 }
                                 items(
                                     submittedUserResults.take(SEARCH01C2B_ALL_PEOPLE_PREVIEW_LIMIT),
-                                    key = { "user-${it.username}" },
+                                    key = { searchUserRowKey(it.username) },
                                 ) { user ->
                                     CompactUserResult(
                                         username = user.username,
@@ -1870,7 +1896,7 @@ fun SearchScreen(
                             }
                             items(
                                 submittedUserResults,
-                                key = { "user-${it.username}" },
+                                key = { searchUserRowKey(it.username) },
                             ) { user ->
                                 CompactUserResult(
                                     username = user.username,
@@ -2380,3 +2406,10 @@ internal fun resolvedTargetStillWanted(
 ): Boolean = dispatchAccount == currentAccount && dispatchRoute == currentRoute
 
 private fun searchPostKey(post: Post): String = "search-${post.id}"
+
+/**
+ * SEARCHAUDIT01_A_PERSON_ROW_KEY_NEVER_MEETS_A_HEADING_V1: "user-" + a name met the heading
+ * "user-results-title" for u/results-title (a valid name) and Compose threw on the duplicate key.
+ * A colon is not in any Reddit name or any heading key.
+ */
+internal fun searchUserRowKey(username: String): String = "user:$username"

@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.R
 import java.util.Locale
 
 internal data class SettingsSearchEntry(
@@ -9,6 +10,120 @@ internal data class SettingsSearchEntry(
 ) {
     val searchableText: String = normalizeSettingsSearchText("$section $terms")
 }
+
+/**
+ * SEARCHAUDIT01_SETTINGS_SEARCH_FINDS_THE_SHOWN_TITLES_V1 (code review of search, 2026-11-26): the
+ * row title each entry stands for, read in the app's language, so a reader using Subshell in
+ * Norwegian finds "Tema" or "Varsler" by the name on screen. The English terms above still match.
+ */
+internal val settingsSearchTitles: Map<String, Int> = mapOf(
+    "accounts" to R.string.all_accounts,
+    "export-reddit-data" to R.string.set_export_your_reddit_data,
+    "online-visibility" to R.string.all_show_online_status,
+    "start-feed" to R.string.set_start_feed,
+    "default-feed-sort" to R.string.set_feed_sort,
+    "default-community-sort" to R.string.set_community_sort,
+    "post-layout" to R.string.set_post_layout,
+    "unread-marker" to R.string.set_show_unread_marker,
+    "show-nsfw-posts" to R.string.set_show_nsfw_posts,
+    "content-filters" to R.string.set_content_filters,
+    "resume-feed-position" to R.string.set_resume_where_you_left_off,
+    "resume-feed-position-age" to R.string.set_keep_my_place_for,
+    "resume-feed-position-start" to R.string.set_when_the_app_starts,
+    "filtered-posts-summary" to R.string.set_show_filtered_post_count,
+    "scroll-position-indicator" to R.string.set_scroll_position_indicator,
+    "random-nsfw-community" to R.string.set_random_community,
+    "pinned-posts" to R.string.set_pinned_posts,
+    "muted-community-direct-view" to R.string.comp_when_opening_a_muted_community,
+    "theme-colours" to R.string.set_theme_colours,
+    "ui-size" to R.string.set_ui_size,
+    "text-size" to R.string.set_text_size,
+    "vote-controls" to R.string.set_vote_controls,
+    "code-font" to R.string.set_code_font,
+    "top-bar-behavior" to R.string.set_top_bar,
+    "bottom-navigation-behavior" to R.string.set_bottom_navigation,
+    "interaction-side" to R.string.set_interaction_side,
+    "community-discovery-layout" to R.string.set_community_discovery,
+    "drawer-side" to R.string.set_side_menu_position,
+    "drawer-communities" to R.string.set_communities_in_drawer,
+    "drawer-recent-communities" to R.string.set_recent_communities_in_drawer,
+    "back-twice-to-exit" to R.string.set_press_back_twice_to_exit,
+    "launcher-shortcuts" to R.string.set_launcher_shortcuts,
+    "reddit-favorite-sync" to R.string.set_sync_favorites_with_reddit,
+    "share-into-subshell" to R.string.set_share_into_subshell,
+    "navigation-labels" to R.string.set_navigation_labels,
+    "tablet-layout-mode" to R.string.set_tablet_mode,
+    "subreddit-labels" to R.string.set_communities_labels,
+    "hidden-subscriptions-device-unlock" to R.string.set_require_device_unlock_to_view_hidden_communities,
+    "app-lock" to R.string.set_lock_subshell,
+    "app-lock-delay" to R.string.set_lock_after,
+    "your-reading" to R.string.set_your_reading,
+    "app-lock-notifications" to R.string.set_hide_notification_content,
+    "search-keyboard" to R.string.set_open_keyboard_when_entering_search,
+    "shown-languages" to R.string.set_languages,
+    "saved-searches" to R.string.set_saved_searches,
+    "sensitive-media-previews" to R.string.set_sensitive_media_previews,
+    "show-nsfw-media" to R.string.set_show_nsfw_media,
+    "clean-links" to R.string.set_clean_links,
+    "reddit-link-handling" to R.string.set_open_reddit_links,
+    "media-autoplay" to R.string.set_autoplay_videos_and_gifs,
+    "comment-picture-loading" to R.string.set_comment_picture_loading,
+    "media-muted" to R.string.set_start_videos_muted,
+    "media-loop" to R.string.set_loop_videos,
+    "video-quality-wifi" to R.string.set_video_quality_on_wi_fi,
+    "video-quality-mobile" to R.string.set_video_quality_on_mobile_data,
+    "video-subtitle-default" to R.string.set_subtitles,
+    "video-audio-default" to R.string.all_audio_tracks,
+    "video-double-tap-seek" to R.string.set_double_tap_to_skip,
+    "video-hold-double-speed" to R.string.set_hold_for_2_speed,
+    "video-pinch-to-zoom" to R.string.set_pinch_to_zoom_videos,
+    "video-rotate-fullscreen" to R.string.set_rotate_for_wide_videos,
+    "video-technical-details" to R.string.set_technical_details,
+    "video-picture-in-picture" to R.string.set_picture_in_picture,
+    "playback-options-placement" to R.string.set_playback_options_button,
+    "video-timeline-size" to R.string.set_video_timeline_size,
+    "media-cache" to R.string.set_media_cache,
+    "offline-images" to R.string.set_saved_for_offline,
+    "video-cache-limit" to R.string.set_video_cache_size,
+    "download-storage" to R.string.set_downloaded_videos,
+    "media-captions" to R.string.set_gallery_captions,
+    "fullscreen-captions" to R.string.set_fullscreen_gallery_captions,
+    "media-labels" to R.string.set_media_labels,
+    "landscape-video-gestures" to R.string.set_landscape_swipe_controls,
+    "landscape-brightness-gesture" to R.string.set_brightness_gesture,
+    "landscape-volume-gesture" to R.string.set_volume_gesture,
+    "reduced-motion" to R.string.set_reduce_motion,
+    "feed-state" to R.string.set_feed_preview,
+    "swipe-actions-enabled" to R.string.set_swipe_actions,
+    "post-swipe-left" to R.string.set_post_swipe_left,
+    "post-swipe-right" to R.string.set_post_swipe_right,
+    "comment-swipe-left" to R.string.set_comment_swipe_left,
+    "comment-swipe-right" to R.string.set_comment_swipe_right,
+    "swipe-distance" to R.string.set_swipe_distance,
+    "comment-hierarchy-style" to R.string.set_comment_hierarchy,
+    "comment-thread-colours" to R.string.set_thread_colours,
+    "comment-rail-from-parent" to R.string.set_reply_lines_start_in_the_parent,
+    "comment-indent-size" to R.string.set_reply_indent,
+    "highlight-new-comments" to R.string.set_highlight_new_comments,
+    "show-comment-avatars" to R.string.set_show_author_avatars,
+    "top-level-comment-jump" to R.string.set_top_level_comment_jump_button,
+    "use-suggested-comment-sort" to R.string.set_follow_suggested_comment_sort,
+    "comment-actions" to R.string.set_action_placement,
+    "comment-time-format" to R.string.set_comment_time,
+    "comment-collapse-mode" to R.string.set_collapse_comments,
+    "collapsible-post-text" to R.string.set_collapse_post_text,
+    "notifications" to R.string.set_inbox_notifications,
+    "notification-types" to R.string.set_notification_types,
+    "notify-replies" to R.string.sw_replies,
+    "notify-mentions" to R.string.sw_mentions,
+    "notify-private-messages" to R.string.sw_private_messages,
+    "notify-reddit-notices" to R.string.sw_reddit_notices,
+    "notify-modmail" to R.string.sw_modmail,
+    "new-post-notifications" to R.string.set_new_posts,
+    "redreader-compatibility" to R.string.set_redreader_compatibility,
+    "diagnostics" to R.string.set_diagnostics,
+    "updates" to R.string.set_updates,
+)
 
 internal data class SettingsSearchResult(
     val query: String,
@@ -43,18 +158,25 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("resume-feed-position-start", "Feed", "when the app starts show where I left off load new posts find my place resume"),
     setting("filtered-posts-summary", "Feed", "filtered posts summary show hidden count reveal filter"),
     setting("scroll-position-indicator", "Feed", "scroll position indicator scrollbar bar where thread comments"),
-    setting("random-nsfw-community", "Feed", "random nsfw community shuffle adult"),
+    setting("random-nsfw-community", "Feed", "random community nsfw shuffle adult surprise"),
     setting("pinned-posts", "Feed", "pinned posts stickied sticky community highlights top"),
     // ISSUE116_EVERY_VISIBLE_SETTING_IS_SEARCHABLE_V1: these rows had no entry,
     // so a search for them found nothing.
     setting("muted-community-direct-view", "Feed", "muted communities mute opening a muted community direct visit show posts spoiler"),
 
-    setting("theme", "Appearance", "theme system light dark pure black oled amoled"),
-    setting("dynamic", "Appearance", "dynamic colour color device palette subshell orange"),
+    // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: theme, dynamic colour and vote colours
+    // moved onto the page; a search finds the row that opens it.
+    setting(
+        "theme-colours",
+        "Appearance",
+        "theme colours colors mode system light dark pure black oled amoled dynamic wallpaper material you " +
+            "device palette subshell orange basic colour red pink purple indigo blue teal green yellow style " +
+            "tonal spot neutral vibrant expressive monochrome contrast medium high vote colours theme accent " +
+            "upvote downvote",
+    ),
     setting("ui-size", "Appearance", "ui size interface size display size density compact smaller larger scale zoom everything oversized"),
     setting("text-size", "Appearance", "text size font size larger smaller scale readability accessibility"),
     setting("vote-controls", "Appearance", "vote controls comfortable compact thumbs arrows score smaller"),
-    setting("vote-colours", "Appearance", "vote colours colors theme accent red blue upvote downvote"),
     setting("code-font", "Appearance", "code font monospace JetBrains Mono Iosevka Recursive balanced narrow compact casual"),
 
     setting("top-bar-behavior", "Home & feeds", "top bar always show visible hide on scroll"),
@@ -95,7 +217,6 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("video-quality-mobile", "Media & links", "video quality mobile data cellular metered adaptive ceiling"),
     setting("video-subtitle-default", "Media & links", "subtitles captions closed captions default off android caption settings"),
     setting("video-audio-default", "Media & links", "audio language track default device language dub"),
-    setting("video-speed-controls", "Media & links", "playback speed faster slower 2x 1.5x 0.5x"),
     setting("video-double-tap-seek", "Media & links", "double tap skip seek forward back 10 seconds"),
     setting("video-hold-double-speed", "Media & links", "hold press 2x double speed faster"),
     setting("video-pinch-to-zoom", "Media & links", "pinch zoom video magnify enlarge closer look"),
@@ -178,6 +299,7 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
 internal fun settingsSearchResult(
     rawQuery: String,
     hiddenKeys: Set<String> = emptySet(),
+    shownTitle: (Int) -> String = { "" },
 ): SettingsSearchResult {
     val query = normalizeSettingsSearchText(rawQuery)
     if (query.isBlank()) {
@@ -190,7 +312,12 @@ internal fun settingsSearchResult(
 
     val tokens = query.split(' ').filter(String::isNotBlank)
     val matches = settingsSearchEntries.filter { entry ->
-        entry.key !in hiddenKeys && tokens.all(entry.searchableText::contains)
+        if (entry.key in hiddenKeys) return@filter false
+        val title = settingsSearchTitles[entry.key]
+            ?.let { runCatching { shownTitle(it) }.getOrDefault("") }
+            .orEmpty()
+        val text = if (title.isBlank()) entry.searchableText else entry.searchableText + " " + normalizeSettingsSearchText(title)
+        tokens.all(text::contains)
     }
     return SettingsSearchResult(
         query = query,
@@ -205,6 +332,7 @@ private fun setting(key: String, section: String, terms: String) =
 private fun normalizeSettingsSearchText(value: String): String =
     value
         .lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9+]+"), " ")
+        // Letters of every language: "språk" stayed "spr k" and matched nothing.
+        .replace(Regex("[^\\p{L}\\p{N}+]+"), " ")
         .trim()
         .replace(Regex("\\s+"), " ")

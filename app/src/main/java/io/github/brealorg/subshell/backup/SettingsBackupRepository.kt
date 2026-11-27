@@ -32,13 +32,44 @@ data class BackupFolderConnection(
     val importedSnapshots: Int,
     val isProtected: Boolean,
     val failureDetails: FailureDetails?,
+    // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1: the newest backup the folder
+    // brought in from another phone, offered for review when the folder is first chosen.
+    val newestFromAnotherDevice: SettingsSnapshot? = null,
 )
 
-class SettingsBackupRepository(
+// BACKUPPATH01_ONE_MORE_ASK_A_WEEK_AFTER_LATER_V1 (owner 2026-11-21): "Later" on the backup
+// folder question used to mean never; a week later the tray asks once more, only if no
+// folder was chosen meanwhile. Installs that said Later before this have no time and
+// are not asked.
+internal fun newestFromAnotherDevice(imported: List<SettingsSnapshot>, thisDeviceId: String): SettingsSnapshot? =
+    imported.filter { snapshot -> snapshot.deviceId != thisDeviceId }
+        .maxByOrNull(SettingsSnapshot::createdAtEpochMillis)
+
+internal const val BACKUP_FOLDER_NUDGE_DELAY_MS = 7L * 24L * 60L * 60L * 1_000L
+
+internal fun backupFolderNudgeDue(
+    folderConnected: Boolean,
+    nudgeShown: Boolean,
+    laterAtEpochMillis: Long?,
+    nowEpochMillis: Long,
+): Boolean = !folderConnected && !nudgeShown && laterAtEpochMillis != null &&
+    nowEpochMillis - laterAtEpochMillis >= BACKUP_FOLDER_NUDGE_DELAY_MS
+
+class SettingsBackupRepository internal constructor(
     context: Context,
     appVersion: String,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long,
+    // SYNC01: tests give the sync a folder of their own; null = the chosen SAF folder.
+    private val syncFolderOverride: BackupVaultFolder?,
+    // BACKUPPATH04: tests wait without waiting.
+    private val firstCopyRetrySleep: (Long) -> Unit = Thread::sleep,
 ) {
+    constructor(
+        context: Context,
+        appVersion: String,
+        now: () -> Long = System::currentTimeMillis,
+    ) : this(context, appVersion, now, null)
+
     private val applicationContext = context.applicationContext
     private val resolver = applicationContext.contentResolver
     private val preferences = applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -149,7 +180,15 @@ class SettingsBackupRepository(
     @Synchronized
     fun importSnapshot(json: String): SettingsSnapshot {
         val externalReady = refreshFromVault()
-        return store.importSnapshot(json).also { if (externalReady) pushToVault() }
+        return store.importSnapshot(json) { module ->
+            when (module) {
+                PrivacyModule.HIDDEN_COMMUNITIES -> hiddenCommunitiesBackupEnabled()
+                PrivacyModule.COMMUNITY_MUTES -> communityMutesBackupEnabled()
+                PrivacyModule.POST_DRAFTS -> postComposerDraftsBackupEnabled()
+                PrivacyModule.MODERATOR_RESPONSES -> moderatorSavedResponsesBackupEnabled()
+                PrivacyModule.USER_TAGS -> userTagsBackupEnabled()
+            }
+        }.also { if (externalReady) pushToVault() }
     }
 
     @Synchronized
@@ -238,6 +277,9 @@ class SettingsBackupRepository(
             putBoolean(KEY_ONBOARDING_COMPLETE, true)
             remove(KEY_LAST_ERROR)
             remove(KEY_LAST_ERROR_KIND)
+            // STARTUP02_A_FOLDER_COUNTS_AS_CHOSEN_ONCE_IT_HAS_A_COPY_V1: the last copy belonged
+            // to the old folder; the new one has none until its first copy lands.
+            if (previous != uri) remove(KEY_LAST_SYNC)
         }
         // LOW_BACKUP_CHANGED_FOLDER_RELEASES_THE_OLD_GRANT_V1 (OCB-452): Change
         // kept the old folder's persisted grant (the platform caps them).
@@ -250,9 +292,15 @@ class SettingsBackupRepository(
             }
         }
         val before = store.listSnapshots().mapTo(hashSetOf(), SettingsSnapshot::id)
-        val isProtected = syncNow()
-        val imported = store.listSnapshots().count { it.id !in before }
+        // BACKUPPATH04_THE_FIRST_COPY_TO_A_NEW_FOLDER_IS_TRIED_AGAIN_V1: Google Drive's folder
+        // refused its first calls right after the choice (AuthenticatorException in Drive's
+        // log, Pixel 11 2026-11-22) and worked seconds later; the reader was told the folder
+        // could not be reached.
+        val isProtected = retryFirstFolderCopy(sleep = firstCopyRetrySleep, attempt = ::syncNow)
+        val importedList = store.listSnapshots().filter { it.id !in before }
+        val imported = importedList.size
         return BackupFolderConnection(
+            newestFromAnotherDevice = newestFromAnotherDevice(importedList, deviceId),
             importedSnapshots = imported,
             isProtected = isProtected,
             failureDetails = storedBackupFailureDetails(
@@ -368,10 +416,140 @@ class SettingsBackupRepository(
         !preferences.getBoolean(KEY_ONBOARDING_COMPLETE, false) && selectedTreeUri() == null
 
     fun dismissFolderOnboarding() {
-        preferences.edit { putBoolean(KEY_ONBOARDING_COMPLETE, true) }
+        preferences.edit {
+            putBoolean(KEY_ONBOARDING_COMPLETE, true)
+            // BACKUPPATH01: the week before the one more ask starts at the first Later.
+            if (!folderHasACopy() && !preferences.contains(KEY_FOLDER_LATER_AT)) {
+                putLong(KEY_FOLDER_LATER_AT, now())
+            }
+        }
+    }
+
+    // ---- SYNC01_DEVICES_KEEP_IN_STEP_THROUGH_THE_BACKUP_FOLDER_V1 ----------------------------
+
+    fun deviceSyncEnabled(): Boolean = preferences.getBoolean(KEY_DEVICE_SYNC, false)
+
+    fun setDeviceSyncEnabled(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_DEVICE_SYNC, enabled) }
+    }
+
+    /** A list whose "Privacy-sensitive backup data" switch is off does not sync either. */
+    internal fun deviceSyncModules(): Set<io.github.brealorg.subshell.backup.sync.SyncModule> = buildSet {
+        add(io.github.brealorg.subshell.backup.sync.SyncModule.FAVORITE_COMMUNITIES)
+        add(io.github.brealorg.subshell.backup.sync.SyncModule.FAVORITE_CUSTOM_FEEDS)
+        add(io.github.brealorg.subshell.backup.sync.SyncModule.WATCHED_COMMUNITIES)
+        add(io.github.brealorg.subshell.backup.sync.SyncModule.SAVED_SEARCHES)
+        if (hiddenCommunitiesBackupEnabled()) add(io.github.brealorg.subshell.backup.sync.SyncModule.HIDDEN_COMMUNITIES)
+        if (communityMutesBackupEnabled()) add(io.github.brealorg.subshell.backup.sync.SyncModule.COMMUNITY_MUTES)
+        if (userTagsBackupEnabled()) add(io.github.brealorg.subshell.backup.sync.SyncModule.USER_TAGS)
+        if (moderatorSavedResponsesBackupEnabled()) add(io.github.brealorg.subshell.backup.sync.SyncModule.MODERATOR_RESPONSES)
+    }
+
+    private fun syncFolder(): BackupVaultFolder? =
+        syncFolderOverride ?: selectedTreeUri()?.let { SafBackupVaultFolder(resolver, it) }
+
+    /**
+     * SYNC02_AN_UNWRITTEN_ROUND_IS_REMEMBERED_V1: the lists a round applied while this device's
+     * file could not be written. The next round plans from it instead of the older file, so
+     * what was just taken from other devices is not read as deletions made here.
+     */
+    @Volatile private var unwrittenOwnSyncFile: io.github.brealorg.subshell.backup.sync.SyncFile? = null
+
+    /** The other devices seen by the latest round, so the backup screen need not read every file again. */
+    @Volatile private var lastSyncPeers: Pair<List<io.github.brealorg.subshell.backup.sync.SyncPeer>, Int>? = null
+
+    /**
+     * Reads every device's sync file and works out what this device should become. Writes
+     * nothing; [commitDeviceSync] writes this device's file after the lists were applied, so a
+     * crash in between never makes the merged state look like a change made here.
+     */
+    @Synchronized
+    internal fun prepareDeviceSync(
+        current: io.github.brealorg.subshell.ui.PortableBackupState,
+    ): io.github.brealorg.subshell.backup.sync.DeviceSyncPlan? {
+        if (!deviceSyncEnabled()) return null
+        val folder = syncFolder() ?: return null
+        return io.github.brealorg.subshell.backup.sync.planDeviceSync(
+            folder = folder,
+            deviceId = deviceId,
+            current = current,
+            modules = deviceSyncModules(),
+            now = now(),
+            ownOverride = unwrittenOwnSyncFile,
+        ).also { plan -> lastSyncPeers = plan.peers to plan.unreadableFiles }
+    }
+
+    internal fun deviceSyncPeers(): Pair<List<io.github.brealorg.subshell.backup.sync.SyncPeer>, Int> {
+        lastSyncPeers?.let { return it }
+        val folder = syncFolder() ?: return emptyList<io.github.brealorg.subshell.backup.sync.SyncPeer>() to 0
+        return io.github.brealorg.subshell.backup.sync.readSyncPeers(folder, deviceId)
+    }
+
+    internal fun deviceSyncNow(): Long = now()
+
+    /**
+     * Writes this device's file for [plan] (its lists were applied, or needed nothing). When the
+     * write fails the file is kept in memory for the next round (SYNC02) and the error is thrown.
+     */
+    @Synchronized
+    internal fun commitDeviceSync(plan: io.github.brealorg.subshell.backup.sync.DeviceSyncPlan, deviceLabel: String) {
+        if (plan.ownFileMatches && unwrittenOwnSyncFile == null) return
+        val file = io.github.brealorg.subshell.backup.sync.ownSyncFile(deviceId, deviceLabel, plan, now())
+        val folder = syncFolder()
+        if (folder == null) {
+            unwrittenOwnSyncFile = file
+            return
+        }
+        try {
+            io.github.brealorg.subshell.backup.sync.writeOwnSyncFile(folder, file)
+            unwrittenOwnSyncFile = null
+        } catch (error: Exception) {
+            unwrittenOwnSyncFile = file
+            throw error
+        }
+    }
+
+    /**
+     * SYNC02_THE_SAFETY_BACKUP_KEEPS_THE_PRIVACY_SWITCHES_V1: like every other backup, the one
+     * saved before a sync leaves out what the reader keeps off the backups (it reaches the folder).
+     */
+    @Synchronized
+    internal fun saveSyncSafetySnapshot(name: String, current: io.github.brealorg.subshell.ui.PortableBackupState): SettingsSnapshot =
+        store.saveSafetySnapshot(
+            name = name,
+            settings = current.settings,
+            joinedCommunityIdsByAccount = current.joinedCommunityIdsByAccount,
+            favoriteCommunityNamesByAccount = current.favoriteCommunityNamesByAccount,
+            favoriteCustomFeedPathsByAccount = current.favoriteCustomFeedPathsByAccount,
+            hiddenCommunityNamesByAccount = current.hiddenCommunityNamesByAccount.takeIf { hiddenCommunitiesBackupEnabled() },
+            communityMutesByAccount = current.communityMutesByAccount.takeIf { communityMutesBackupEnabled() },
+            postComposerDraftsByAccount = current.postComposerDraftsByAccount.takeIf { postComposerDraftsBackupEnabled() },
+            moderatorSavedResponses = current.moderatorSavedResponses.takeIf { moderatorSavedResponsesBackupEnabled() },
+            userTagsByAccount = current.userTagsByAccount.takeIf { userTagsBackupEnabled() },
+            savedSearchesByAccount = current.savedSearchesByAccount,
+            watchedCommunityNamesByAccount = current.watchedCommunityNamesByAccount,
+        )
+
+    fun backupFolderNudgeDue(): Boolean = backupFolderNudgeDue(
+        folderConnected = folderHasACopy(),
+        nudgeShown = preferences.getBoolean(KEY_FOLDER_NUDGE_SHOWN, false),
+        laterAtEpochMillis = preferences.getLong(KEY_FOLDER_LATER_AT, -1L).takeIf { it >= 0L },
+        nowEpochMillis = now(),
+    )
+
+    fun markBackupFolderNudgeShown() {
+        preferences.edit { putBoolean(KEY_FOLDER_NUDGE_SHOWN, true) }
     }
 
     fun folderConnected(): Boolean = selectedTreeUri() != null
+
+    /**
+     * STARTUP02_A_FOLDER_COUNTS_AS_CHOSEN_ONCE_IT_HAS_A_COPY_V1: a folder is stored before its
+     * first copy, so one that refused every try still looked chosen: setup hid Choose, its
+     * last page said Chosen, and the week-later ask never came.
+     */
+    fun folderHasACopy(): Boolean =
+        selectedTreeUri() != null && preferences.getLong(KEY_LAST_SYNC, 0L) > 0L
 
     fun status(): BackupStatus {
         val uri = selectedTreeUri()
@@ -470,6 +648,9 @@ class SettingsBackupRepository(
             .ifBlank { "Selected folder" }
     }
 
+    /** BACKUP10_A_NEWER_BACKUP_IS_NEVER_OVERWRITTEN_V1: folder files from a newer build, from the latest read. */
+    @Volatile private var vaultProtectedNames: Set<String> = emptySet()
+
     private fun refreshFromVault(pruneAfterMerge: Boolean = true): Boolean {
         val uri = selectedTreeUri() ?: return true
         return runCatching {
@@ -481,6 +662,7 @@ class SettingsBackupRepository(
             val vaultRead = vault.readSnapshots()
             externalSnapshotsById = vaultRead.snapshots.associateBy(SettingsSnapshot::id)
             vaultTombstonesUnreadable = vaultRead.tombstonesUnreadable
+            vaultProtectedNames = vaultRead.protectedNames
             store.mergeSnapshots(
                 snapshots = vaultRead.snapshots,
                 tombstones = vaultRead.tombstones,
@@ -504,16 +686,19 @@ class SettingsBackupRepository(
             val timestamp = now()
             val localSnapshots = store.listSnapshots()
             val vault = SettingsBackupVault(resolver, uri)
-            vault.sync(
+            val before = vault.listing()
+            val touched = vault.sync(
                 snapshots = localSnapshots,
                 existingSnapshots = externalSnapshotsById,
                 generatedAtEpochMillis = timestamp,
                 tombstones = store.tombstones(),
                 vaultTombstonesUnreadable = vaultTombstonesUnreadable,
+                protectedNames = vaultProtectedNames,
             )
             externalSnapshotsById = localSnapshots.associateBy(SettingsSnapshot::id)
-            // What this push wrote is known; the next refresh need not reread it.
-            lastVaultSignature = runCatching { vault.listingSignature() }.getOrNull()
+            // What this push wrote is known; the next refresh need not reread it, unless
+            // another device wrote while it ran (BACKUP10_A_FILE_WRITTEN_MEANWHILE_IS_READ_V1).
+            lastVaultSignature = runCatching { signatureAfterPush(before, vault.listing(), touched) }.getOrNull()
             preferences.edit {
                 putLong(KEY_LAST_SYNC, timestamp)
                 remove(KEY_LAST_ERROR)
@@ -551,6 +736,9 @@ class SettingsBackupRepository(
         const val KEY_AUTOMATIC_HISTORY_RETENTION = "automatic_history_retention"
         const val KEY_SAFETY_SNAPSHOT_RETENTION = "safety_snapshot_retention"
         const val KEY_ONBOARDING_COMPLETE = "folder_onboarding_complete"
+        const val KEY_FOLDER_LATER_AT = "folder_onboarding_later_at"
+        const val KEY_FOLDER_NUDGE_SHOWN = "folder_nudge_shown"
+        const val KEY_DEVICE_SYNC = "device_sync_enabled"
         const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     }
 }
@@ -598,3 +786,23 @@ internal fun processSettingsBackupRepository(context: Context): SettingsBackupRe
             }
         }
     }
+
+/** BACKUPPATH04: delays before the second, third and fourth try of a new folder's first copy. */
+internal val FIRST_FOLDER_COPY_RETRY_DELAYS_MS = listOf(2_000L, 4_000L, 8_000L)
+
+/**
+ * BACKUPPATH04_THE_FIRST_COPY_TO_A_NEW_FOLDER_IS_TRIED_AGAIN_V1: runs [attempt] until it succeeds,
+ * waiting each of [delaysMs] in turn between tries. Called off the main thread.
+ */
+internal fun retryFirstFolderCopy(
+    delaysMs: List<Long> = FIRST_FOLDER_COPY_RETRY_DELAYS_MS,
+    sleep: (Long) -> Unit = Thread::sleep,
+    attempt: () -> Boolean,
+): Boolean {
+    if (attempt()) return true
+    for (delay in delaysMs) {
+        sleep(delay)
+        if (attempt()) return true
+    }
+    return false
+}

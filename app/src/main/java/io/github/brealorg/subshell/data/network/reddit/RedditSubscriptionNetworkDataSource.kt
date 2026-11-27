@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.data.network.reddit
 
+import io.github.brealorg.subshell.data.account.FOLLOWED_USER_PREFIX
 import io.github.brealorg.subshell.data.network.JsonGetRequest
 import io.github.brealorg.subshell.data.network.NetworkPage
 import io.github.brealorg.subshell.data.network.NetworkResult
@@ -22,6 +23,11 @@ internal interface RedditSubscriptionPageSource {
 internal data class RedditSubscribedCommunity(
     val community: Community,
     val favorite: Boolean,
+    // ISSUE321_FOLLOWED_USERS_ARE_READ_FROM_THE_SUBSCRIPTIONS_V1 (#321): a
+    // followed user's profile (u_name, subreddit_type "user") comes back in
+    // the same listing; it is kept apart from the communities (CORRECT01's
+    // rule) and named here, without the "u_".
+    val followedUsername: String? = null,
 )
 
 internal class RedditSubscriptionNetworkDataSource(
@@ -59,7 +65,7 @@ internal fun RedditSubscriptionListingDto.toNetworkPage(): NetworkPage<RedditSub
             return@mapNotNull null
         }
         if (thing.data.subredditType.equals("user", ignoreCase = true)) {
-            return@mapNotNull null
+            return@mapNotNull thing.data.followedUser()
         }
         val displayName = thing.data.displayName
             ?.normalizedRedditCommunityName()
@@ -88,6 +94,26 @@ internal fun RedditSubscriptionListingDto.toNetworkPage(): NetworkPage<RedditSub
     },
     nextCursor = data.after?.trim()?.takeIf(String::isNotEmpty),
 )
+
+private fun RedditCommunityAboutDataDto.followedUser(): RedditSubscribedCommunity? {
+    val profileName = displayName?.trim()?.takeIf { it.startsWith(FOLLOWED_USER_PREFIX, ignoreCase = true) }
+        ?: return null
+    val username = profileName.drop(FOLLOWED_USER_PREFIX.length)
+        .takeIf { name -> name.isNotEmpty() && name.all { it.isLetterOrDigit() || it == '_' || it == '-' } }
+        ?: return null
+    return RedditSubscribedCommunity(
+        community = Community(
+            id = "reddit-user-profile:${username.lowercase()}",
+            name = FOLLOWED_USER_PREFIX + username,
+            description = "",
+            members = "—",
+            accent = DEFAULT_REDDIT_COMMUNITY_ACCENT,
+            joined = true,
+        ),
+        favorite = false,
+        followedUsername = username,
+    )
+}
 
 internal fun redditSubscriptionsJsonRequest(
     cursor: String?,

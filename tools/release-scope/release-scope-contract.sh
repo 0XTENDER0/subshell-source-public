@@ -97,6 +97,18 @@ while IFS=$'\t' read -r id path block _; do
     [[ "$block" == primary ]] || fail "${TAG}_MANIFEST_MODE_${id}"
 done <"$MANIFEST"
 
+# CREDITS01_THANKS_COME_FROM_ONE_LIST_V1: a release that thanks someone carries
+# the generated paragraph in its bundled notes, word for word.
+if python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("credits") else 1)' "$SPEC"; then
+    if python3 -I tools/release-scope/credits.py check "$SPEC" >/dev/null; then
+        THANKS="$(python3 -I tools/release-scope/credits.py render "$SPEC" --app)"
+        python3 -I -c 'import json,sys; spec=json.load(open(sys.argv[1])); sys.exit(0 if not sys.argv[2] or sys.argv[2] in spec["release"].get("notes", []) else 1)' "$SPEC" "$THANKS" &&
+            pass "${TAG}_CREDITS_IN_NOTES" || fail "${TAG}_CREDITS_IN_NOTES"
+    else
+        fail "${TAG}_CREDITS_INVALID"
+    fi
+fi
+
 while IFS= read -r marker; do
     [[ -z "$marker" || "$marker" == \#* ]] && continue
     grep -RFq "$marker" "$SOURCES" || fail "${TAG}_RELEASE_FEATURE_MISSING_${marker}"

@@ -7,7 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import io.github.brealorg.subshell.applock.appUnlockPromptInfo
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
@@ -47,11 +50,12 @@ import kotlinx.coroutines.launch
  * ISSUE267_POSTS_WIDGET_PICKS_ITS_PLACE_V1: where a Posts widget takes its
  * posts from — Home or one of the reader's joined communities (hidden ones
  * left out). Optional when the widget is added (it starts on Home); the
- * launcher offers it again from the widget's "Reconfigure". The launcher
+ * launcher offers it again from the widget's "Reconfigure" (both from Android 12:
+ * xml-v31/posts_widget_info.xml). The launcher
  * starts it, so it is exported; it acts only on a widget of this app's own
  * Posts provider.
  */
-class PostsWidgetConfigureActivity : ComponentActivity() {
+class PostsWidgetConfigureActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val appWidgetId = intent?.getIntExtra(
@@ -64,6 +68,41 @@ class PostsWidgetConfigureActivity : ComponentActivity() {
             return
         }
         enableEdgeToEdge()
+        // APPLOCKAUDIT01_THE_WIDGET_SETUP_ASKS_FOR_THE_UNLOCK_V1 (code review 2026-11-25): the
+        // launcher starts this from the home screen, and it listed the joined communities with the
+        // app lock on. With the lock on it asks for the device unlock first; a cancel leaves the
+        // widget as it was. With no screen lock on the phone the lock cannot be enforced (as the app).
+        unlocked = savedInstanceState?.getBoolean(UNLOCKED_STATE_KEY) == true
+        if (!unlocked && postsWidgetSetupNeedsUnlock(this)) {
+            // A recreation while the prompt is open keeps that prompt; this only answers it.
+            val prompt = BiometricPrompt(
+                this,
+                ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        unlocked = true
+                        showPicker(appWidgetId)
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        finish()
+                    }
+                },
+            )
+            if (savedInstanceState == null) prompt.authenticate(appUnlockPromptInfo(this))
+            return
+        }
+        showPicker(appWidgetId)
+    }
+
+    private var unlocked = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(UNLOCKED_STATE_KEY, unlocked)
+    }
+
+    private fun showPicker(appWidgetId: Int) {
         setContent {
             SubshellTheme(dynamicColor = true) {
                 var communities by remember { mutableStateOf<List<String>?>(null) }
@@ -82,18 +121,36 @@ class PostsWidgetConfigureActivity : ComponentActivity() {
 
     private fun choose(appWidgetId: Int, source: PostsWidgetSource) {
         PostsWidgetSourceStore.write(applicationContext, appWidgetId, source)
+        // OFFLINEAUDIT01_A_WIDGET_READ_LETS_CANCELLATION_THROUGH_V1: the choice is stored, so the
+        // result says so at once; a cancelled draw (the activity went) stays cancelled.
+        setResult(RESULT_OK, resultIntent(appWidgetId))
+        // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: a running session reads the new source.
+        SubshellWidgets.markChanged()
         lifecycleScope.launch {
-            runCatching {
+            widgetReadOrNull {
                 val glanceId = GlanceAppWidgetManager(applicationContext).getGlanceIdBy(appWidgetId)
                 PostsWidget().update(applicationContext, glanceId)
             }
-            setResult(RESULT_OK, resultIntent(appWidgetId))
             finish()
         }
     }
 
     private fun resultIntent(appWidgetId: Int): Intent =
         Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+}
+
+private const val UNLOCKED_STATE_KEY = "unlocked"
+
+/** APPLOCKAUDIT01_THE_WIDGET_SETUP_ASKS_FOR_THE_UNLOCK_V1 */
+internal fun postsWidgetSetupNeedsUnlock(context: Context): Boolean {
+    // As STRICTMODE02: whether to ask must be known before anything is drawn; one small file.
+    val policy = android.os.StrictMode.allowThreadDiskReads()
+    val enabled = try {
+        io.github.brealorg.subshell.applock.AppLockSettingsStore.read(context).enabled
+    } finally {
+        android.os.StrictMode.setThreadPolicy(policy)
+    }
+    return enabled && io.github.brealorg.subshell.applock.deviceUnlockAvailable(context)
 }
 
 internal fun isOwnPostsWidget(context: Context, appWidgetId: Int): Boolean {
@@ -150,7 +207,9 @@ internal fun PostsWidgetSourcePicker(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
-                    else -> items(shown, key = { name -> name.lowercase() }) { name ->
+                    // OFFLINEAUDIT01_A_COMMUNITY_CALLED_HOME_HAS_ITS_OWN_KEY_V1 (code review
+                    // 2026-11-26): r/home's key was the Home row's, and the picker crashed.
+                    else -> items(shown, key = { name -> "r/" + name.lowercase() }) { name ->
                         SourceRow(
                             label = "r/$name",
                             supporting = null,

@@ -146,10 +146,11 @@ internal fun voteSwipeActionVisual(
     mode: VoteControlMode,
     enabled: Boolean,
     darkTheme: Boolean = true,
+    accent: Color? = null,
 ): SwipeActionVisual = SwipeActionVisual(
     label = label,
     icon = voteDirectionIcon(direction, mode),
-    containerColor = voteDirectionTint(direction, palette, darkTheme),
+    containerColor = voteDirectionTint(direction, palette, darkTheme, accent),
     contentColor = voteSwipeContentColor(darkTheme),
     enabled = enabled,
 )
@@ -164,6 +165,7 @@ internal fun postSwipeActionVisual(
     voteColorPalette: VoteColorPalette,
     voteControlMode: VoteControlMode,
     darkTheme: Boolean = isDarkScheme(),
+    accent: Color? = MaterialTheme.colorScheme.primary,
 ): SwipeActionVisual? = when (action) {
     PostSwipeAction.NONE -> null
     PostSwipeAction.UPVOTE -> voteSwipeActionVisual(
@@ -173,6 +175,7 @@ internal fun postSwipeActionVisual(
         mode = voteControlMode,
         enabled = enabled,
         darkTheme = darkTheme,
+        accent = accent,
     )
     PostSwipeAction.DOWNVOTE -> voteSwipeActionVisual(
         direction = -1,
@@ -181,6 +184,7 @@ internal fun postSwipeActionVisual(
         mode = voteControlMode,
         enabled = enabled,
         darkTheme = darkTheme,
+        accent = accent,
     )
     PostSwipeAction.SAVE -> SwipeActionVisual(
         label = postSwipeActionLabel(action, vote, saved, hidden),
@@ -205,6 +209,7 @@ internal fun commentSwipeActionVisual(
     voteColorPalette: VoteColorPalette,
     voteControlMode: VoteControlMode,
     darkTheme: Boolean = true,
+    accent: Color? = null,
 ): SwipeActionVisual? = when (action) {
     CommentSwipeAction.NONE -> null
     CommentSwipeAction.UPVOTE -> voteSwipeActionVisual(
@@ -214,6 +219,7 @@ internal fun commentSwipeActionVisual(
         mode = voteControlMode,
         enabled = enabled,
         darkTheme = darkTheme,
+        accent = accent,
     )
     CommentSwipeAction.DOWNVOTE -> voteSwipeActionVisual(
         direction = -1,
@@ -222,6 +228,7 @@ internal fun commentSwipeActionVisual(
         mode = voteControlMode,
         enabled = enabled,
         darkTheme = darkTheme,
+        accent = accent,
     )
 }
 
@@ -542,7 +549,31 @@ internal fun SwipeActionSurface(
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .clip(shape)
-            .onSizeChanged { size -> widthPx = size.width },
+            .onSizeChanged { size -> widthPx = size.width }
+            // SWIPEAUDIT01_A_SECOND_SWIPE_ON_THE_REVEALED_SIDE_TAKES_THE_ROW_V1 (Pixel 6,
+            // 2026-11-23): the whole surface takes the drag, not only the row. A quick second
+            // swipe starts where the row just was, on the action it revealed; that background
+            // did not take the drag, so the swipe did nothing. The row still moves by the offset.
+            .anchoredDraggable(
+                state = state,
+                reverseDirection = false,
+                orientation = Orientation.Horizontal,
+                enabled = leftAnchored || rightAnchored,
+                interactionSource = dragInteractions,
+                overscrollEffect = overshoot,
+                flingBehavior = AnchoredDraggableDefaults.flingBehavior(
+                    state = state,
+                    // The fling behaviour keeps its lambda: read the current distance.
+                    positionalThreshold = { latestThresholdPx.value },
+                    // SWIPEACTION02_A_STIFF_SETTLE_MAKES_THE_ACTION_PROMPT_V1 (Pixel 11):
+                    // with the default spring the row took ~280 ms from release to the
+                    // action anchor; a stiff spring without bounce gets there sooner.
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessHigh,
+                    ),
+                ),
+            ),
     ) {
         // Behind the row: the action for the side the row is pulled toward.
         androidx.compose.foundation.layout.Box(Modifier.matchParentSize()) {
@@ -625,27 +656,7 @@ internal fun SwipeActionSurface(
                 .absoluteOffset {
                     val row = state.offset.takeUnless { it.isNaN() } ?: 0f
                     IntOffset((row + overshoot.px).roundToInt(), 0)
-                }
-                .anchoredDraggable(
-                    state = state,
-                    reverseDirection = false,
-                    orientation = Orientation.Horizontal,
-                    enabled = leftAnchored || rightAnchored,
-                    interactionSource = dragInteractions,
-                    overscrollEffect = overshoot,
-                    flingBehavior = AnchoredDraggableDefaults.flingBehavior(
-                        state = state,
-                        // The fling behaviour keeps its lambda: read the current distance.
-                        positionalThreshold = { latestThresholdPx.value },
-                        // SWIPEACTION02_A_STIFF_SETTLE_MAKES_THE_ACTION_PROMPT_V1 (Pixel 11):
-                        // with the default spring the row took ~280 ms from release to the
-                        // action anchor; a stiff spring without bounce gets there sooner.
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                            stiffness = androidx.compose.animation.core.Spring.StiffnessHigh,
-                        ),
-                    ),
-                ),
+                },
         )
     }
 }

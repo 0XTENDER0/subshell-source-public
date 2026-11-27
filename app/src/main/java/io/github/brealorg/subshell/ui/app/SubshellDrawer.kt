@@ -86,8 +86,8 @@ internal fun SubshellDrawer(
     onOpenCustomFeed: (String) -> Unit,
     onOpenMutedCommunities: () -> Unit,
     onEditCommunityMute: (String) -> Unit,
-    // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: shown with its setting while NSFW is.
-    onRandomNsfwCommunity: (() -> Unit)? = null,
+    // ISSUE211/ISSUE319: two rows with the setting, the NSFW one while NSFW posts show.
+    randomCommunityAction: RandomCommunityAction? = null,
     onAction: (() -> Unit) -> Unit,
 ) {
     val customFeedsState = customFeeds.customFeedsState
@@ -429,14 +429,28 @@ internal fun SubshellDrawer(
             },
         )
 
-        if (state.offersRandomNsfwCommunity(io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.MENU) && onRandomNsfwCommunity != null) {
+        if (state.offersRandomCommunity(io.github.brealorg.subshell.ui.RandomCommunityPlacement.MENU) && randomCommunityAction != null) {
+            val nsfw = state.offersRandomNsfwCommunity(io.github.brealorg.subshell.ui.RandomCommunityPlacement.MENU)
+            androidx.compose.runtime.LaunchedEffect(randomCommunityAction, state.activeAccountId, nsfw) {
+                randomCommunityAction.prefill(io.github.brealorg.subshell.model.RandomCommunityKind.SFW)
+                if (nsfw) randomCommunityAction.prefill(io.github.brealorg.subshell.model.RandomCommunityKind.NSFW)
+            }
             CompactDrawerItem(
-                label = stringResource(R.string.drawer_random_nsfw),
+                label = stringResource(R.string.drawer_random_community),
                 icon = Symbols.Shuffle,
                 selected = false,
                 isDestination = false,
-                onClick = { onAction { onRandomNsfwCommunity() } },
+                onClick = { onAction { randomCommunityAction.start(io.github.brealorg.subshell.model.RandomCommunityKind.SFW) } },
             )
+            if (nsfw) {
+                CompactDrawerItem(
+                    label = stringResource(R.string.drawer_random_nsfw),
+                    icon = Symbols.Shuffle,
+                    selected = false,
+                    isDestination = false,
+                    onClick = { onAction { randomCommunityAction.start(io.github.brealorg.subshell.model.RandomCommunityKind.NSFW) } },
+                )
+            }
         }
 
         CompactDrawerItem(

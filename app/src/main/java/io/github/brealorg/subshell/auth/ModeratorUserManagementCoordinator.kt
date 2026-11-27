@@ -85,7 +85,7 @@ internal class ModeratorUserManagementCoordinator(
         ) return
         // LOW11_LISTS_SKIPPED_DURING_A_WRITE_LOAD_AFTER_IT_V1 (OCB-591)
         if (current.mutationInProgress) {
-            listsSkippedDuringWrite += UserList.BANNED
+            rememberSkippedList(UserList.BANNED, forceRefresh)
             return
         }
         if (current.loading || current.authorizing) return
@@ -142,7 +142,7 @@ internal class ModeratorUserManagementCoordinator(
         ) return
         // LOW11_LISTS_SKIPPED_DURING_A_WRITE_LOAD_AFTER_IT_V1 (OCB-591)
         if (current.mutationInProgress) {
-            listsSkippedDuringWrite += UserList.MUTED
+            rememberSkippedList(UserList.MUTED, forceRefresh)
             return
         }
         if (current.mutedLoading || current.authorizing || current.authorizationRequired) return
@@ -198,7 +198,7 @@ internal class ModeratorUserManagementCoordinator(
         ) return
         // LOW11_LISTS_SKIPPED_DURING_A_WRITE_LOAD_AFTER_IT_V1 (OCB-591)
         if (current.mutationInProgress) {
-            listsSkippedDuringWrite += UserList.APPROVED
+            rememberSkippedList(UserList.APPROVED, forceRefresh)
             return
         }
         if (current.approvedLoading || current.authorizing || current.authorizationRequired) return
@@ -249,14 +249,24 @@ internal class ModeratorUserManagementCoordinator(
     // that came in while a ban/mute/approve ran was dropped for good (the
     // sheet opens with three loads in a row); it runs once the write ends.
     private enum class UserList { BANNED, MUTED, APPROVED }
-    private val listsSkippedDuringWrite = mutableSetOf<UserList>()
+    /**
+     * The lists skipped during a write, each with whether the skipped load was a refresh.
+     * MODAUDIT01_A_REFRESH_ASKED_FOR_DURING_A_WRITE_RUNS_AFTER_IT_V1 (code review 2026-11-24):
+     * the replay dropped `forceRefresh`, so a pull-to-refresh during a ban re-read no list that
+     * was already loaded.
+     */
+    private val listsSkippedDuringWrite = mutableMapOf<UserList, Boolean>()
+
+    private fun rememberSkippedList(list: UserList, forceRefresh: Boolean) {
+        listsSkippedDuringWrite[list] = (listsSkippedDuringWrite[list] ?: false) || forceRefresh
+    }
 
     private suspend fun loadListsSkippedDuringWrite(accountStableId: String) {
-        val skipped = listsSkippedDuringWrite.toList()
+        val skipped = listsSkippedDuringWrite.toMap()
         listsSkippedDuringWrite.clear()
-        if (UserList.BANNED in skipped) load(accountStableId)
-        if (UserList.MUTED in skipped) loadMuted(accountStableId)
-        if (UserList.APPROVED in skipped) loadApproved(accountStableId)
+        skipped[UserList.BANNED]?.let { force -> load(accountStableId, forceRefresh = force) }
+        skipped[UserList.MUTED]?.let { force -> loadMuted(accountStableId, forceRefresh = force) }
+        skipped[UserList.APPROVED]?.let { force -> loadApproved(accountStableId, forceRefresh = force) }
     }
 
     suspend fun mutate(request: RedditModeratorUserBanRequest) {
@@ -772,6 +782,10 @@ internal class ModeratorUserManagementCoordinator(
                 clientMode = clientMode,
                 freshAccountSession = true,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            capability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             capability.cancelPendingAuthorization()
             mutableUiState.value = mutableUiState.value.copy(

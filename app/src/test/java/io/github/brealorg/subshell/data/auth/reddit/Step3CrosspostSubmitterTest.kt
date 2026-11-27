@@ -86,10 +86,12 @@ class Step3CrosspostSubmitterTest {
 
         assertTrue(result.toString(), result is AuthenticatedTextPostSubmitResult.Submitted)
         assertEquals("t3_created123", (result as AuthenticatedTextPostSubmitResult.Submitted).post.fullname)
-        val sent = requests.single()
+        // The submit, then one read of the new post (WRITEAUDIT01: Reddit's own marks).
+        val sent = requests.first()
         assertEquals("POST", sent.method)
         assertEquals("/api/submit", sent.url.encodedPath)
-        val form = bodies.single()
+        assertEquals(listOf("POST"), requests.filter { it.method == "POST" }.map { it.method })
+        val form = bodies.first()
         assertTrue(form, "kind=crosspost" in form)
         assertTrue(form, "crosspost_fullname=t3_source123" in form)
         assertFalse(form, "text=" in form.split('&').map { it.substringBefore('=') + "=" })

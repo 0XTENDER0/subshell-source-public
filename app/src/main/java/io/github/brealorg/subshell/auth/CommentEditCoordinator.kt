@@ -312,7 +312,9 @@ internal class CommentEditCoordinator(
     ) {
         when (result) {
             is AuthenticatedCommentEditResult.Edited -> {
-                onCommentEdited(request)
+                // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1: the thread and history
+                // show what Reddit stored, not what was typed.
+                onCommentEdited(request.copy(text = result.text))
                 completionRevision += 1L
                 pendingRequest = null
                 mutableUiState.value = CommentEditUiState(

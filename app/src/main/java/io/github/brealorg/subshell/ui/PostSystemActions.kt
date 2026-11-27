@@ -62,7 +62,7 @@ private fun webSchemeOrNull(value: String): String? = runCatching {
     .getOrNull()
     ?.takeIf { it in setOf("http", "https") }
 
-private fun redditWebUrl(path: String): String = URI(
+internal fun redditWebUrl(path: String): String = URI(
     REDDIT_WEB_SCHEME,
     REDDIT_WEB_HOST,
     path,

@@ -94,6 +94,12 @@ internal val OPEN_SOURCE_LIBRARIES: List<OpenSourceLibrary> = listOf(
     OpenSourceLibrary("JSR 305 annotations", "com.google.code.findbugs:jsr305", OpenSourceLicence.APACHE_2_0),
     OpenSourceLibrary("JSpecify", "org.jspecify:jspecify", OpenSourceLicence.APACHE_2_0),
     OpenSourceLibrary("Checker Framework qualifiers", "org.checkerframework:checker-qual", OpenSourceLicence.MIT_CHECKER_QUAL),
+    // ISSUE317: copied source, not a dependency (third_party/material-color-utilities).
+    OpenSourceLibrary(
+        "Material Color Utilities",
+        "github.com/material-foundation/material-color-utilities (source copy)",
+        OpenSourceLicence.APACHE_2_0,
+    ),
 )
 
 internal suspend fun readLicenceText(context: Context, licence: OpenSourceLicence): String =

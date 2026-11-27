@@ -83,6 +83,7 @@ private class RecordingPeopleSearchSource(
         searchQuery: String,
         cursor: String?,
         limit: Int,
+        lookUpExactName: Boolean,
     ): NetworkResult<NetworkPage<RedditPeopleSearchItem>> {
         queries += searchQuery
         cursors += cursor

@@ -106,31 +106,21 @@ class Step3SettingsComposeTest {
 
     @Test
     fun theAppearanceTogglesChangeTheState() {
+        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: Dynamic colour moved onto Theme &
+        // colours as the Wallpaper colours swatch (Issue317ThemeColoursComposeTest).
         show(SettingsDestination.APPEARANCE)
-        val dynamic = state.dynamicColor
         val motion = state.reduceMotion
 
-        scrollTo("Dynamic colour")
-        composeRule.onNodeWithText("Dynamic colour").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
         scrollTo("Reduce motion")
         composeRule.onNodeWithText("Reduce motion").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
-        assertEquals(!dynamic, state.dynamicColor)
         assertEquals(!motion, state.reduceMotion)
     }
 
     @Test
     fun theThemeAndCodeFontDialogsChangeTheState() {
         show(SettingsDestination.APPEARANCE)
-
-        scrollTo("Theme")
-        composeRule.onNodeWithText("Theme").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Pure black").performClick()
-        composeRule.waitForIdle()
-        assertEquals(ThemeChoice.PURE_BLACK, state.themeChoice)
 
         val other = CodeFont.entries.first { it != state.codeFont }
         scrollTo("Code font")
@@ -139,6 +129,14 @@ class Step3SettingsComposeTest {
         composeRule.onAllNodesWithText(other.label).onFirst().performClick()
         composeRule.waitForIdle()
         assertEquals(other, state.codeFont)
+
+        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: the theme is the page's Mode row.
+        scrollTo("Theme & colours")
+        composeRule.onNodeWithText("Theme & colours").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Black").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ThemeChoice.PURE_BLACK, state.themeChoice)
     }
 
     @Test

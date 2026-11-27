@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,7 +72,29 @@ internal class AuthAccountSessionCoordinator(
     private val recordFailure: (scopeKey: String, details: FailureDetails?) -> Unit = { _, _ -> },
     // SECAUDIT02_WEB_SESSION_GOES_WITH_ITS_ACCOUNT_V1
     private val webSession: RedditWebSessionOwnership = RedditWebSessionOwnership.None,
+    // ACCESS02_THE_COORDINATOR_ASKS_AN_ACCESS_SOURCE_FOR_TOKENS_V1
+    private val accessSource: RedditAccessSource = OAuthAccessSource(
+        configuration = configuration,
+        store = store,
+        tokenClient = tokenClient,
+        clock = clock,
+        refreshSkewMs = refreshSkewMs,
+    ),
 ) : AccountSessionDirectory, NetworkBearerTokenProvider {
+    init {
+        // AUTHAUDIT08_THE_SOURCE_SERVES_THE_COORDINATORS_CLIENT_V1: sign-in,
+        // logout and account ids still use `configuration`, while tokens and
+        // the connected state come from `accessSource` (ACCESS02). A source
+        // for another client would judge every session this coordinator
+        // registers as foreign, so the two must describe the same client.
+        val served = accessSource.profile
+        require(
+            served.provider == configuration.provider &&
+                served.clientMode == configuration.clientMode &&
+                constantTimeEquals(served.clientIdFingerprint, configuration.clientIdFingerprint),
+        ) { "The access source serves another client than the coordinator's configuration" }
+    }
+
     /** DIAG05_SIGN_IN_FAILURES_ARE_RECORDED_V1: for the capability authorizers, which share this session. */
     internal fun recordUnshownFailure(scopeKey: String, details: FailureDetails?) = recordFailure(scopeKey, details)
 
@@ -262,6 +285,9 @@ internal class AuthAccountSessionCoordinator(
                     recordFailure("account_first_feed", bootstrap.details)
                 }
             } catch (cancelled: CancellationException) {
+                // AUTHAUDIT02_A_SIGN_IN_THAT_IS_NOT_KEPT_REVOKES_ITS_GRANT_V1: a
+                // cancelled sign-in is not kept, so its grant goes back too.
+                withContext(NonCancellable) { discardFailedRegistration(unboundManager, exchanged) }
                 throw cancelled
             } catch (error: Exception) {
                 // The account is registered without its first feed page.
@@ -274,6 +300,9 @@ internal class AuthAccountSessionCoordinator(
 
         val now = clock.epochMillis()
         val registration = withContext(storageDispatcher) {
+            // AUTHAUDIT02: a re-sign-in overwrites the account's session; if
+            // saving the registration then fails, the account gets it back.
+            val previousSession = runCatching { store.session(accountId) }.getOrNull()
             try {
                 store.saveSession(accountId, authenticatedSession)
                 store.deleteSession()
@@ -307,7 +336,18 @@ internal class AuthAccountSessionCoordinator(
                     record.toSummary(AccountSessionState.CONNECTED),
                 )
             } catch (_: Exception) {
-                runCatching { store.deleteSession(accountId) }
+                // AUTHAUDIT02_A_SIGN_IN_THAT_IS_NOT_KEPT_REVOKES_ITS_GRANT_V1: a
+                // registration that cannot be saved is not kept: the account
+                // keeps the session it had (or none), and the new grant is
+                // revoked at Reddit (SECAUDIT31 covered only earlier failures).
+                runCatching {
+                    if (previousSession != null) {
+                        store.saveSession(accountId, previousSession)
+                    } else {
+                        store.deleteSession(accountId)
+                    }
+                }
+                discardFailedRegistration(unboundManager, exchanged)
                 AuthAccountRegistrationResult.Failed(
                     AuthAccountRegistrationFailureKind.STORAGE,
                 )
@@ -343,7 +383,7 @@ internal class AuthAccountSessionCoordinator(
             ?: return AuthSessionResult.ReauthenticationRequired
         return ensureAccessTokenForAccount(
             accountStableId = activeAccountId,
-            requiredScopes = configuration.scopes,
+            requiredScopes = accessSource.configuredScopes,
         )
     }
 
@@ -356,7 +396,7 @@ internal class AuthAccountSessionCoordinator(
     suspend fun ensureConfiguredAccessTokenForAccount(accountStableId: String): AuthSessionResult =
         ensureAccessTokenForAccount(
             accountStableId = accountStableId,
-            requiredScopes = configuration.scopes,
+            requiredScopes = accessSource.configuredScopes,
         )
 
     suspend fun ensureAccessTokenForAccount(
@@ -372,8 +412,7 @@ internal class AuthAccountSessionCoordinator(
                         candidate.source == AccountSessionSource.AUTHENTICATED
                 } ?: return@withLock AuthSessionResult.ReauthenticationRequired
                 val result =
-                    sessionManager(account.stableId)
-                        .ensureValidAccessToken(requiredScopes)
+                    accessSource.ensureAccessToken(account.stableId, requiredScopes)
                 if (result == AuthSessionResult.ReauthenticationRequired) {
                     updateCachedAccountState(
                         account.stableId,
@@ -473,7 +512,14 @@ internal class AuthAccountSessionCoordinator(
                     saveRegistry(
                         registry.copy(
                             accounts = remaining,
-                            activeAccountId = fallbackLocalAccount.stableId,
+                            // ACCOUNTAUDIT01_A_LOGOUT_KEEPS_A_SWITCH_MADE_DURING_IT_V1 (review
+                            // 2026-11-23): the revocation waits on Reddit; a switch made in the
+                            // meantime (selectAccount takes no session lock) was overwritten.
+                            activeAccountId = if (registry.activeAccountId == active.stableId) {
+                                fallbackLocalAccount.stableId
+                            } else {
+                                registry.activeAccountId
+                            },
                         ),
                     )
                 }
@@ -531,27 +577,35 @@ internal class AuthAccountSessionCoordinator(
                 null
             }
         } ?: return false
-        val current =
-            runCatching { store.session(accountId) }.getOrNull()
-                ?: return false
-        if (!constantTimeEquals(current.tokens.accessToken, token)) {
-            return false
-        }
-        // AUTH11_401_KEEPS_REFRESH_TOKEN_V1 (#155): a 401 says this access token
-        // is no longer accepted, not that the refresh grant is dead. With a
-        // refresh token the session is kept and only the access token marked
-        // expired, so the next ensureAccessTokenForAccount refreshes; the
-        // account needs a new login only if that refresh is refused.
-        if (!current.tokens.refreshToken.isNullOrBlank()) {
-            return runCatching {
-                store.saveSession(accountId, current.copy(tokens = current.tokens.copy(expiresAtEpochMs = 1L)))
-                true
+        // AUTHAUDIT06_A_401_NEVER_OVERWRITES_A_REFRESH_V1: the check and the
+        // write are one step under the auth file lock. A refresh saving new
+        // tokens in between used to be overwritten with the rejected ones.
+        val outcome = store.underWriteLock {
+            val current =
+                runCatching { store.session(accountId) }.getOrNull()
+                    ?: return@underWriteLock UnauthorizedOutcome.UNCHANGED
+            if (!constantTimeEquals(current.tokens.accessToken, token)) {
+                return@underWriteLock UnauthorizedOutcome.UNCHANGED
+            }
+            // AUTH11_401_KEEPS_REFRESH_TOKEN_V1 (#155): a 401 says this access token
+            // is no longer accepted, not that the refresh grant is dead. With a
+            // refresh token the session is kept and only the access token marked
+            // expired, so the next ensureAccessTokenForAccount refreshes; the
+            // account needs a new login only if that refresh is refused.
+            if (!current.tokens.refreshToken.isNullOrBlank()) {
+                return@underWriteLock runCatching {
+                    store.saveSession(accountId, current.copy(tokens = current.tokens.copy(expiresAtEpochMs = 1L)))
+                    UnauthorizedOutcome.MARKED_EXPIRED
+                }.getOrDefault(UnauthorizedOutcome.UNCHANGED)
+            }
+            val deleted = runCatching {
+                store.deleteSession(accountId)
+                store.session(accountId) == null
             }.getOrDefault(false)
+            if (deleted) UnauthorizedOutcome.CLEARED else UnauthorizedOutcome.UNCHANGED
         }
-        val cleared = runCatching {
-            store.deleteSession(accountId)
-            store.session(accountId) == null
-        }.getOrDefault(false)
+        if (outcome == UnauthorizedOutcome.MARKED_EXPIRED) return true
+        val cleared = outcome == UnauthorizedOutcome.CLEARED
         if (cleared) {
             updateCachedAccountState(
                 accountId,
@@ -562,9 +616,12 @@ internal class AuthAccountSessionCoordinator(
         return cleared
     }
 
-    override fun onUnauthorized() {
-        bearerToken()?.let(::markReauthenticationRequiredForAccessToken)
-    }
+    // AUTHAUDIT07_THE_COORDINATOR_BLAMES_NO_ACCOUNT_FOR_A_401_V1: the
+    // coordinator's own onUnauthorized() marked whichever account is active
+    // when the 401 arrives, not the one whose token the request sent (MED2
+    // found it through the identity lookup, which now wraps it away). It is
+    // gone, so the interface's no-op applies: a 401 is handled only through
+    // sessionBoundBearerTokenProvider, which knows the token it handed out.
 
     override fun snapshot(): AccountSessionDirectorySnapshot =
         directoryCache.snapshot
@@ -604,6 +661,7 @@ internal class AuthAccountSessionCoordinator(
                         hydrateDirectoryFromStore()
                         directoryHydrated = !registryReadFailed
                     }
+                    keepSelectionInMemory(selected.stableId)
                     return@withLock
                 }
                 runCatching {
@@ -616,10 +674,32 @@ internal class AuthAccountSessionCoordinator(
                         hydrateDirectoryFromStore()
                         directoryHydrated = !registryReadFailed
                     }
+                    keepSelectionInMemory(selected.stableId)
                 }
             }
         }
         return updatedSnapshot
+    }
+
+    /**
+     * ACCOUNTAUDIT01_A_SWITCH_THAT_CANNOT_BE_SAVED_STAYS_V1 (review 2026-11-23): reading the stored
+     * registry again after a failed save brought its old active account back, so the screen
+     * flipped back while preferences kept the reader's choice. The choice stays active in memory
+     * while the account is still in the directory; the next save writes it.
+     */
+    private fun keepSelectionInMemory(stableId: String) {
+        val changed = synchronized(directoryCacheLock) {
+            val cache = directoryCache
+            if (cache.registry.activeAccountId == stableId) return@synchronized false
+            val known = cache.registry.accounts.any { it.accountId == stableId } || stableId in localAccountIds
+            if (!known) return@synchronized false
+            updateDirectoryCache(
+                registry = cache.registry.copy(activeAccountId = stableId).validated(localAccountIds),
+                accountStates = cache.accountStates,
+            )
+            true
+        }
+        if (changed) publishDirectoryChange()
     }
 
     override fun bearerToken(): String? {
@@ -628,9 +708,9 @@ internal class AuthAccountSessionCoordinator(
         if (active.source == AccountSessionSource.LOCAL_FIXTURE) return null
         return runCatching { store.session(active.stableId) }
             .getOrNull()
-            ?.takeIf { session -> session.matches(configuration) }
+            ?.takeIf { session -> accessSource.recognizes(session) }
             ?.tokens
-            ?.takeIf { it.grants(configuration.scopes) }
+            ?.takeIf { it.grants(accessSource.configuredScopes) }
             ?.takeIf { it.isUsableAt(clock.epochMillis(), refreshSkewMs) }
             ?.accessToken
     }
@@ -781,7 +861,7 @@ internal class AuthAccountSessionCoordinator(
                 store.session(record.accountId)
             }.getOrNull()
             val state = if (
-                session?.matches(configuration) == true &&
+                session != null && accessSource.recognizes(session) &&
                 (
                     session.tokens.isUsableAt(
                         clock.epochMillis(),
@@ -856,3 +936,5 @@ private fun StoredAuthAccountRegistry.validated(localIds: Set<String>): StoredAu
     }
     return this
 }
+
+private enum class UnauthorizedOutcome { UNCHANGED, MARKED_EXPIRED, CLEARED }

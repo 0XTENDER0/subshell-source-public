@@ -278,6 +278,18 @@ fun BackupRestoreScreen(
         currentWatchedCommunityNamesByAccount = state.captureWatchedCommunityNamesByAccount(),
     )
 
+    // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1: arriving from the folder
+    // question opens the found backup's preview; nothing is restored without Restore there.
+    LaunchedEffect(loadedSnapshots) {
+        val wanted = state.pendingBackupRestoreId ?: return@LaunchedEffect
+        val listed = loadedSnapshots ?: return@LaunchedEffect
+        state.pendingBackupRestoreId = null
+        listed.firstOrNull { snapshot -> snapshot.id == wanted }?.let { snapshot ->
+            restoreTarget = pendingRestoreOf(snapshot)
+        }
+    }
+
+
     ReportViewportError(
         scopeKey = "backup-restore",
         presentation = if (failureOperation != null && failureDetails != null) {
@@ -546,6 +558,12 @@ fun BackupRestoreScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            // SYNC01_DEVICES_KEEP_IN_STEP_THROUGH_THE_BACKUP_FOLDER_V1: with a folder chosen,
+            // the reader may keep devices in step through it (off by default).
+            if (loadedStatus != null && repository.folderConnected()) {
+                item("device-sync") { DeviceSyncSection(state = state, repository = repository) }
             }
 
             // ISSUE270_BACKUPS_ARE_ONE_LIST_WITH_THREE_TABS_V1: each kind keeps its
@@ -1332,6 +1350,13 @@ private fun BackupProtectionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 36.dp),
                 )
+                // BACKUPPATH02_A_SYNCED_FOLDER_IS_NAMED_V1
+                Text(
+                    stringResource(R.string.backup_cloud_folder_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 36.dp),
+                )
             }
         }
     }
@@ -1465,7 +1490,7 @@ private enum class BackupListTab(@androidx.annotation.StringRes val labelRes: In
 }
 
 // Automatic backups were named "Automatic settings history" when they were made.
-private fun SettingsSnapshot.displayName(): UiText =
+internal fun SettingsSnapshot.displayName(): UiText =
     if (kind == SnapshotKind.CHANGE) UiText.Resource(R.string.scr_automatic_backup) else UiText.Plain(name)
 
 @Composable
@@ -1910,4 +1935,79 @@ private fun BackupSwitchRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
     )
+}
+
+@Composable
+internal fun DeviceSyncSection(state: SubshellState, repository: SettingsBackupRepository) {
+    var enabled by remember(repository) { mutableStateOf(repository.deviceSyncEnabled()) }
+    // SYNC02_NOT_NOW_TURNS_THE_SWITCH_OFF_ON_SCREEN_V1: Not now on the first-sync dialog turns
+    // sync off behind this screen; each round (and that answer) reads the switch again.
+    LaunchedEffect(repository, state.deviceSyncRounds) { enabled = repository.deviceSyncEnabled() }
+    var peers by remember { mutableStateOf<Pair<List<io.github.brealorg.subshell.backup.sync.SyncPeer>, Int>?>(null) }
+    // SYNC02_THE_DEVICE_LIST_IS_READ_AGAIN_AFTER_EVERY_ROUND_V1: also after each round, so a
+    // device that appears while this screen is open is listed without leaving it.
+    LaunchedEffect(repository, enabled, state.deviceSyncRequests, state.deviceSyncRounds) {
+        // BACKUP10_THE_DEVICE_LIST_LETS_A_CANCELLATION_THROUGH_V1: a cancelled read used to set the
+        // list to nothing (a flash of 'no other device').
+        peers = try {
+            withContext(Dispatchers.IO) { repository.deviceSyncPeers() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column {
+            BackupSwitchRow(
+                checked = enabled,
+                onCheckedChange = { on ->
+                    enabled = on
+                    repository.setDeviceSyncEnabled(on)
+                    if (on) state.deviceSyncRequests += 1 else state.deviceSyncRounds += 1
+                },
+                title = stringResource(R.string.sync_title),
+                description = stringResource(R.string.sync_description),
+            )
+            if (enabled) {
+                val (seen, unreadable) = peers ?: (emptyList<io.github.brealorg.subshell.backup.sync.SyncPeer>() to 0)
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (seen.isEmpty()) {
+                        Text(stringResource(R.string.sync_no_devices_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val now = remember(peers) { repository.deviceSyncNow() }
+                    seen.forEach { peer ->
+                        val label = peer.label.ifBlank { peer.deviceId.take(8) }
+                        Text(
+                            label + " · " +
+                                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                                    .format(java.util.Date(peer.writtenAt)),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        // SYNC02_A_CLOCK_AHEAD_IS_CLAMPED_AND_NAMED_V1
+                        val ahead = peer.aheadMillis(now)
+                        if (ahead > io.github.brealorg.subshell.backup.sync.SYNC_CLOCK_AHEAD_WARNING_MS) {
+                            val minutes = (ahead / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                            Text(
+                                pluralStringResource(R.plurals.sync_clock_ahead, minutes, label, minutes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    if (unreadable > 0) {
+                        Text(
+                            pluralStringResource(R.plurals.sync_unreadable_files, unreadable, unreadable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

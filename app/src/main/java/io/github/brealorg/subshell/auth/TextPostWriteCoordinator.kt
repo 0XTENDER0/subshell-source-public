@@ -122,31 +122,7 @@ internal class TextPostWriteCoordinator(
             mutableUiState.value = state(TextPostWritePhase.SENDING, request)
             val result = try {
                 configuredSubmitter.submit(
-                    AuthenticatedTextPostSubmitRequest(
-                        accountStableId = request.accountStableId,
-                        community = request.community,
-                        title = request.title,
-                        text = request.text,
-                        sendReplies = request.sendReplies,
-                        nsfw = request.nsfw,
-                        spoiler = request.spoiler,
-                        linkUrl = request.linkUrl,
-                        mediaUri = request.mediaUri,
-                        mediaMimeType = request.mediaMimeType,
-                        galleryItems = request.galleryItems.map { item ->
-                            AuthenticatedTextPostGalleryItem(
-                                mediaUri = item.mediaUri,
-                                mediaMimeType = item.mediaMimeType,
-                                caption = item.caption,
-                                outboundUrl = item.outboundUrl,
-                            )
-                        },
-                        flairId = request.flairId,
-                        flairText = request.flairText,
-                        requestKey = request.requestKey,
-                        mediaAsGif = request.mediaAsGif,
-                        crosspostFullname = request.crosspostFullname,
-                    ),
+                    request.toSubmitRequest(),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -247,31 +223,7 @@ internal class TextPostWriteCoordinator(
             )
             val result = try {
                 configuredSubmitter.reconcile(
-                    request = AuthenticatedTextPostSubmitRequest(
-                        accountStableId = attempt.request.accountStableId,
-                        community = attempt.request.community,
-                        title = attempt.request.title,
-                        text = attempt.request.text,
-                        sendReplies = attempt.request.sendReplies,
-                        nsfw = attempt.request.nsfw,
-                        spoiler = attempt.request.spoiler,
-                        linkUrl = attempt.request.linkUrl,
-                        mediaUri = attempt.request.mediaUri,
-                        mediaMimeType = attempt.request.mediaMimeType,
-                        galleryItems = attempt.request.galleryItems.map { item ->
-                            AuthenticatedTextPostGalleryItem(
-                                mediaUri = item.mediaUri,
-                                mediaMimeType = item.mediaMimeType,
-                                caption = item.caption,
-                                outboundUrl = item.outboundUrl,
-                            )
-                        },
-                        flairId = attempt.request.flairId,
-                        flairText = attempt.request.flairText,
-                        requestKey = attempt.request.requestKey,
-                        mediaAsGif = attempt.request.mediaAsGif,
-                        crosspostFullname = attempt.request.crosspostFullname,
-                    ),
+                    request = attempt.request.toSubmitRequest(),
                     username = account.username,
                     dispatchedAtEpochMs = dispatchedAtEpochMs,
                 )
@@ -289,6 +241,14 @@ internal class TextPostWriteCoordinator(
                     request = attempt.request,
                     result = result,
                     accountStillActive = isActiveAuthenticatedAccount(attempt.request.accountStableId),
+                )
+            } else if (!isActiveAuthenticatedAccount(attempt.request.accountStableId)) {
+                // WRITEAUDIT01_A_CHECK_AGAIN_ANSWER_AFTER_A_SWITCH_KEEPS_THE_GUARD_V1 (review
+                // 2026-11-23): as for crossposts, an answer that arrives after the reader switched
+                // account is not applied; the unconfirmed post keeps its guard until checked again.
+                AuthenticatedTextPostSubmitResult.Failed(
+                    kind = AuthenticatedTextPostSubmitFailureKind.OUTCOME_UNKNOWN,
+                    failureDetails = (result as? AuthenticatedTextPostSubmitResult.Failed)?.failureDetails,
                 )
             } else {
                 result
@@ -542,7 +502,9 @@ internal class TextPostWriteCoordinator(
                         title = result.post.title,
                         text = result.post.text,
                         permalink = result.post.permalink,
-                        linkUrl = request.linkUrl?.trim(),
+                        // WRITEAUDIT01_A_NEW_POST_SHOWS_REDDITS_OWN_MARKS_V1: Reddit's own marks
+                        // when the post could be read after the submit.
+                        linkUrl = request.linkUrl?.trim()?.let { sent -> result.post.redditMarks?.linkUrl ?: sent },
                         linkPreviewImageUrl = request.linkPreviewImageUrl?.trim(),
                         mediaLocalUri = request.mediaUri?.trim(),
                         mediaMimeType = request.mediaMimeType?.trim(),
@@ -559,9 +521,10 @@ internal class TextPostWriteCoordinator(
                                 outboundUrl = item.outboundUrl.trim(),
                             )
                         },
-                        flairText = request.flairText?.trim(),
-                        nsfw = request.nsfw,
-                        spoiler = request.spoiler,
+                        flairText = result.post.redditMarks?.let { marks -> marks.flairText }
+                            ?: request.flairText?.trim().takeIf { result.post.redditMarks == null },
+                        nsfw = result.post.redditMarks?.nsfw ?: request.nsfw,
+                        spoiler = result.post.redditMarks?.spoiler ?: request.spoiler,
                         mediaAsGif = request.mediaAsGif,
                         crosspostFullname = request.crosspostFullname
                             ?.let(::normalizeCrosspostSourceFullname),
@@ -727,6 +690,34 @@ private fun AuthenticatedTextPostValidationField.toTextPostValidationField():
     }
 
 // CROSSPOST01A1B_PENDING_RETAINED_WITHOUT_VERIFIED_SOURCE_V1
+// WRITEAUDIT01_ONE_SUBMIT_REQUEST_MAPPING_V1 (review 2026-11-23): submit and Check again sent two
+// hand-kept copies of this mapping; a field in only one would read back a different request.
+private fun TextPostWriteRequest.toSubmitRequest() = AuthenticatedTextPostSubmitRequest(
+    accountStableId = accountStableId,
+    community = community,
+    title = title,
+    text = text,
+    sendReplies = sendReplies,
+    nsfw = nsfw,
+    spoiler = spoiler,
+    linkUrl = linkUrl,
+    mediaUri = mediaUri,
+    mediaMimeType = mediaMimeType,
+    galleryItems = galleryItems.map { item ->
+        AuthenticatedTextPostGalleryItem(
+            mediaUri = item.mediaUri,
+            mediaMimeType = item.mediaMimeType,
+            caption = item.caption,
+            outboundUrl = item.outboundUrl,
+        )
+    },
+    flairId = flairId,
+    flairText = flairText,
+    requestKey = requestKey,
+    mediaAsGif = mediaAsGif,
+    crosspostFullname = crosspostFullname,
+)
+
 internal fun validateCrosspostReconciliationResult(
     request: TextPostWriteRequest,
     result: AuthenticatedTextPostSubmitResult,

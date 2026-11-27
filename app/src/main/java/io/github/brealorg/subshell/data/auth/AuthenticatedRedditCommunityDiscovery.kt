@@ -141,6 +141,8 @@ internal sealed interface AuthenticatedRedditCommunityDiscoveryResult {
 @ConsistentCopyVisibility
 internal data class AuthenticatedRedditPeopleSearchTarget private constructor(
     val searchQuery: String,
+    /** SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1: also ask /user/<q>/about. */
+    val lookUpExactName: Boolean = true,
 ) {
     init {
         require(
@@ -158,9 +160,10 @@ internal data class AuthenticatedRedditPeopleSearchTarget private constructor(
         get() = REDDIT_PEOPLE_SEARCH_PAGE_SIZE
 
     companion object {
-        fun search(rawQuery: String): AuthenticatedRedditPeopleSearchTarget =
+        fun search(rawQuery: String, lookUpExactName: Boolean = true): AuthenticatedRedditPeopleSearchTarget =
             AuthenticatedRedditPeopleSearchTarget(
                 searchQuery = normalizeCommunityDiscoverySearchQuery(rawQuery),
+                lookUpExactName = lookUpExactName,
             )
     }
 }

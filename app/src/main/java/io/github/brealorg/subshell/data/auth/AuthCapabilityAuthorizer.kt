@@ -274,13 +274,12 @@ internal class ConfiguredAuthCapabilityAuthorizer(
             ?.takeIf(String::isNotEmpty)
             ?: return failed(AuthCapabilityAuthorizationFailureKind.CALLBACK)
 
-        val exchanged = when (
-            val result = manager(
-                accountStableId = pinnedAccountId,
-                owner = owner,
-                contextKey = normalizeAuthCapabilityAuthorizationContextKey(contextKey),
-            ).completePendingCallback()
-        ) {
+        val exchangeManager = manager(
+            accountStableId = pinnedAccountId,
+            owner = owner,
+            contextKey = normalizeAuthCapabilityAuthorizationContextKey(contextKey),
+        )
+        val exchanged = when (val result = exchangeManager.completePendingCallback()) {
             is AuthSessionResult.Authenticated -> result.session
             is AuthSessionResult.EndpointFailure -> return failed(
                 kind = AuthCapabilityAuthorizationFailureKind.TOKEN_EXCHANGE,
@@ -313,7 +312,7 @@ internal class ConfiguredAuthCapabilityAuthorizer(
             is AuthIdentityResult.Success -> resolved.identity
             is AuthIdentityResult.Failure -> {
                 accountCoordinator.recordUnshownFailure("capability_identity", resolved.details)
-                cleanupUnboundSession()
+                discardExchangedGrant(exchangeManager, exchanged)
                 return failed(
                     AuthCapabilityAuthorizationFailureKind.IDENTITY,
                     retryable = resolved.retryable,
@@ -330,7 +329,7 @@ internal class ConfiguredAuthCapabilityAuthorizer(
         // AUTH10: the new token must cover everything requested (the account's
         // current scopes included), or it would drop grants when it replaces the session.
         if (!upgraded.tokens.grants(configuration.requestingCurrentScopesOf(store, pinnedAccountId).scopes)) {
-            cleanupUnboundSession()
+            discardExchangedGrant(exchangeManager, exchanged)
             return failed(AuthCapabilityAuthorizationFailureKind.SCOPE)
         }
 
@@ -359,7 +358,7 @@ internal class ConfiguredAuthCapabilityAuthorizer(
                     ) {
                         activeAccountStableId
                     } else {
-                        cleanupUnboundSession()
+                        discardExchangedGrant(exchangeManager, exchanged)
                         return failed(AuthCapabilityAuthorizationFailureKind.ACCOUNT)
                     }
                 }
@@ -388,13 +387,7 @@ internal class ConfiguredAuthCapabilityAuthorizer(
         // incremental grant through its owner-bound authorization flow.
         if (
             storedSession != null &&
-            storedSession.provider == configuration.provider &&
-            storedSession.clientMode == configuration.clientMode &&
-            storedSession.clientIdFingerprint.isNotEmpty() &&
-            constantTimeEquals(
-                storedSession.clientIdFingerprint,
-                configuration.clientIdFingerprint,
-            ) &&
+            storedSession.belongsTo(configuration) &&
             !storedSession.tokens.grants(configuration.scopes)
         ) {
             return AuthSessionResult.AuthorizationDenied(
@@ -468,6 +461,19 @@ internal class ConfiguredAuthCapabilityAuthorizer(
 
     private fun cleanupUnboundSession() {
         runCatching(store::deleteSession)
+    }
+
+    // AUTHAUDIT01_A_FAILED_CAPABILITY_AUTHORIZATION_REVOKES_ITS_GRANT_V1: once
+    // the code is exchanged, a capability authorization that is not kept
+    // (identity unreadable, scopes short, another account) gives the grant
+    // back at Reddit, as a failed sign-in does (SECAUDIT31). Deleting the
+    // local copy alone left a live refresh token. Best effort.
+    private suspend fun discardExchangedGrant(
+        exchangeManager: OAuthSessionManager,
+        exchanged: StoredOAuthSession,
+    ) {
+        cleanupUnboundSession()
+        exchangeManager.revokeAbandonedGrant(exchanged.tokens)
     }
 
     private fun failed(

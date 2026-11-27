@@ -560,6 +560,18 @@ fun ConversationScreen(
             confirmedReplyVisible
         ) {
             onResetMessageReplyState()
+        } else if (
+            // WRITEAUDIT01_AN_UNKNOWN_MEDIA_REPLY_IS_READ_BACK_V1: a message reply with a
+            // picture (no Matrix media id) went as one message with its text; once Reddit
+            // lists it the text is cleared and the warning goes, as for a text reply.
+            scopedReplyState.phase == MessageReplyPhase.OUTCOME_UNKNOWN &&
+            scopedReplyState.sentHadMedia &&
+            scopedReplyState.sentMatrixMediaId.isNullOrBlank() &&
+            confirmedReplyVisible
+        ) {
+            val sent = scopedReplyState.sentDraftText
+            if (sent != null && replyText.trim() == sent.trim()) onReplyTextChange("")
+            onResetMessageReplyState()
         }
     }
 

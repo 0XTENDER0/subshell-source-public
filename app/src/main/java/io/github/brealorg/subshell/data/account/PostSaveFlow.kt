@@ -29,6 +29,10 @@ data class PostSaveRequest(
     val accountStableId: String,
     val postFullname: String,
     val saved: Boolean,
+    // ACCOUNTAUDIT01_A_SETTLED_COMMENT_ACTION_REACHES_ITS_ACCOUNTS_STORED_THREAD_V1: the thread a
+    // saved comment is in (t3), so a save that settles after an account switch still reaches
+    // that account's stored thread.
+    val threadPostFullname: String? = null,
 ) {
     init {
         require(accountStableId.isNotBlank()) {
@@ -37,8 +41,15 @@ data class PostSaveRequest(
         require(normalizePostSaveFullname(postFullname) == postFullname) {
             "Post-save target must be a canonical t1 or t3 fullname"
         }
+        require(threadPostFullname == null || threadPostFullname.startsWith(POST_SAVE_FULLNAME_PREFIX)) {
+            "Post-save thread must be a t3 fullname"
+        }
     }
 }
+
+/** The thread a comment is in, as a canonical t3 fullname, or null. */
+internal fun saveThreadPostFullname(postId: String?): String? = postId
+    ?.let { id -> runCatching { normalizePostSaveFullname(POST_SAVE_FULLNAME_PREFIX + id.trim().removePrefix(POST_SAVE_FULLNAME_PREFIX)) }.getOrNull() }
 
 data class PostSaveUiState(
     val phase: PostSavePhase = PostSavePhase.IDLE,
@@ -64,6 +75,7 @@ internal fun PostSaveRequest.normalizedPostSaveRequest(): PostSaveRequest =
         accountStableId = accountStableId.trim(),
         postFullname = normalizePostSaveFullname(postFullname),
         saved = saved,
+        threadPostFullname = saveThreadPostFullname(threadPostFullname),
     )
 
 // COMMENTSAVE01A1_COMMENT_CAPABLE_SAVE_FULLNAME_V1

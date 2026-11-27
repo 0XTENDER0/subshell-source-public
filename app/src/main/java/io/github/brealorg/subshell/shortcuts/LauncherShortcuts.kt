@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import io.github.brealorg.subshell.MainActivity
 import io.github.brealorg.subshell.R
 import io.github.brealorg.subshell.ui.normalizeFavoriteCustomFeedPath
 import java.util.Locale
@@ -283,7 +282,7 @@ internal fun launcherShortcut(
         .setShortLabel(entry.label)
         .setLongLabel("Open ${entry.label}")
         .setIcon(IconCompat.createWithResource(context, icon))
-        .setIntent(intent.setClass(context, MainActivity::class.java))
+        .setIntent(intent.setClass(context, LauncherShortcutLaunchActivity::class.java))
         .setRank(rank)
         .build()
 }

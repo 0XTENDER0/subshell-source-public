@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.ui.app.CommunityMuteClockEffect
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
 import android.util.Log
@@ -91,7 +92,6 @@ import io.github.brealorg.subshell.ui.error.ReportViewportError
 import io.github.brealorg.subshell.ui.error.redditFeedAppendErrorPresentation
 import io.github.brealorg.subshell.ui.error.redditFeedErrorPresentation
 import io.github.brealorg.subshell.ui.uiDebugLog
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.brealorg.subshell.ui.components.InlineProgressIndicator
@@ -247,13 +247,7 @@ fun HomeScreen(
             }
         }
     }
-    val nextCommunityMuteExpiry = state.nextCommunityMuteExpiryEpochMillis
-    LaunchedEffect(state.activeAccountId, nextCommunityMuteExpiry) {
-        val delayMillis = state.millisUntilNextCommunityMuteExpiry()
-            ?: return@LaunchedEffect
-        delay(delayMillis + 50L)
-        state.refreshCommunityMuteClock()
-    }
+    CommunityMuteClockEffect(state)
     val activeMutedCommunityNames by remember(state.activeAccountId, state.communityMuteClockEpochMillis) {
         derivedStateOf {
             state.activeMutedCommunityNames()
@@ -301,19 +295,27 @@ fun HomeScreen(
             )
         }
     }
+    // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: in the feeds that mix
+    // communities, the topic filter hides a community by what it says it is;
+    // it counts in the same "hidden by filters" row.
+    val topicRevision = io.github.brealorg.subshell.topics.CommunityTopics.revision
+    val filtersHide: (io.github.brealorg.subshell.model.Post) -> Boolean =
+        remember(state.contentFilters, state.feedSource, topicRevision) {
+            io.github.brealorg.subshell.ui.homeFiltersHide(state.contentFilters, state.feedSource)
+        }
     val postsWithoutFilteredPosts = remember(
         postsAfterCommunityMutes,
-        state.contentFilters,
+        filtersHide,
     ) {
-        postsAfterCommunityMutes.filterNot(state.contentFilters::hides)
+        postsAfterCommunityMutes.filterNot(filtersHide)
     }
     // CONTENTFILTER04_FILTERED_SUMMARY_V1: optional count row; Show lets the
     // filtered posts through for this feed until Hide or leaving it.
     var filteredRevealed by rememberSaveable(pagingKey.value) { mutableStateOf(false) }
     // CONTENTFILTER06_HOME_COUNT_AFTER_NSFW_V1: count only posts the NSFW
     // setting would show, as the other feeds do.
-    val filteredCount = remember(postsAfterCommunityMutes, state.contentFilters, state.showNsfwPosts) {
-        postsAfterCommunityMutes.count { post -> state.showsPost(post) && state.contentFilters.hides(post) }
+    val filteredCount = remember(postsAfterCommunityMutes, filtersHide, state.showNsfwPosts) {
+        postsAfterCommunityMutes.count { post -> state.showsPost(post) && filtersHide(post) }
     }
     val filteredSummaryVisible = state.filteredPostsSummary &&
         filteredCount > 0 &&

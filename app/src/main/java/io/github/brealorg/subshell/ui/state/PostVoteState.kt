@@ -12,7 +12,6 @@ import io.github.brealorg.subshell.model.Comment
 import io.github.brealorg.subshell.model.Post
 import io.github.brealorg.subshell.ui.nextPostVoteDirection
 import io.github.brealorg.subshell.ui.postScoreForEffectiveVote
-import io.github.brealorg.subshell.ui.voteTargetControlEnabled
 
 /**
  * Post and comment votes: the local vote maps of an unauthenticated
@@ -43,21 +42,27 @@ internal class PostVoteState(
     private val commentVotes = mutableStateMapOf<String, Int>()
     private val authenticatedPostVoteOverrides = mutableStateMapOf<String, Int>()
     private val authenticatedPostVoteRollback = mutableMapOf<String, Int?>()
-    private val authenticatedPostVotesInFlight = mutableStateMapOf<String, Unit>()
+    // VOTEAUDIT01_A_SETTLEMENT_ENDS_ONLY_THE_VOTE_IT_SETTLES_V1 (review 2026-11-23): each
+    // target in flight remembers the direction sent, so the end of an older vote (a retry
+    // of a failed one, say) does not end the newer one.
+    private val authenticatedPostVotesInFlight = mutableStateMapOf<String, VoteInFlight>()
+    // VOTEQUEUE01_A_VOTE_DURING_A_VOTE_IS_SENT_AFTER_IT_V1 (owner 2026-11-21): a vote on a
+    // target whose vote is still in flight used to be ignored (a quick second swipe did
+    // nothing). It is shown at once and kept here, the latest wish only, and sent when
+    // Reddit has settled the first, if it differs from what Reddit took. A failed first
+    // vote drops it: it was based on a vote Reddit never took.
+    private val authenticatedPostVotesQueued = mutableMapOf<String, Int>()
     private var lastAppliedSettlementSequence = 0L
     private var requestAuthenticatedPostVote: (PostVoteRequest) -> Unit = {}
 
     fun postVoteControlEnabled(post: Post): Boolean =
-        localMutationsAllowed || runCatching { normalizePostVoteFullname(post.id) }
-            .getOrNull()
-            ?.let { target -> voteTargetControlEnabled(authenticatedPostVotesInFlight.keys, target) }
-            ?: false
+        localMutationsAllowed || runCatching { normalizePostVoteFullname(post.id) }.getOrNull() != null
 
     fun commentVoteControlEnabled(comment: Comment): Boolean =
-        localMutationsAllowed || runCatching { normalizeCommentVoteFullname(comment.id) }
-            .getOrNull()
-            ?.let { target -> voteTargetControlEnabled(authenticatedPostVotesInFlight.keys, target) }
-            ?: false
+        localMutationsAllowed || runCatching { normalizeCommentVoteFullname(comment.id) }.getOrNull() != null
+
+    /** A vote on this target is being sent (or waits behind one): for styling only. */
+    fun voteInFlight(target: String): Boolean = target in authenticatedPostVotesInFlight
 
     fun setAuthenticatedPostVoteRequester(
         requester: (PostVoteRequest) -> Unit,
@@ -121,13 +126,16 @@ internal class PostVoteState(
         val postFullname = runCatching {
             normalizePostVoteFullname(post.id)
         }.getOrNull() ?: return
-        if (postFullname in authenticatedPostVotesInFlight) return
+        if (postFullname in authenticatedPostVotesInFlight) {
+            queueVote(postFullname, nextPostVoteDirection(effectivePostVote(post), direction))
+            return
+        }
         val currentVote = effectivePostVote(post)
         val targetVote = nextPostVoteDirection(currentVote, direction)
         authenticatedPostVoteRollback[postFullname] =
             authenticatedPostVoteOverrides[postFullname]
         authenticatedPostVoteOverrides[postFullname] = targetVote
-        authenticatedPostVotesInFlight[postFullname] = Unit
+        authenticatedPostVotesInFlight[postFullname] = VoteInFlight(targetVote, threadPostFullname = null)
         requestAuthenticatedPostVote(
             PostVoteRequest(
                 accountStableId = activeAccountId,
@@ -137,7 +145,7 @@ internal class PostVoteState(
         )
     }
 
-    fun vote(comment: Comment, direction: Int) {
+    fun vote(comment: Comment, direction: Int, threadPostId: String? = null) {
         if (direction != -1 && direction != 1) return
         if (!activeAccountIsAuthenticated) {
             val normalizedCommentId = comment.id.trim()
@@ -152,18 +160,25 @@ internal class PostVoteState(
         val commentFullname = runCatching {
             normalizeCommentVoteFullname(comment.id)
         }.getOrNull() ?: return
-        if (commentFullname in authenticatedPostVotesInFlight) return
+        if (commentFullname in authenticatedPostVotesInFlight) {
+            queueVote(commentFullname, nextPostVoteDirection(effectiveCommentVote(comment), direction))
+            return
+        }
         val currentVote = effectiveCommentVote(comment)
         val targetVote = nextPostVoteDirection(currentVote, direction)
         authenticatedPostVoteRollback[commentFullname] =
             authenticatedPostVoteOverrides[commentFullname]
         authenticatedPostVoteOverrides[commentFullname] = targetVote
-        authenticatedPostVotesInFlight[commentFullname] = Unit
+        // VOTEAUDIT01_A_COMMENT_VOTE_NAMES_ITS_THREAD_V1
+        val thread = threadPostId?.let { id -> runCatching { normalizePostVoteFullname(id) }.getOrNull() }
+            ?.takeIf { fullname -> fullname.startsWith("t3_") }
+        authenticatedPostVotesInFlight[commentFullname] = VoteInFlight(targetVote, thread)
         requestAuthenticatedPostVote(
             PostVoteRequest(
                 accountStableId = activeAccountId,
                 postFullname = commentFullname,
                 direction = targetVote,
+                threadPostFullname = thread,
             ),
         )
     }
@@ -173,11 +188,13 @@ internal class PostVoteState(
             clearAuthenticatedPostVoteState()
             return
         }
+        // VOTEAUDIT01_A_STATE_FOR_ANOTHER_ACCOUNT_IS_IGNORED_V1 (review 2026-11-23): a state
+        // of another account (an old vote ending after a switch) used to clear this
+        // account's votes in flight. It is not this account's; the switch itself clears.
         if (
             postVoteState.accountStableId != null &&
             postVoteState.accountStableId != activeAccountId
         ) {
-            clearAuthenticatedPostVoteState()
             return
         }
         applySettlements(postVoteState.settlements)
@@ -189,26 +206,29 @@ internal class PostVoteState(
             PostVotePhase.AUTHORIZING,
             PostVotePhase.AWAITING_CALLBACK,
             -> {
-                if (!authenticatedPostVoteRollback.containsKey(postFullname)) {
-                    authenticatedPostVoteRollback[postFullname] =
-                        authenticatedPostVoteOverrides[postFullname]
+                // A vote this screen did not start (a retry, or one handed back after a
+                // rebuild) is shown in flight; one already in flight keeps what it shows.
+                if (postFullname !in authenticatedPostVotesInFlight) {
+                    if (!authenticatedPostVoteRollback.containsKey(postFullname)) {
+                        authenticatedPostVoteRollback[postFullname] =
+                            authenticatedPostVoteOverrides[postFullname]
+                    }
+                    authenticatedPostVoteOverrides[postFullname] = direction
+                    authenticatedPostVotesInFlight[postFullname] = VoteInFlight(direction, threadPostFullname = null)
                 }
-                authenticatedPostVoteOverrides[postFullname] = direction
-                authenticatedPostVotesInFlight[postFullname] = Unit
             }
 
-            PostVotePhase.SUCCEEDED -> {
-                authenticatedPostVoteOverrides[postFullname] = direction
-                authenticatedPostVoteRollback.remove(postFullname)
-                authenticatedPostVotesInFlight.remove(postFullname)
-                storeSettledVote(postFullname, direction)
-            }
+            // VOTEAUDIT01_A_VOTE_IS_SETTLED_ONCE_V1 (review 2026-11-23): a vote this screen has
+            // in flight ends through its settlement (applied above). Settling it again from
+            // the phase undid a waiting vote just sent: the screen showed the first vote and
+            // the row looked free while the second was on its way. The phase still settles a
+            // vote this screen does not hold (it was rebuilt while Reddit answered).
+            PostVotePhase.SUCCEEDED ->
+                if (postFullname !in authenticatedPostVotesInFlight) settleSucceeded(postFullname, direction)
 
-            PostVotePhase.FAILED -> {
-                rollBackAuthenticatedPostVote(postFullname)
-            }
-
-            PostVotePhase.IDLE -> Unit
+            PostVotePhase.FAILED,
+            PostVotePhase.IDLE,
+            -> Unit
         }
     }
 
@@ -223,12 +243,10 @@ internal class PostVoteState(
             lastAppliedSettlementSequence = settlement.sequence
             val target = settlement.postFullname
             if (settlement.accountStableId != activeAccountId) continue
-            if (target !in authenticatedPostVotesInFlight) continue
+            val inFlight = authenticatedPostVotesInFlight[target] ?: continue
+            if (inFlight.direction != settlement.direction) continue
             if (settlement.succeeded) {
-                authenticatedPostVoteOverrides[target] = settlement.direction
-                authenticatedPostVoteRollback.remove(target)
-                authenticatedPostVotesInFlight.remove(target)
-                storeSettledVote(target, settlement.direction)
+                settleSucceeded(target, settlement.direction)
             } else {
                 rollBackAuthenticatedPostVote(target)
             }
@@ -245,7 +263,37 @@ internal class PostVoteState(
             ?.storeSettledVote(activeAccountId, target, direction)
     }
 
+    private fun queueVote(target: String, wanted: Int) {
+        authenticatedPostVotesQueued[target] = wanted
+        authenticatedPostVoteOverrides[target] = wanted
+    }
+
+    private fun settleSucceeded(target: String, direction: Int) {
+        storeSettledVote(target, direction)
+        val queued = authenticatedPostVotesQueued.remove(target)
+        if (queued == null || queued == direction) {
+            authenticatedPostVoteOverrides[target] = direction
+            authenticatedPostVoteRollback.remove(target)
+            authenticatedPostVotesInFlight.remove(target)
+            return
+        }
+        // Reddit took the first vote; the reader's later wish goes now, from there.
+        val thread = authenticatedPostVotesInFlight[target]?.threadPostFullname
+        authenticatedPostVoteRollback[target] = direction
+        authenticatedPostVoteOverrides[target] = queued
+        authenticatedPostVotesInFlight[target] = VoteInFlight(queued, thread)
+        requestAuthenticatedPostVote(
+            PostVoteRequest(
+                accountStableId = activeAccountId,
+                postFullname = target,
+                direction = queued,
+                threadPostFullname = thread,
+            ),
+        )
+    }
+
     private fun rollBackAuthenticatedPostVote(postFullname: String) {
+        authenticatedPostVotesQueued.remove(postFullname)
         if (authenticatedPostVoteRollback.containsKey(postFullname)) {
             val previous = authenticatedPostVoteRollback.remove(postFullname)
             if (previous == null) {
@@ -296,8 +344,18 @@ internal class PostVoteState(
         get() = authenticatedPostVoteOverrides.keys - authenticatedPostVotesInFlight.keys
 
     fun clearAuthenticatedPostVoteState() {
+        authenticatedPostVotesQueued.clear()
         authenticatedPostVoteOverrides.clear()
         authenticatedPostVoteRollback.clear()
         authenticatedPostVotesInFlight.clear()
     }
+
+    // VOTEAUDIT01_LOCAL_COMMENT_VOTES_BELONG_TO_THEIR_ACCOUNT_V1 (review 2026-11-23): a local
+    // account's comment votes are kept in memory only; they went along to the next account.
+    fun clearForAccountSwitch() {
+        clearAuthenticatedPostVoteState()
+        commentVotes.clear()
+    }
 }
+
+private data class VoteInFlight(val direction: Int, val threadPostFullname: String?)

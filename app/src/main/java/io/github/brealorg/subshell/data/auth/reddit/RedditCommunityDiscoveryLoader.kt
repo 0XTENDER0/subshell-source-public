@@ -9,11 +9,12 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityDiscove
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditPeopleSearchResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditPeopleSearchTarget
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
 import io.github.brealorg.subshell.data.auth.communityDiscoveryCacheKey
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.LocalFailureKind
@@ -41,7 +42,7 @@ internal class RedditCommunityDiscoveryLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val cacheStore: RoomSubshellCacheStore,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -68,8 +69,7 @@ internal class RedditCommunityDiscoveryLoader(
     ): AuthenticatedRedditCommunityDiscoveryResult = withContext(ioDispatcher) {
         loadMutex.withLock {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes
+                !configuration.isLiveCoreReadConfiguration()
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommunityDiscoveryFailureKind.CLIENT_CONFIGURATION,
@@ -113,9 +113,7 @@ internal class RedditCommunityDiscoveryLoader(
                 )
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommunityDiscoveryFailureKind.CLIENT_CONFIGURATION,
@@ -178,8 +176,7 @@ internal class RedditCommunityDiscoveryLoader(
     ): AuthenticatedRedditPeopleSearchResult = withContext(ioDispatcher) {
         peopleSearchMutex.withLock {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes
+                !configuration.isLiveCoreReadConfiguration()
             ) {
                 return@withLock peopleFailed(
                     AuthenticatedRedditCommunityDiscoveryFailureKind.CLIENT_CONFIGURATION,
@@ -224,9 +221,7 @@ internal class RedditCommunityDiscoveryLoader(
                 )
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock peopleFailed(
                     AuthenticatedRedditCommunityDiscoveryFailureKind.CLIENT_CONFIGURATION,
@@ -348,6 +343,7 @@ internal suspend fun loadRedditPeopleSearch(
         searchQuery = target.searchQuery,
         cursor = null,
         limit = target.pageSize,
+        lookUpExactName = target.lookUpExactName,
     )
 ) {
     is NetworkResult.Success -> NetworkResult.Success(

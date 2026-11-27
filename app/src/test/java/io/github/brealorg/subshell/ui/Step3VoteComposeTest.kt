@@ -95,7 +95,7 @@ class Step3VoteComposeTest {
     }
 
     @Test
-    fun anUpvoteSendsOneRequestShowsTheNewScoreAndHoldsOnlyTheVoteButtons() {
+    fun anUpvoteSendsOneRequestShowsTheNewScoreAndAFurtherTapWaits() {
         val state = signedIn()
         val post = SampleData.posts.first().copy(id = "t3_abc123", score = 41, vote = 0)
         card(state, post)
@@ -105,7 +105,13 @@ class Step3VoteComposeTest {
 
         assertEquals(listOf(PostVoteRequest(account.stableId, "t3_abc123", 1)), requests)
         assertEquals(1, shown("42"))
-        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().assertIsNotEnabled()
+        // VOTEQUEUE01 (2026-11-21): the vote buttons stay live while the vote is sent (they
+        // used to be held); a further tap is shown at once and waits instead of being sent.
+        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().assertIsEnabled()
+        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(1, requests.size)
+        assertEquals(1, shown("41"))
         composeRule.onAllNodesWithContentDescription("Save").onFirst().assertIsEnabled()
     }
 
@@ -181,7 +187,13 @@ class Step3VoteComposeTest {
 
         choose("Vote controls", "Arrows")
         assertEquals(VoteControlMode.COMPACT, state.voteControlMode)
-        choose("Vote colours", "Red & blue")
+        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: vote colours are on Theme & colours.
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Theme & colours"))
+        composeRule.onNodeWithText("Theme & colours").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Red & blue"))
+        composeRule.onNodeWithText("Red & blue").performClick()
+        composeRule.waitForIdle()
         assertEquals(VoteColorPalette.RED_BLUE, state.voteColorPalette)
     }
 }

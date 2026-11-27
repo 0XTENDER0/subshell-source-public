@@ -176,7 +176,8 @@ class Issue8bRichTextMediaEditTest {
 
         assertTrue(result.toString(), result is AuthenticatedCommentEditResult.Edited)
         assertEquals(
-            listOf("/comments/p1/_/abc", "/api/convert_rte_body_format", "/api/editusertext"),
+            // The read after the edit: what Reddit stored is shown (WRITEAUDIT01).
+            listOf("/comments/p1/_/abc", "/api/convert_rte_body_format", "/api/editusertext", "/comments/p1/_/abc"),
             calls.map { (path, _) -> path },
         )
         assertFalse(calls[1].second.getValue("markdown_text").contains("giphy"))
@@ -206,8 +207,9 @@ class Issue8bRichTextMediaEditTest {
         val result = commentEditor().edit(AuthenticatedCommentEditRequest(account, "t3_p1", "t1_abc", "just **words**"))
 
         assertTrue(result.toString(), result is AuthenticatedCommentEditResult.Edited)
-        assertEquals(listOf("/api/editusertext"), calls.map { (path, _) -> path })
-        assertEquals("just **words**", calls.single().second.getValue("text"))
+        // The read after the edit: what Reddit stored is shown (WRITEAUDIT01).
+        assertEquals(listOf("/api/editusertext", "/comments/p1/_/abc"), calls.map { (path, _) -> path })
+        assertEquals("just **words**", calls.first().second.getValue("text"))
     }
 
     @Test
@@ -226,7 +228,7 @@ class Issue8bRichTextMediaEditTest {
         val result = editor.edit(AuthenticatedPostEditRequest(account, "t3_p1", "new words\n\n![img](pic123)"))
 
         assertTrue(result.toString(), result is AuthenticatedPostEditResult.Edited)
-        val document = json.parseToJsonElement(calls.last().second.getValue("richtext_json"))
+        val document = json.parseToJsonElement(calls.last { (path, _) -> path.endsWith("/api/editusertext") }.second.getValue("richtext_json"))
             .jsonObject.getValue("document") as JsonArray
         assertEquals("""{"e":"img","id":"pic123"}""", document[1].toString())
         assertTrue(document[0] is JsonObject)

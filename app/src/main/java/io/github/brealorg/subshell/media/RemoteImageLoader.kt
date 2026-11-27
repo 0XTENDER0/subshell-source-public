@@ -2,6 +2,7 @@ package io.github.brealorg.subshell.media
 
 import io.github.brealorg.subshell.offline.OfflineImageStore
 import io.github.brealorg.subshell.data.network.toNetworkTransportFailureKind
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -47,6 +48,37 @@ internal data class RemoteAnimatedImage(
     val width: Int,
     val height: Int,
 )
+
+/** ISSUE315_A_PICTURE_IS_DECODED_TO_THE_SIZE_SHOWN_V1: the area in pixels a picture covers. */
+internal data class RemoteImageCover(val widthPx: Int, val heightPx: Int)
+
+/**
+ * ISSUE315_A_PICTURE_IS_DECODED_TO_THE_SIZE_SHOWN_V1 (#315): the size a
+ * [width] x [height] picture is decoded to: just large enough to fill [cover]
+ * (all of it when null), never over [maxDimension], never enlarged.
+ */
+internal fun decodedImageSize(
+    width: Int,
+    height: Int,
+    cover: RemoteImageCover?,
+    maxDimension: Int,
+): Pair<Int, Int> {
+    val cap = maxDimension.toDouble() / maxOf(width, height)
+    val fill = cover?.let { maxOf(it.widthPx.toDouble() / width, it.heightPx.toDouble() / height) } ?: 1.0
+    val scale = minOf(1.0, cap, fill)
+    if (scale >= 1.0) return width to height
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+}
+
+/** Before Android 9: the power of two that fits [maxDimension] and still fills [cover]. */
+internal fun imageSampleSize(width: Int, height: Int, cover: RemoteImageCover?, maxDimension: Int): Int {
+    var sampleSize = 1
+    while (width / sampleSize > maxDimension || height / sampleSize > maxDimension) sampleSize *= 2
+    if (cover != null) {
+        while (width / (sampleSize * 2) >= cover.widthPx && height / (sampleSize * 2) >= cover.heightPx) sampleSize *= 2
+    }
+    return sampleSize
+}
 
 internal sealed interface RemoteMediaLoadResult<out T> {
     data class Ready<T>(val value: T) : RemoteMediaLoadResult<T>
@@ -170,17 +202,69 @@ internal object RemoteImageLoader {
             (value.size / 1_024).coerceAtLeast(1)
     }
 
+    /**
+     * ISSUE314_IMAGE_MEMORY_CACHES_FOLLOW_THE_DEVICE_V1 (#314): the caches are
+     * sized from the memory Android gives the app ([imageMemoryCacheSizesKb]);
+     * called once by [io.github.brealorg.subshell.SubshellApplication]. Until
+     * then (tests, workers before the application) they keep 24 MB each.
+     */
+    internal fun sizeMemoryCaches(memoryClassMb: Int) {
+        val (decodedKb, encodedKb) = imageMemoryCacheSizesKb(memoryClassMb)
+        resizeMemoryCachesKb(decodedKb, encodedKb)
+    }
+
+    internal fun resizeMemoryCachesKb(decodedKb: Int, encodedKb: Int) {
+        bitmapCache.resize(decodedKb)
+        encodedCache.resize(encodedKb)
+        encodedCacheLimitKb = encodedKb
+    }
+
+    // The encoded cache's limit, read by [shouldCacheEncodedImage] without the cache.
+    @Volatile
+    private var encodedCacheLimitKb = REMOTE_IMAGE_ENCODED_CACHE_KB
+
+    /** The size every process starts with, until [sizeMemoryCaches] runs. */
+    internal const val DEFAULT_MEMORY_CACHE_KB = 24 * 1_024
+
+    /**
+     * ISSUE314_IMAGE_MEMORY_IS_RELEASED_ON_TRIM_V1 (#314): when the app's UI is
+     * hidden both caches drop to half; when Android asks a background app for
+     * memory they are emptied. The record of gone sources is kept (small, and
+     * it saves a request).
+     */
+    internal fun onTrimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                bitmapCache.evictAll()
+                encodedCache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                bitmapCache.trimToSize(bitmapCache.maxSize() / 2)
+                encodedCache.trimToSize(encodedCache.maxSize() / 2)
+            }
+        }
+    }
+
+    /** Test hook: (decoded, encoded) bytes held now and the caches' limits, in KB. */
+    internal fun memoryCacheUse(): List<Int> =
+        listOf(bitmapCache.size(), encodedCache.size(), bitmapCache.maxSize(), encodedCache.maxSize())
+
     // STEP3_IMAGE_LOADER_CALL_FACTORY_IS_A_PARAMETER_V1: the network is a
     // parameter (default: the shared media read client) so a test can answer
     // the request; every caller uses the default.
     /** The decoded image already in memory, read without waiting (VIDEOTABSWITCH01). */
-    fun cachedBitmap(uri: String): Bitmap? = bitmapCache.get(uri)
+    fun cachedBitmap(uri: String, cover: RemoteImageCover? = null): Bitmap? = bitmapCache.get(bitmapKey(uri, cover))
 
     // ISSUE265_SAVE_FOR_OFFLINE_V1: images saved for offline reading are read
     // before the network. Set once by MainActivity and the save worker; null
     // in tests that do not provide one.
     @Volatile
     internal var offlineImageStore: OfflineImageStore? = null
+
+    // ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1 (#313): displayed images kept on disk
+    // between runs. Set once by MainActivity; null in tests and workers.
+    @Volatile
+    internal var imageDiskCache: OfflineImageStore? = null
 
     /**
      * Saves one image for offline reading with the same HTTPS, host, redirect,
@@ -200,18 +284,33 @@ internal object RemoteImageLoader {
         return withContext(Dispatchers.IO) { store.write(uri, bytes) }
     }
 
+    /** The memory cache keeps a picture decoded for a small area apart from the whole one. */
+    private fun bitmapKey(uri: String, cover: RemoteImageCover?): String =
+        if (cover == null) uri else "$uri\n${cover.widthPx}x${cover.heightPx}"
+
+    /**
+     * True when [uri] can be shown without the network. It only orders the
+     * addresses; [load] still makes every check.
+     */
+    internal suspend fun isStoredLocally(uri: String): Boolean =
+        bitmapCache.get(uri) != null || encodedCache.get(uri) != null || withContext(Dispatchers.IO) {
+            offlineImageStore?.contains(uri) == true || imageDiskCache?.contains(imageDiskCacheKey(uri)) == true
+        }
+
+    /** [cover] null: the whole picture (up to 2048 px), as the viewer needs it. */
     suspend fun load(
         uri: String,
         callFactory: Call.Factory = publicMediaReadCallFactory,
+        cover: RemoteImageCover? = null,
     ): RemoteMediaLoadResult<Bitmap> {
-        bitmapCache.get(uri)?.let { return RemoteMediaLoadResult.Ready(it) }
+        (bitmapCache.get(uri) ?: bitmapCache.get(bitmapKey(uri, cover)))?.let { return RemoteMediaLoadResult.Ready(it) }
         val bytes = when (val result = loadEncodedBytes(uri, callFactory)) {
             is RemoteMediaLoadResult.Ready -> result.value
             is RemoteMediaLoadResult.Failed -> return result
         }
         val bitmap = try {
             RemoteMediaMemoryBudget.shared.withReservation(bytes.size.toLong()) {
-                withContext(Dispatchers.Default) { decodeBoundedBitmap(bytes) }
+                withContext(Dispatchers.Default) { decodeBoundedBitmap(bytes, cover) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -227,7 +326,7 @@ internal object RemoteImageLoader {
                 localKind = LocalFailureKind.DECODING,
             ),
         )
-        bitmapCache.put(uri, bitmap)
+        bitmapCache.put(bitmapKey(uri, cover), bitmap)
         return RemoteMediaLoadResult.Ready(bitmap)
     }
 
@@ -360,6 +459,10 @@ internal object RemoteImageLoader {
         // ISSUE265_SAVE_FOR_OFFLINE_V1: a saved image is read only for an
         // address that passed the same checks as the network.
         if (!skipOfflineStore) readOfflineImage(uri)?.let { return RemoteMediaLoadResult.Ready(it) }
+        // ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: read only for an address that
+        // passed the same checks as the network; bytes were written only after
+        // the network read passed its content-type and size checks.
+        readDiskCachedImage(uri)?.let { return RemoteMediaLoadResult.Ready(it) }
 
         val result = try {
             withContext(Dispatchers.IO) {
@@ -381,6 +484,7 @@ internal object RemoteImageLoader {
         if (result is RemoteMediaLoadResult.Ready && shouldCacheEncodedImage(result.value.size)) {
             encodedCache.put(uri, result.value)
         }
+        if (result is RemoteMediaLoadResult.Ready) writeDiskCachedImage(uri, result.value)
         // MEDIAGONE01_A_GONE_SOURCE_IS_NOT_FETCHED_AGAIN_V1: a 404/410 source is
         // remembered for the session, so scrolling back does not fetch (and
         // report) the dead link again.
@@ -388,6 +492,19 @@ internal object RemoteImageLoader {
             goneCache.put(uri, result.details)
         }
         return result
+    }
+
+    private suspend fun readDiskCachedImage(uri: String): ByteArray? {
+        val cache = imageDiskCache ?: return null
+        val cached = withContext(Dispatchers.IO) { cache.read(imageDiskCacheKey(uri)) } ?: return null
+        if (shouldCacheEncodedImage(cached.size)) encodedCache.put(uri, cached)
+        return cached
+    }
+
+    private suspend fun writeDiskCachedImage(uri: String, bytes: ByteArray) {
+        val cache = imageDiskCache ?: return
+        if (bytes.size > IMAGE_DISK_CACHE_MAX_FILE_BYTES) return
+        withContext(Dispatchers.IO) { cache.write(imageDiskCacheKey(uri), bytes) }
     }
 
     private suspend fun readOfflineImage(uri: String): ByteArray? {
@@ -610,17 +727,29 @@ internal object RemoteImageLoader {
             }
         }
 
-    private fun decodeBoundedBitmap(bytes: ByteArray): Bitmap? {
+    private fun decodeBoundedBitmap(bytes: ByteArray, cover: RemoteImageCover? = null): Bitmap? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decodeBitmapToSize(bytes, cover)
+        } else {
+            decodeSampledBitmap(bytes, cover)
+        }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeBitmapToSize(bytes: ByteArray, cover: RemoteImageCover?): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            // Software pixels: the notification icon and others read them.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // As BitmapFactory did: a cut-off file shows the part that came.
+            decoder.setOnPartialImageListener { true }
+            val (width, height) = decodedImageSize(info.size.width, info.size.height, cover, REMOTE_IMAGE_MAX_DIMENSION)
+            if (width != info.size.width || height != info.size.height) decoder.setTargetSize(width, height)
+        }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, cover: RemoteImageCover?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sampleSize = 1
-        while (
-            bounds.outWidth / sampleSize > REMOTE_IMAGE_MAX_DIMENSION ||
-            bounds.outHeight / sampleSize > REMOTE_IMAGE_MAX_DIMENSION
-        ) {
-            sampleSize *= 2
-        }
+        val sampleSize = imageSampleSize(bounds.outWidth, bounds.outHeight, cover, REMOTE_IMAGE_MAX_DIMENSION)
         return BitmapFactory.decodeByteArray(
             bytes,
             0,
@@ -651,10 +780,10 @@ internal object RemoteImageLoader {
      * MEDIA02: an encoded image larger than a quarter of the cache is not
      * kept. LruCache evicts everything to fit an entry, and one larger than
      * the whole cache (the display cap is 40 MiB, the cache 24 MiB) emptied
-     * it and was not kept either.
+     * it and was not kept either. #314: a quarter of the cache's current size.
      */
     internal fun shouldCacheEncodedImage(sizeBytes: Int): Boolean =
-        sizeBytes / 1_024 <= REMOTE_IMAGE_ENCODED_CACHE_KB / 4
+        sizeBytes / 1_024 <= encodedCacheLimitKb / 4
 
     // Display only: the whole body is held in memory before a bounded decode.
     // Sharing and saving stream to a file instead (downloadToFile).
@@ -663,8 +792,8 @@ internal object RemoteImageLoader {
     private const val REMOTE_GONE_CACHE_ENTRIES = 256
     private const val REMOTE_MEDIA_LEADING_BYTES = 16
     private const val REMOTE_IMAGE_MAX_DIMENSION = 2_048
-    private const val REMOTE_IMAGE_MEMORY_CACHE_KB = 24 * 1_024
-    private const val REMOTE_IMAGE_ENCODED_CACHE_KB = 24 * 1_024
+    private const val REMOTE_IMAGE_MEMORY_CACHE_KB = DEFAULT_MEMORY_CACHE_KB
+    private const val REMOTE_IMAGE_ENCODED_CACHE_KB = DEFAULT_MEMORY_CACHE_KB
     private const val REMOTE_IMAGE_USER_AGENT = "subshell-media/1.0"
 }
 
@@ -780,4 +909,31 @@ internal fun failedGalleryImageCandidates(uri: String): List<String>? {
         ?: return emptyList()
     // .jpg is not served (only .jpeg); .webp for an uploaded WebP (owner 2026-10-26).
     return listOf("jpeg", "png", "gif", "webp").map { extension -> "https://i.redd.it/$mediaId.$extension" }
+}
+
+/**
+ * ISSUE314_IMAGE_MEMORY_CACHES_FOLLOW_THE_DEVICE_V1: (decoded, encoded) cache
+ * sizes in KB for a memory class in MB. Decoded pictures get an eighth of it
+ * (Google's guidance for a bitmap cache), 16-64 MB; the encoded bytes, which
+ * #313's disk cache also holds, a sixteenth, 8-32 MB.
+ */
+internal fun imageMemoryCacheSizesKb(memoryClassMb: Int): Pair<Int, Int> {
+    val decodedKb = (memoryClassMb * 1_024 / 8).coerceIn(16 * 1_024, 64 * 1_024)
+    val encodedKb = (memoryClassMb * 1_024 / 16).coerceIn(8 * 1_024, 32 * 1_024)
+    return decodedKb to encodedKb
+}
+
+/** ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: a larger file (a long GIF) is not kept on disk. */
+internal const val IMAGE_DISK_CACHE_MAX_FILE_BYTES = 20 * 1_024 * 1_024
+
+/**
+ * ISSUE313_IMAGES_HAVE_A_DISK_CACHE_V1: the disk cache key. Reddit's preview
+ * hosts sign each address (`s=`); the same picture at the same width is one
+ * entry whatever the signature. Every other address is its own key.
+ */
+internal fun imageDiskCacheKey(uri: String): String {
+    val url = uri.toHttpUrlOrNull() ?: return uri
+    if (url.host != "preview.redd.it" && url.host != "external-preview.redd.it") return uri
+    if (url.queryParameter("s") == null) return uri
+    return url.newBuilder().removeAllQueryParameters("s").build().toString()
 }

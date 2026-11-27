@@ -72,7 +72,6 @@ class SettingsStateCharacterisationTest {
         Setter("updateLoopVideos", listOf(true, false), { s, v -> s.updateLoopVideos(v as Boolean) }, { it.loopVideos }, { v -> SubshellSettings.LOOP_VIDEOS to v.toString() }),
         Setter("updateWifiVideoQuality", VideoQuality.entries, { s, v -> s.updateWifiVideoQuality(v as VideoQuality) }, { it.wifiVideoQuality }, { v -> SubshellSettings.VIDEO_QUALITY_WIFI to (v as VideoQuality).name }),
         Setter("updateMobileVideoQuality", VideoQuality.entries, { s, v -> s.updateMobileVideoQuality(v as VideoQuality) }, { it.mobileVideoQuality }, { v -> SubshellSettings.VIDEO_QUALITY_MOBILE to (v as VideoQuality).name }),
-        Setter("updateVideoSpeedControls", listOf(true, false), { s, v -> s.updateVideoSpeedControls(v as Boolean) }, { it.videoSpeedControls }, { v -> SubshellSettings.VIDEO_SPEED_CONTROLS to v.toString() }),
         Setter("updateVideoDoubleTapSeek", listOf(true, false), { s, v -> s.updateVideoDoubleTapSeek(v as Boolean) }, { it.videoDoubleTapSeek }, { v -> SubshellSettings.VIDEO_DOUBLE_TAP_SEEK to v.toString() }),
         Setter("updateVideoHoldForDoubleSpeed", listOf(true, false), { s, v -> s.updateVideoHoldForDoubleSpeed(v as Boolean) }, { it.videoHoldForDoubleSpeed }, { v -> SubshellSettings.VIDEO_HOLD_FOR_DOUBLE_SPEED to v.toString() }),
         Setter("updateVideoPinchToZoom", listOf(true, false), { s, v -> s.updateVideoPinchToZoom(v as Boolean) }, { it.videoPinchToZoom }, { v -> SubshellSettings.VIDEO_PINCH_TO_ZOOM to v.toString() }),
@@ -92,7 +91,7 @@ class SettingsStateCharacterisationTest {
 
     @Test
     fun everySetterUpdatesItsFieldAndPersistsExactlyOnePreferenceWithTheExpectedKeyAndValue() {
-        assertEquals(64, setters.size)
+        assertEquals(63, setters.size) // #311: the playback speed setter is gone
         setters.forEach { setter ->
             val writes = mutableListOf<Pair<String, String>>()
             val state = state(writes)

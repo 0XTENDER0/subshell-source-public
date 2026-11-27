@@ -58,7 +58,7 @@ internal class RedditCommunityDiscoveryNetworkDataSource(
     }
 }
 
-private fun RedditCommunityDiscoveryListingDto.languageEntries(): List<Pair<String, String>> =
+internal fun RedditCommunityDiscoveryListingDto.languageEntries(): List<Pair<String, String>> =
     data?.children.orEmpty().mapNotNull { thing ->
         val value = thing?.data ?: return@mapNotNull null
         val name = value.displayName?.normalizedRedditCommunityName()
@@ -68,7 +68,7 @@ private fun RedditCommunityDiscoveryListingDto.languageEntries(): List<Pair<Stri
     }
 
 /** Reddit's own `lang` per community, used only where it agrees with the device. */
-private fun RedditCommunityDiscoveryListingDto.languageHints(): Map<String, String> =
+internal fun RedditCommunityDiscoveryListingDto.languageHints(): Map<String, String> =
     data?.children.orEmpty().mapNotNull { thing ->
         val value = thing?.data ?: return@mapNotNull null
         val lang = value.lang?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null

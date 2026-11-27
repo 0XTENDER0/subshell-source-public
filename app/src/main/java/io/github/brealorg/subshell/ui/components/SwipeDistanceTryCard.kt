@@ -81,13 +81,21 @@ internal fun SwipeDistanceTryCard(
                     text = stringResource(R.string.set_swipe_try_title),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                // SWIPEAUDIT01_THE_TRY_CARD_HINTS_SIT_ON_THEIR_PHYSICAL_SIDE_V1 (review 2026-11-23):
+                // a swipe is physical (never mirrored), so in a right-to-left language the
+                // left swipe's hint still sits on the left with its arrow pointing left.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides
+                        androidx.compose.ui.unit.LayoutDirection.Ltr,
                 ) {
-                    SwipeSideHint(visual = left, label = leftLabel, arrowFirst = true)
-                    SwipeSideHint(visual = right, label = rightLabel, arrowFirst = false)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SwipeSideHint(visual = left, label = leftLabel, arrowFirst = true)
+                        SwipeSideHint(visual = right, label = rightLabel, arrowFirst = false)
+                    }
                 }
                 Text(
                     text = lastAction

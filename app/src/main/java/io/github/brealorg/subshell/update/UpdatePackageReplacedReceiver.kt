@@ -35,9 +35,12 @@ internal class UpdatePackageReplacedReceiver : BroadcastReceiver() {
         versionCode: Int = BuildConfig.VERSION_CODE,
     ) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val appContext = context.applicationContext
+        // APPLOCKAUDIT01_A_FINISHED_UPDATE_LEAVES_NO_COPY_V1 (and its question, if one was shown).
+        runCatching { discardUpdateCopies(appContext) }
+        runCatching { UpdateNotificationCenter.cancelConfirmation(appContext) }
         if (!runtimeEnabled) return
 
-        val appContext = context.applicationContext
         UpdateStateStore(appContext).recordPackageReplaced(versionCode)
         UpdateCheckScheduler.schedule(appContext, runtimeEnabled)
     }

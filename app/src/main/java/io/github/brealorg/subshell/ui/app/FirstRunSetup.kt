@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -43,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.backup.SettingsBackupRepository
 import io.github.brealorg.subshell.ui.InteractionSide
+import io.github.brealorg.subshell.ui.screens.rememberBackupFolderConnector
 import io.github.brealorg.subshell.ui.PostLayout
 import io.github.brealorg.subshell.ui.RedditLinkHandlingState
 import io.github.brealorg.subshell.ui.RedditLinkHandlingStatus
@@ -109,20 +112,38 @@ internal fun FirstRunSetupScreen(
     onDismissRedditLinkPrompt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pages = firstRunSetupPages(linkHandlingState)
+    // STARTUP02_THE_LINK_PAGE_STAYS_ONCE_SHOWN_V1: turning Reddit links on in Android removed
+    // the Links page from the list while the reader stood on it; its index became -1, read as
+    // the first page, and Next went back to Look. A page once in the flow stays in it, and
+    // Next and Back step by the pages' order, not by an index into a list that can change.
+    var linksKept by rememberSaveable { mutableStateOf(false) }
+    val livePages = firstRunSetupPages(linkHandlingState)
+    if (FirstRunSetupPage.LINKS in livePages) linksKept = true
+    val pages = FirstRunSetupPage.entries.filter { it in livePages || (it == FirstRunSetupPage.LINKS && linksKept) }
     var pageName by rememberSaveable { mutableStateOf(FirstRunSetupPage.HAND.name) }
     val page = FirstRunSetupPage.valueOf(pageName)
-    val index = pages.indexOf(page).coerceAtLeast(0)
+    val index = pages.count { it.ordinal < page.ordinal }
     val steps = pages.size - 1
+    // STARTUP02_THE_HAND_CHOICE_SURVIVES_A_RESTART_V1: the side is only previewed until Done;
+    // a process death while Android's link page or the folder picker was open brought the
+    // reader back to the right page with Right again.
+    var chosenSide by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        chosenSide?.let { name ->
+            val side = InteractionSide.valueOf(name)
+            if (state.interactionSide != side) state.previewInteractionSide(side)
+        }
+    }
+    val folderConnector = rememberBackupFolderConnector(backupRepository)
 
     fun goTo(target: FirstRunSetupPage) {
         pageName = target.name
     }
     fun next() {
-        pages.getOrNull(index + 1)?.let(::goTo)
+        pages.firstOrNull { it.ordinal > page.ordinal }?.let(::goTo)
     }
     fun back() {
-        pages.getOrNull(index - 1)?.let(::goTo)
+        pages.lastOrNull { it.ordinal < page.ordinal }?.let(::goTo)
     }
     // Done or Skip: the side is the one shown (Right unless picked), and the
     // link and backup questions are answered, so none of them comes back.
@@ -131,8 +152,11 @@ internal fun FirstRunSetupScreen(
         backupRepository.dismissFolderOnboarding()
         state.confirmInteractionSide()
     }
+    // STARTUP02_ONE_FOLDER_CONNECTOR_FOR_SETUP_AND_THE_QUESTION_V1: while the first copy is tried
+    // the page is held, so its result (and a found backup) is not dropped.
+    val holding = folderConnector.working
 
-    BackHandler(enabled = index > 0) { back() }
+    BackHandler(enabled = index > 0 || holding) { if (!holding) back() }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -145,7 +169,7 @@ internal fun FirstRunSetupScreen(
             ) {
                 SubshellWordmark(Modifier.weight(1f))
                 if (page != FirstRunSetupPage.DONE) {
-                    TextButton(onClick = ::finish) { Text(stringResource(R.string.setup_skip)) }
+                    TextButton(onClick = ::finish, enabled = !holding) { Text(stringResource(R.string.setup_skip)) }
                 }
             }
             if (page != FirstRunSetupPage.DONE) {
@@ -163,7 +187,10 @@ internal fun FirstRunSetupScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 when (page) {
-                    FirstRunSetupPage.HAND -> HandPage(state)
+                    FirstRunSetupPage.HAND -> HandPage(state) { side ->
+                        chosenSide = side.name
+                        state.previewInteractionSide(side)
+                    }
                     FirstRunSetupPage.LOOK -> LookPage(state)
                     FirstRunSetupPage.CONTENT -> ContentPage(state)
                     FirstRunSetupPage.LINKS -> LinksPage(
@@ -171,7 +198,11 @@ internal fun FirstRunSetupScreen(
                         onOpenSettings = onOpenRedditLinkSettings,
                         onDone = ::next,
                     )
-                    FirstRunSetupPage.BACKUPS -> BackupsPage(backupRepository)
+                    FirstRunSetupPage.BACKUPS -> BackupsPage(backupRepository, folderConnector) { snapshotId ->
+                        // BACKUPPATH03: setup ends and Backup & restore opens the found backup's preview.
+                        state.pendingBackupRestoreId = snapshotId
+                        finish()
+                    }
                     FirstRunSetupPage.DONE -> DonePage(state, linkHandlingState, backupRepository)
                 }
             }
@@ -214,14 +245,14 @@ internal fun FirstRunSetupScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (index > 0 && page != FirstRunSetupPage.DONE) {
-                    TextButton(onClick = ::back) { Text(stringResource(R.string.setup_back)) }
+                    TextButton(onClick = ::back, enabled = !holding) { Text(stringResource(R.string.setup_back)) }
                 }
                 Spacer(Modifier.weight(1f))
                 when (page) {
                     // These pages move on with their own answer.
                     FirstRunSetupPage.LINKS -> Unit
                     FirstRunSetupPage.DONE -> Button(onClick = ::finish) { Text(stringResource(R.string.setup_start)) }
-                    else -> Button(onClick = ::next) { Text(stringResource(R.string.setup_next)) }
+                    else -> Button(onClick = ::next, enabled = !holding) { Text(stringResource(R.string.setup_next)) }
                 }
             }
         }
@@ -271,7 +302,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun HandPage(state: SubshellState) {
+private fun HandPage(state: SubshellState, onChoose: (InteractionSide) -> Unit) {
     PageTitle(stringResource(R.string.all_which_hand_do_you_use))
     PageText(stringResource(R.string.set_vote_and_reply_buttons_the_side_menu))
     Row(
@@ -283,7 +314,7 @@ private fun HandPage(state: SubshellState) {
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .selectable(selected = selected, role = Role.RadioButton) { state.previewInteractionSide(side) },
+                    .selectable(selected = selected, role = Role.RadioButton) { onChoose(side) },
                 shape = MaterialTheme.shapes.large,
                 color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
                 border = BorderStroke(
@@ -668,37 +699,28 @@ private fun LinkStep(number: Int, text: String) {
 }
 
 @Composable
-private fun BackupsPage(repository: SettingsBackupRepository) {
-    val scope = rememberCoroutineScope()
-    var folder by remember(repository) { mutableStateOf(repository.status().folderLocation) }
-    var connected by remember(repository) { mutableStateOf(repository.folderConnected()) }
-    var failed by remember { mutableStateOf(false) }
-    var found by remember { mutableIntStateOf(0) }
-    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching { withContext(Dispatchers.IO) { repository.connectFolder(uri) } }
-                    .onSuccess { connection ->
-                        failed = !connection.isProtected
-                        connected = connection.isProtected
-                        found = connection.importedSnapshots
-                        folder = repository.status().folderLocation
-                    }
-                    .onFailure { error ->
-                        if (error is CancellationException) throw error
-                        failed = true
-                    }
-            }
-        }
-    }
+private fun BackupsPage(
+    repository: SettingsBackupRepository,
+    connector: io.github.brealorg.subshell.ui.screens.BackupFolderConnector,
+    onReviewRestore: (snapshotId: String) -> Unit,
+) {
+    // STARTUP02_A_FOLDER_COUNTS_AS_CHOSEN_ONCE_IT_HAS_A_COPY_V1
+    val connected = connector.succeeded || repository.folderHasACopy()
+    val failed = connector.failure != null && !connected
+    val found = connector.importedSnapshots
+    val newest = connector.found
+    val folder = remember(connected) { repository.status().folderLocation }
     PageTitle(stringResource(R.string.all_keep_your_setup_safe))
     PageText(stringResource(R.string.set_your_settings_are_backed_up_on_this))
+    // BACKUPPATH02_A_SYNCED_FOLDER_IS_NAMED_V1
+    PageText(stringResource(R.string.backup_cloud_folder_hint))
     // One row: what a folder is for, or where the copies go.
     ListItem(
         content = { Text(stringResource(R.string.set_backup_folder)) },
         supportingContent = {
             Text(
                 when {
+                    connector.working -> stringResource(R.string.backup_copying_to_folder)
                     connected && found > 0 -> pluralStringResource(
                         R.plurals.set_copied_to_folder_found,
                         found,
@@ -714,13 +736,26 @@ private fun BackupsPage(repository: SettingsBackupRepository) {
         },
         leadingContent = { Icon(Symbols.Folder, contentDescription = null) },
         trailingContent = {
-            if (!connected) {
-                FilledTonalButton(onClick = { folderLauncher.launch(null) }) { Text(stringResource(R.string.set_choose)) }
+            if (connector.working) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else if (!connected) {
+                FilledTonalButton(onClick = connector::choose) { Text(stringResource(R.string.set_choose)) }
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.clip(MaterialTheme.shapes.large),
     )
+    // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1
+    newest?.let { snapshot ->
+        Text(
+            stringResource(R.string.backup_found_text, io.github.brealorg.subshell.ui.screens.foundBackupLabel(snapshot)),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        FilledTonalButton(onClick = { onReviewRestore(snapshot.id) }, modifier = Modifier.padding(top = 8.dp)) {
+            Text(stringResource(R.string.backup_review_and_restore))
+        }
+    }
     SectionLabel(stringResource(R.string.scr_privacy_sensitive_backup_data))
     PrivacyBackupSwitch(stringResource(R.string.all_hidden_communities), repository::hiddenCommunitiesBackupEnabled, repository::setHiddenCommunitiesBackupEnabled)
     PrivacyBackupSwitch(stringResource(R.string.all_muted_communities), repository::communityMutesBackupEnabled, repository::setCommunityMutesBackupEnabled)
@@ -777,7 +812,7 @@ private fun DonePage(
         if (linkHandlingState.supported) {
             add(stringResource(R.string.app_reddit_links) to if (linkHandlingState.status == RedditLinkHandlingStatus.ENABLED) stringResource(R.string.app_open_here) else stringResource(R.string.app_not_set_up))
         }
-        add(stringResource(R.string.all_backup_folder) to if (repository.folderConnected()) stringResource(R.string.all_chosen) else stringResource(R.string.all_not_chosen))
+        add(stringResource(R.string.all_backup_folder) to if (repository.folderHasACopy()) stringResource(R.string.all_chosen) else stringResource(R.string.all_not_chosen))
     }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {

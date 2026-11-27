@@ -70,6 +70,8 @@ class Step3InboxMessagesComposeTest {
         }
     }
     private val nowSeconds = System.currentTimeMillis() / 1_000
+    private val startOfToday = java.time.LocalDate.now(java.time.ZoneId.systemDefault())
+        .atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
 
     private fun message(
         id: String,
@@ -115,9 +117,11 @@ class Step3InboxMessagesComposeTest {
     fun messagesAreGroupedTodayYesterdayEarlier() {
         messagesTab(
             listOf(
-                message("t4_now", "alice", "Lunch", "See you", agoSeconds = 60),
-                message("t4_yesterday", "bob", "Plans", "Tomorrow?", agoSeconds = 24 * 3_600L),
-                message("t4_old", "carol", "Old", "Long ago", agoSeconds = 3 * 24 * 3_600L),
+                // Anchored to the start of today, not to now: run just after midnight, "a minute ago"
+                // was yesterday and the Today group was empty (failed once at 00:00:14).
+                message("t4_now", "alice", "Lunch", "See you", agoSeconds = nowSeconds - startOfToday - 1),
+                message("t4_yesterday", "bob", "Plans", "Tomorrow?", agoSeconds = nowSeconds - startOfToday + 12 * 3_600L),
+                message("t4_old", "carol", "Old", "Long ago", agoSeconds = nowSeconds - startOfToday + 3 * 24 * 3_600L),
             ),
         )
 

@@ -141,6 +141,11 @@ internal class RedditMessageReplyWriter(
                 ) {
                     val matrixWriter = directChatMediaWriter
                         ?: return@withLock failed(MessageReplyFailureKind.UNAVAILABLE)
+                    // WRITEAUDIT01_A_CHAT_IMAGE_THAT_WENT_OUT_IS_NEVER_SENT_AGAIN_V1 (review
+                    // 2026-11-23): the Matrix writer sends the image before the caption; an
+                    // exception it does not map (anything but IOException) came out as a
+                    // retryable MEDIA_UNAVAILABLE, and Retry sent the image a second time.
+                    replyDispatched = true
                     return@withLock matrixWriter.send(
                         request = normalized,
                         expectedProviderAccountId = identity.providerAccountId,

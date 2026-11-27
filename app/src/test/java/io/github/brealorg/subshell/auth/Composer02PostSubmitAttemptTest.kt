@@ -89,6 +89,25 @@ class Composer02PostSubmitAttemptTest {
         assertEquals(TextPostWritePhase.SUCCEEDED, coordinator.uiState.value.phase)
     }
 
+    // WRITEAUDIT01_A_CHECK_AGAIN_ANSWER_AFTER_A_SWITCH_KEEPS_THE_GUARD_V1 (code review of writes,
+    // 2026-11-23): as for crossposts, an answer that arrives after the reader switched account
+    // is not applied; the unconfirmed post keeps its guard.
+    @Test
+    fun aCheckAgainAnswerThatArrivesAfterASwitchKeepsTheGuard() = runBlocking {
+        val f = Fixture()
+        f.dispatched(request())
+        f.submitter.readResult = AuthenticatedTextPostSubmitResult.Failed(
+            AuthenticatedTextPostSubmitFailureKind.NOT_POSTED,
+        )
+        f.submitter.onRead = { f.directory.selectAccount(other.stableId) }
+        val coordinator = f.coordinator()
+
+        coordinator.reconcilePendingSubmit()
+
+        assertNotNull("the guard stays for the writer", f.store.load(writer.stableId))
+        assertEquals(TextPostWritePhase.OUTCOME_UNKNOWN, coordinator.uiState.value.phase)
+    }
+
     @Test
     fun anUnresolvedReadBackKeepsTheGuard() = runBlocking {
         val f = Fixture()
@@ -300,6 +319,7 @@ class Composer02PostSubmitAttemptTest {
         var readResult: AuthenticatedTextPostSubmitResult = AuthenticatedTextPostSubmitResult.Failed(
             AuthenticatedTextPostSubmitFailureKind.OUTCOME_UNKNOWN,
         )
+        var onRead: () -> Unit = {}
 
         override suspend fun submit(
             request: AuthenticatedTextPostSubmitRequest,
@@ -323,6 +343,7 @@ class Composer02PostSubmitAttemptTest {
         ): AuthenticatedTextPostSubmitResult {
             reads++
             readRequest = request
+            onRead()
             return readResult
         }
     }

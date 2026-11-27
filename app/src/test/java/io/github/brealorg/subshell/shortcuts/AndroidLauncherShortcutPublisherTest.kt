@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Intent
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
-import io.github.brealorg.subshell.MainActivity
 import io.github.brealorg.subshell.ui.RedditTarget
 import io.github.brealorg.subshell.ui.redditViewIntentLaunchOrNull
 import io.github.brealorg.subshell.ui.resolveRedditTarget
@@ -55,7 +54,8 @@ class AndroidLauncherShortcutPublisherTest {
         )
         assertEquals("r/android", shortcuts.first().shortLabel.toString())
         val intent = shortcuts.first().intent
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        // LINKAUDIT01: shortcuts go through the forward into Subshell's own task.
+        assertEquals(LauncherShortcutLaunchActivity::class.java.name, intent.component?.className)
         assertNotNull(redditViewIntentLaunchOrNull(intent.action, intent.dataString, requestId = 1L))
         assertEquals(RedditTarget.Community("android"), resolveRedditTarget(intent.dataString))
         assertEquals(Intent.ACTION_VIEW, intent.action)
@@ -89,7 +89,7 @@ class AndroidLauncherShortcutPublisherTest {
             LauncherShortcutEntry.CustomFeed("reddit:alice", "/user/alice/m/cats", "Cats"),
         )
         val feedIntent = Intent(feed.intent)
-        assertEquals(MainActivity::class.java.name, feedIntent.component?.className)
+        assertEquals(LauncherShortcutLaunchActivity::class.java.name, feedIntent.component?.className)
         assertEquals("Cats", feed.shortLabel.toString())
 
         assertEquals(

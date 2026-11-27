@@ -18,6 +18,9 @@ internal fun redditFeedErrorPresentation(
     details: FailureDetails?,
     retryable: Boolean,
     showingCachedContent: Boolean,
+    // PROFILEAUDIT01_A_FAILED_PROFILE_POSTS_REFRESH_DOES_NOT_CRASH_V1: the profile names its own
+    // posts here; the message is a resource that was cast to Plain and crashed.
+    cachedMessage: UiText = UiText.Resource(R.string.error_read_posts_already_loaded_remain_visible),
 ): ErrorPresentation = readErrorPresentation(
     title = if (showingCachedContent) UiText.Resource(R.string.error_read_couldn_t_refresh_the_feed) else UiText.Resource(R.string.error_read_couldn_t_load_the_feed),
     reason = when (failureKind) {
@@ -36,7 +39,7 @@ internal fun redditFeedErrorPresentation(
         RedditFeedUiFailureKind.END_REACHED ->
             UiText.Resource(R.string.error_read_there_are_no_more_posts_in_this)
     },
-    cachedMessage = UiText.Resource(R.string.error_read_posts_already_loaded_remain_visible),
+    cachedMessage = cachedMessage,
     details = details,
     retryable = retryable && failureKind != RedditFeedUiFailureKind.END_REACHED,
     showingCachedContent = showingCachedContent,
@@ -46,11 +49,13 @@ internal fun redditFeedAppendErrorPresentation(
     failureKind: RedditFeedUiFailureKind,
     details: FailureDetails?,
     retryable: Boolean,
+    cachedMessage: UiText = UiText.Resource(R.string.error_read_posts_already_loaded_remain_visible),
 ): ErrorPresentation = redditFeedErrorPresentation(
     failureKind = failureKind,
     details = details,
     retryable = retryable,
     showingCachedContent = true,
+    cachedMessage = cachedMessage,
 ).copy(title = UiText.Resource(R.string.error_read_couldn_t_load_more_posts))
 
 // FEEDS01_CUSTOM_FEED_APPEND_FAILURE_V1: a custom feed read that failed

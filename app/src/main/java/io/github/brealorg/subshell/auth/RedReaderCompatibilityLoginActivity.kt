@@ -36,6 +36,17 @@ class RedReaderCompatibilityLoginActivity : ComponentActivity() {
         // budget and the handled flag survive rotation and process recreation.
         callbackHandled = savedInstanceState?.getBoolean(CALLBACK_HANDLED_STATE) ?: false
         authorizationResumes = savedInstanceState?.getInt(AUTHORIZATION_RESUMES_STATE) ?: 0
+        // AUTHAUDIT04_A_RECREATED_WINDOW_DELIVERS_ITS_INTERRUPTED_RESULT_V1: a
+        // window is finished as soon as it sends its one result, so a window
+        // that comes back with the callback handled lost its result while the
+        // callback was being stored (rotation, process death). It used to stay
+        // open with Allow blocked and Back doing nothing. It now goes back at
+        // once; the app finishes the sign-in if the callback was stored and
+        // offers a retry if not.
+        if (callbackHandled) {
+            returnToMain(INTERRUPTED_RESULT_TOKEN)
+            return
+        }
         val authorizationUri = intent
             .getStringExtra(AUTHORIZATION_URL_EXTRA)
             ?.toUri()
@@ -254,6 +265,7 @@ class RedReaderCompatibilityLoginActivity : ComponentActivity() {
         private const val HTTPS_SCHEME = "https"
         private const val REDDIT_COOKIE_URL = "https://www.reddit.com/"
         private const val MISSING_URI_RESULT_TOKEN = "missing_uri"
+        internal const val INTERRUPTED_RESULT_TOKEN = "interrupted"
 
         fun createIntent(
             context: Context,

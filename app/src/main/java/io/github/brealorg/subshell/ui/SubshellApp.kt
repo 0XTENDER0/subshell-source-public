@@ -168,6 +168,8 @@ import io.github.brealorg.subshell.ui.screens.CommentMediaViewerScreen
 import io.github.brealorg.subshell.data.account.UserFlairMutationRequest
 import io.github.brealorg.subshell.data.account.UserFlairUiState
 import io.github.brealorg.subshell.ui.app.SettingsReviewNudge
+import io.github.brealorg.subshell.ui.app.BackupFolderNudge
+import io.github.brealorg.subshell.ui.app.DeviceSyncEffect
 import io.github.brealorg.subshell.ui.app.CrashReportPrompt
 import io.github.brealorg.subshell.ui.app.UpdateAvailableNotice
 
@@ -444,6 +446,9 @@ fun SubshellApp(
         }
     }
 
+    // STARTUP02_A_NEW_INSTALL_STARTS_THE_SETTINGS_NUDGE_CLOCK_V1
+    io.github.brealorg.subshell.ui.app.SettingsReviewNewInstallClock(state)
+
     var redditOnboardingConnectRequested by rememberSaveable {
         mutableStateOf(false)
     }
@@ -537,6 +542,7 @@ fun SubshellApp(
                 pureBlack = state.pureBlackDarkTheme,
                 textScale = state.appTextScale.factor,
                 uiScale = state.appUiScale.factor,
+                palette = state.themePalette,
             )
             SideEffect { onThemeSettingsChanged(themeSettings) }
             SubshellTheme(
@@ -545,6 +551,7 @@ fun SubshellApp(
             pureBlack = state.pureBlackDarkTheme,
             textScale = state.appTextScale.factor,
             uiScale = state.appUiScale.factor,
+            palette = state.themePalette,
             codeFontFamily = state.codeFont.fontFamily,
             reduceMotion = state.motionReduced,
             manageSystemBarContrast =
@@ -686,10 +693,11 @@ fun SubshellApp(
             membership = redditCommunity.communityMembershipState,
             onChangeMembership = redditCommunity.onChangeCommunityMembership,
         )
-        // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: one pick action for every placement.
-        val randomNsfwCommunityAction = io.github.brealorg.subshell.ui.app.rememberRandomNsfwCommunityAction(
+        // ISSUE211/ISSUE319: one pick action for every placement and both kinds.
+        val randomCommunityAction = io.github.brealorg.subshell.ui.app.rememberRandomCommunityAction(
             state = state,
-            pick = redditCommunity.randomNsfwCommunity,
+            pick = redditCommunity.randomCommunity,
+            prefill = redditCommunity.prefillRandomCommunity,
             noticeHost = viewportErrorHostState,
         )
         val density = LocalDensity.current
@@ -769,6 +777,26 @@ fun SubshellApp(
             state = state,
             noticeHost = viewportErrorHostState,
         )
+        // SYNC01_DEVICES_KEEP_IN_STEP_THROUGH_THE_BACKUP_FOLDER_V1
+        DeviceSyncEffect(state = state, backupRepository = backupRepository)
+        // BACKUPPATH01_ONE_MORE_ASK_A_WEEK_AFTER_LATER_V1
+        BackupFolderNudge(
+            backupRepository = backupRepository,
+            noticeHost = viewportErrorHostState,
+            onOpenBackup = {
+                requestedSettingsDestinationName = SettingsDestination.BACKUP.name
+                state.openSecondary(SecondaryDestination.SETTINGS)
+            },
+        )
+        // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1: Review and restore, from the
+        // folder question or the setup flow, lands on Backup & restore with the preview open.
+        val pendingBackupRestoreId = state.pendingBackupRestoreId
+        LaunchedEffect(pendingBackupRestoreId) {
+            if (pendingBackupRestoreId != null) {
+                requestedSettingsDestinationName = SettingsDestination.BACKUP.name
+                state.openSecondary(SecondaryDestination.SETTINGS)
+            }
+        }
         // CRASH01_NEXT_START_OFFERS_A_REPORT_V1
         CrashReportPrompt(
             noticeHost = viewportErrorHostState,
@@ -987,6 +1015,13 @@ fun SubshellApp(
             onRefreshBlockedAccounts = onRefreshBlockedAccounts,
             onAppendBlockedAccounts = onAppendBlockedAccounts,
             onAuthorizeBlockedAccounts = onAuthorizeBlockedAccounts,
+            follows = io.github.brealorg.subshell.ui.screens.ProfileFollowEntryPoints(
+                subscriptions = redditSubscriptionsState,
+                membership = redditCommunity.communityMembershipState,
+                onChangeMembership = redditCommunity.onChangeCommunityMembership,
+                onAuthorize = redditCommunity.onAuthorizeCommunityMembership,
+                onRefresh = redditFeed.onLoadRedditSubscriptions,
+            ),
         )
 
         val createPostButtonVisible = when (val route = state.currentNavigationRoute) {
@@ -1012,9 +1047,17 @@ fun SubshellApp(
         } else {
             0
         }
+        // ISSUE322: what watched communities brought counts too, until read, dismissed or cleared.
+        val communityActivityGroups = io.github.brealorg.subshell.ui.screens.rememberCommunityActivityGroups(state)
+        val communityActivityUnreadCount = io.github.brealorg.subshell.inbox.communityActivityUnreadCount(
+            groups = communityActivityGroups,
+            dismissedIds = state.dismissedInboxActivityIds(state.activeAccountId),
+            clearBoundaryEpochSeconds = state.inboxActivityClearBoundary(state.activeAccountId),
+        )
         val inboxUnreadCount = (
             redditInboxUnreadCount.toLong() +
-                redditModmailUnreadCount.toLong()
+                redditModmailUnreadCount.toLong() +
+                communityActivityUnreadCount.toLong()
             )
             .coerceAtMost(Int.MAX_VALUE.toLong())
             .toInt()
@@ -1045,6 +1088,24 @@ fun SubshellApp(
                     currentRoute = state.currentNavigationRoute,
                     activeCustomFeedPath = activeCustomFeedPath,
                 )
+
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: the topic filter's
+        // words and exceptions, and the communities it never hides (joined).
+        val joinedForTopics = redditSubscriptionsState
+            .takeIf { it.matches(state.activeAccountId) }
+            ?.communities?.map { it.name }
+            .orEmpty() + state.joinedCommunityIds
+        // Read here, in composition, so a change recomposes; applied in a SideEffect,
+        // so it is in place before the feed reads this composition starts.
+        val topicWords = state.contentFilters.topics
+        val topicExceptions = state.contentFilters.topicExceptions
+        androidx.compose.runtime.SideEffect {
+            io.github.brealorg.subshell.topics.CommunityTopics.configure(
+                topics = topicWords,
+                exceptions = topicExceptions,
+                joined = joinedForTopics.toSet(),
+            )
+        }
 
         val authenticatedHomeWithoutSubscriptions =
             state.activeAccountIsAuthenticated &&
@@ -1108,8 +1169,8 @@ fun SubshellApp(
                                 onEditCommunityMute = { communityName ->
                                     communityMuteEditorName = communityName
                                 },
-                                // ISSUE211_RANDOM_NSFW_COMMUNITY_V1
-                                onRandomNsfwCommunity = randomNsfwCommunityAction?.let { action -> action::start },
+                                // ISSUE211/ISSUE319
+                                randomCommunityAction = randomCommunityAction,
                             ) { action ->
                                 action()
                                 drawerScope.launch { drawerState.close() }
@@ -1121,7 +1182,7 @@ fun SubshellApp(
                 CompositionLocalProvider(
                     LocalLayoutDirection provides layoutDirection,
                     LocalViewportErrorHostState provides viewportErrorHostState,
-                    io.github.brealorg.subshell.ui.app.LocalRandomNsfwCommunityAction provides randomNsfwCommunityAction,
+                    io.github.brealorg.subshell.ui.app.LocalRandomCommunityAction provides randomCommunityAction,
                     io.github.brealorg.subshell.ui.screens.LocalReadingStatsCommunities provides readingStatsCommunities,
                 ) {
                     RuntimeErrorReports(

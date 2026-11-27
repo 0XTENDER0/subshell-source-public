@@ -250,7 +250,16 @@ internal fun LinkActionsSheet(
             leadingContent = { Icon(Symbols.OpenInNew, contentDescription = null) },
             modifier = Modifier.clickable {
                 onDismiss()
-                runCatching { uriHandler.openUri(target.link) }.onFailure {
+                // LINKAUDIT01_OPEN_IN_BROWSER_OPENS_THE_BROWSER_V1 (code review 2026-11-24): the
+                // in-app URI handler keeps Reddit links in Subshell, so a reddit.com link "opened
+                // in the browser" opened in Subshell again; it takes the browser path the wiki
+                // and poll buttons use.
+                val opened = if (io.github.brealorg.subshell.ui.isInAppRedditLink(target.link)) {
+                    openRedditPageInBrowser(context, target.link)
+                } else {
+                    runCatching { uriHandler.openUri(target.link) }.isSuccess
+                }
+                if (!opened) {
                     notices.noticeFailure(UiText.Resource(R.string.nt_couldn_t_open_the_link), UiText.Resource(R.string.nt_no_app_on_this_device_can_open))
                 }
             },

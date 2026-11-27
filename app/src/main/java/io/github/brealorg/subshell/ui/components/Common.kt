@@ -1813,6 +1813,7 @@ fun PostActionRow(
                     vote = vote,
                     palette = voteColorPalette,
                     darkTheme = isDarkScheme(),
+                    accent = MaterialTheme.colorScheme.primary,
                 ) ?: MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1847,8 +1848,9 @@ internal fun VoteControl(
     modifier: Modifier = Modifier,
 ) {
     val darkTheme = isDarkScheme()
-    val upvoteSelectedTint = voteDirectionTint(1, palette, darkTheme)
-    val downvoteSelectedTint = voteDirectionTint(-1, palette, darkTheme)
+    val accent = MaterialTheme.colorScheme.primary
+    val upvoteSelectedTint = voteDirectionTint(1, palette, darkTheme, accent)
+    val downvoteSelectedTint = voteDirectionTint(-1, palette, darkTheme, accent)
     val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
     val disabledTint = inactiveTint.copy(alpha = 0.38f)
     val upvoteTint by animateColorAsState(
@@ -1898,7 +1900,7 @@ internal fun VoteControl(
                     text = compactNumber(score),
                     modifier = Modifier.padding(horizontal = 3.dp),
                     style = MaterialTheme.typography.labelMedium,
-                    color = voteSelectedTint(vote, palette, darkTheme) ?: inactiveTint,
+                    color = voteSelectedTint(vote, palette, darkTheme, MaterialTheme.colorScheme.primary) ?: inactiveTint,
                 )
             }
             IconButton(
@@ -1921,9 +1923,10 @@ private fun voteSelectedTint(
     vote: Int,
     palette: VoteColorPalette,
     darkTheme: Boolean,
+    accent: Color,
 ): Color? = when (vote) {
-    1 -> voteDirectionTint(1, palette, darkTheme)
-    -1 -> voteDirectionTint(-1, palette, darkTheme)
+    1 -> voteDirectionTint(1, palette, darkTheme, accent)
+    -1 -> voteDirectionTint(-1, palette, darkTheme, accent)
     else -> null
 }
 
@@ -1939,12 +1942,16 @@ internal fun favoriteStarTint(favorite: Boolean): Color =
 // ISSUE218_VOTE_TINTS_PER_THEME_V1: each palette has a light-theme and a
 // dark-theme tone (the dark ones are the original #39 tints), and a vote is
 // also shown by the icon's shape, not by colour alone.
+// ISSUE317_THE_THEME_ACCENT_FOLLOWS_THE_PALETTE_V1 (#317): Theme accent is the theme's
+// primary ([accent]); it was Subshell's orange under every palette. Subshell's own
+// palette has these same two tones as its primary, so its look is unchanged.
 internal fun voteDirectionTint(
     direction: Int,
     palette: VoteColorPalette,
     darkTheme: Boolean,
+    accent: Color? = null,
 ): Color = when (palette) {
-    VoteColorPalette.NEUTRAL -> if (darkTheme) SubshellOrangeSoft else SubshellVoteNeutralLight
+    VoteColorPalette.NEUTRAL -> accent ?: if (darkTheme) SubshellOrangeSoft else SubshellVoteNeutralLight
     VoteColorPalette.RED_BLUE -> when {
         direction > 0 -> if (darkTheme) SubshellVoteUp else SubshellVoteUpLight
         else -> if (darkTheme) SubshellVoteDown else SubshellVoteDownLight

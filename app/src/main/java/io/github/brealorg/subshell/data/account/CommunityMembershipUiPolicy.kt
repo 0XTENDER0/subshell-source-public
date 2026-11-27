@@ -14,14 +14,10 @@ internal fun CommunityMembershipUiState.projectedJoined(
     communityName: String,
     authoritativeJoined: Boolean,
 ): Boolean {
-    if (
-        phase != CommunityMembershipPhase.SUCCEEDED ||
-        !matches(accountStableId, communityName)
-    ) {
-        return authoritativeJoined
-    }
+    val own = stateFor(accountStableId, communityName) ?: return authoritativeJoined
+    if (own.phase != CommunityMembershipPhase.SUCCEEDED) return authoritativeJoined
 
-    return when (action) {
+    return when (own.action) {
         CommunityMembershipAction.JOIN -> true
         CommunityMembershipAction.LEAVE -> false
         null -> authoritativeJoined
@@ -35,20 +31,46 @@ internal fun CommunityMembershipUiState.inProgressFor(
     inProgress &&
         matches(accountStableId, communityName)
 
+/**
+ * Whether a membership write or authorization of [accountStableId] is under way, so every Join and
+ * Leave of that account waits for it.
+ *
+ * COMMUNITYAUDIT01_ANOTHER_ACCOUNTS_MEMBERSHIP_WRITE_LEAVES_THE_BUTTONS_V1 (code review
+ * 2026-11-26): the check ignored the account, so an authorization left open in the browser by the
+ * previous account greyed out every button of the next one until its callback came.
+ */
+internal fun CommunityMembershipUiState.membershipFlowBusyFor(accountStableId: String): Boolean =
+    this.accountStableId == accountStableId.trim() &&
+        (inProgress || phase == CommunityMembershipPhase.AUTHORIZATION_REQUIRED)
+
 internal fun CommunityMembershipUiState.blocksActionFor(
     accountStableId: String,
     communityName: String,
 ): Boolean {
-    if (!matches(accountStableId, communityName)) return false
+    val own = stateFor(accountStableId, communityName) ?: return false
 
-    return inProgress ||
-        phase == CommunityMembershipPhase.SUCCEEDED ||
+    return own.inProgress ||
+        own.phase == CommunityMembershipPhase.SUCCEEDED ||
         (
-            phase == CommunityMembershipPhase.FAILED &&
-                failureKind ==
+            own.phase == CommunityMembershipPhase.FAILED &&
+                own.failureKind ==
                 CommunityMembershipFailureKind.OUTCOME_UNKNOWN
         )
 }
+
+/**
+ * The state of [communityName]'s latest write for [accountStableId]: the current one, or an earlier
+ * one still being read back (COMMUNITYAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_THE_NEXT_COMMUNITY_V1).
+ */
+internal fun CommunityMembershipUiState.stateFor(
+    accountStableId: String,
+    communityName: String,
+): CommunityMembershipUiState? =
+    if (matches(accountStableId, communityName)) {
+        this
+    } else {
+        earlier.firstOrNull { state -> state.matches(accountStableId, communityName) }
+    }
 
 internal fun CommunityMembershipUiState.failureMessageFor(
     accountStableId: String,

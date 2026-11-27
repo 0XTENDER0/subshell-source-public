@@ -8,7 +8,8 @@ import io.github.brealorg.subshell.data.account.OnlineVisibilityWriteResult
 import io.github.brealorg.subshell.data.account.RedditOnlineVisibilityService
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
+import io.github.brealorg.subshell.data.auth.belongsTo
 import io.github.brealorg.subshell.data.auth.StoredOAuthSession
 import io.github.brealorg.subshell.data.auth.authenticatedAccountId
 import io.github.brealorg.subshell.data.network.reddit.OnlineVisibilityNetwork
@@ -20,7 +21,7 @@ internal val ONLINE_VISIBILITY_WRITE_SCOPES = setOf("identity", "account")
 
 /** Existing account reconnect handles auth. No pending preference write is stored/replayed. */
 internal class ConfiguredRedditOnlineVisibilityService(
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val activeAccountId: () -> String?,
     private val ensureSession: suspend (String, Set<String>) -> AuthSessionResult,
     // AUTH16_MISSING_SCOPE_IS_NOT_REAUTHENTICATION_V1 (#139): whether the
@@ -63,9 +64,7 @@ internal class ConfiguredRedditOnlineVisibilityService(
         val session = (result as? AuthSessionResult.Authenticated)?.session ?: return null
         val identity = session.identity ?: return null
         return session.takeIf {
-            it.provider == configuration.provider &&
-                it.clientMode == configuration.clientMode &&
-                it.clientIdFingerprint == configuration.clientIdFingerprint &&
+            it.belongsTo(configuration) &&
                 it.tokens.grants(scopes) &&
                 authenticatedAccountId(it.provider, it.clientMode, identity.providerAccountId) == account
         }

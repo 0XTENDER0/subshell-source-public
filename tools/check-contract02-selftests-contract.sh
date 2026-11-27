@@ -26,6 +26,18 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/release02/selftest-source-snapshot.py >/
     fail RELEASETOOL02E_SOURCE_SNAPSHOT_SELFTEST
 echo 'PASS=RELEASETOOL02E_SOURCE_SNAPSHOT_SELFTEST'
 
+# CREDITS01_THANKS_COME_FROM_ONE_LIST_V1 (2026-11-21, owner-approved): the
+# credits list and its rendered thanks, no network.
+PYTHONDONTWRITEBYTECODE=1 python3 tools/release-scope/selftest-credits.py >/dev/null ||
+    fail CREDITS01_SELFTEST
+echo 'PASS=CREDITS01_SELFTEST'
+
+# SIGNPASS01_A_WRONG_PASSWORD_IS_NAMED_V1 (2026-11-21, owner-approved): a wrong
+# keystore or key password is named at signing, against a throwaway keystore.
+PYTHONDONTWRITEBYTECODE=1 python3 tools/selftest-auth05d2-keytool-messages.py >/dev/null ||
+    fail SIGNPASS01_KEYTOOL_MESSAGES_SELFTEST
+echo 'PASS=SIGNPASS01_KEYTOOL_MESSAGES_SELFTEST'
+
 # RELEASETOOL02F_REDDIT_ANNOUNCEMENT_TEXT_V1 (#255, 2026-10-26, owner-approved):
 # the r/subshell announcement text and submit link, no network.
 PYTHONDONTWRITEBYTECODE=1 python3 tools/release02/selftest-reddit-announcement.py >/dev/null ||

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import io.github.brealorg.subshell.data.SubshellRepository
 import io.github.brealorg.subshell.data.account.PostSavePhase
 import io.github.brealorg.subshell.data.account.PostSaveRequest
+import io.github.brealorg.subshell.data.account.saveThreadPostFullname
 import io.github.brealorg.subshell.data.account.PostSaveUiState
 import io.github.brealorg.subshell.data.account.normalizeCommentSaveFullname
 import io.github.brealorg.subshell.data.account.normalizePostSaveFullname
@@ -50,6 +51,8 @@ internal class PostSaveState(
     private val authenticatedPostSaveRollback = mutableMapOf<String, Boolean?>()
     private val authenticatedPostSaveMembershipRollback = mutableMapOf<String, Boolean>()
     private val authenticatedPostSavePostIdByFullname = mutableMapOf<String, String>()
+    // ACCOUNTAUDIT01_A_SETTLED_COMMENT_ACTION_REACHES_ITS_ACCOUNTS_STORED_THREAD_V1
+    private val authenticatedPostSaveThreadByFullname = mutableMapOf<String, String>()
     // ISSUE16_SAVE_LAST_INTENT_QUEUE_V1
     private val authenticatedPostSaveQueuedDesired = mutableStateMapOf<String, Boolean>()
     private var authenticatedPostSaveInFlight by mutableStateOf<String?>(null)
@@ -160,7 +163,7 @@ internal class PostSaveState(
         )
     }
 
-    fun toggleSaved(comment: Comment) {
+    fun toggleSaved(comment: Comment, threadPostId: String? = null) {
         if (!activeAccountIsAuthenticated) return
         val commentFullname = runCatching {
             normalizeCommentSaveFullname(comment.id)
@@ -180,11 +183,14 @@ internal class PostSaveState(
             authenticatedPostSaveOverrides[commentFullname]
         authenticatedPostSaveOverrides[commentFullname] = targetSaved
         authenticatedPostSaveInFlight = commentFullname
+        val thread = saveThreadPostFullname(threadPostId)
+        if (thread != null) authenticatedPostSaveThreadByFullname[commentFullname] = thread
         requestAuthenticatedPostSave(
             PostSaveRequest(
                 accountStableId = activeAccountId,
                 postFullname = commentFullname,
                 saved = targetSaved,
+                threadPostFullname = thread,
             ),
         )
     }
@@ -259,6 +265,7 @@ internal class PostSaveState(
                             accountStableId = activeAccountId,
                             postFullname = postFullname,
                             saved = queuedFollowUp,
+                            threadPostFullname = authenticatedPostSaveThreadByFullname[postFullname],
                         ),
                     )
                 } else {
@@ -266,6 +273,7 @@ internal class PostSaveState(
                     authenticatedPostSaveRollback.remove(postFullname)
                     authenticatedPostSaveMembershipRollback.remove(postFullname)
                     authenticatedPostSavePostIdByFullname.remove(postFullname)
+                    authenticatedPostSaveThreadByFullname.remove(postFullname)
                     if (authenticatedPostSaveInFlight == postFullname) {
                         authenticatedPostSaveInFlight = null
                     }
@@ -287,6 +295,7 @@ internal class PostSaveState(
                         updateSavedPostMembership(postId, wasSaved)
                     }
                 }
+                authenticatedPostSaveThreadByFullname.remove(postFullname)
                 if (authenticatedPostSaveInFlight == postFullname) {
                     authenticatedPostSaveInFlight = null
                 }
@@ -331,6 +340,7 @@ internal class PostSaveState(
         authenticatedPostSaveRollback.clear()
         authenticatedPostSaveMembershipRollback.clear()
         authenticatedPostSavePostIdByFullname.clear()
+        authenticatedPostSaveThreadByFullname.clear()
         authenticatedPostSaveQueuedDesired.clear()
         authenticatedPostSaveInFlight = null
     }

@@ -20,6 +20,7 @@ import io.github.brealorg.subshell.ui.decodeCommunityMutes
 import io.github.brealorg.subshell.ui.hiddenCommunityNamesPreferenceKey
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val SUBSHELL_PREFERENCES = "subshell_preferences"
@@ -30,8 +31,34 @@ private const val SUBSHELL_PREFERENCES = "subshell_preferences"
  * Reddit.
  */
 internal object SubshellWidgetData {
-    /** The active account when it is a signed-in Reddit account, as the app's runtime sees it. */
-    suspend fun activeAccount(context: Context): String? = withContext(Dispatchers.IO) {
+    /**
+     * The active account when it is a signed-in Reddit account, as the app's runtime sees it.
+     * OFFLINEAUDIT01_THE_ACCOUNT_IS_READ_ONCE_PER_REFRESH_V1 (code review 2026-11-26): every widget
+     * draw built a whole sign-in runtime (Keystore reads with retries, auth-file housekeeping);
+     * the answer is now kept for one refresh ([SubshellWidgets.revision]) and shared by every
+     * widget drawn in it.
+     */
+    suspend fun activeAccount(context: Context): String? =
+        activeAccount(SubshellWidgets.revision.value) { readActiveAccount(context) }
+
+    private val accountLock = kotlinx.coroutines.sync.Mutex()
+    private var accountRead: Pair<Long, String?>? = null
+
+    internal suspend fun activeAccount(revision: Long, read: suspend () -> String?): String? =
+        accountLock.withLock {
+            val kept = accountRead
+            if (kept != null && kept.first == revision) {
+                kept.second
+            } else {
+                read().also { account -> accountRead = revision to account }
+            }
+        }
+
+    internal fun forgetAccountForTest() {
+        accountRead = null
+    }
+
+    private suspend fun readActiveAccount(context: Context): String? = withContext(Dispatchers.IO) {
         try {
             val directory = AuthApplicationRuntimeFactory.create(context).accountSessionDirectory
                 ?: return@withContext null
@@ -57,7 +84,7 @@ internal object SubshellWidgetData {
         val account = activeAccount(context)
         val snapshot = account?.let { id ->
             withContext(Dispatchers.IO) {
-                runCatching { processRuntimeCacheStore(context).liveInboxSnapshot(id) }.getOrNull()
+                widgetReadOrNull { processRuntimeCacheStore(context).liveInboxSnapshot(id) }
             }
         }
         return inboxWidgetContent(
@@ -73,9 +100,9 @@ internal object SubshellWidgetData {
         val account = activeAccount(context)
             ?: return postsWidgetContent(null, source, null, false, false, emptySet())
         val snapshot = withContext(Dispatchers.IO) {
-            runCatching {
+            widgetReadOrNull {
                 processRuntimeCacheStore(context).newestPostFeedSnapshot(postsWidgetQueryPrefix(account, source))
-            }.getOrNull()
+            }
         }
         val preferences = SealedKeysPreferences.of(context)
         val hidden = preferences.getStringSet(hiddenCommunityNamesPreferenceKey(account), emptySet()).orEmpty()
@@ -94,21 +121,39 @@ internal object SubshellWidgetData {
     }
 
     /** The signed-in account's joined communities, for the Posts widget's picker; hidden ones left out. */
-    suspend fun joinedCommunities(context: Context): List<Community> {
-        val account = activeAccount(context) ?: return emptyList()
-        val hidden = SealedKeysPreferences.of(context)
-            .getStringSet(hiddenCommunityNamesPreferenceKey(account), emptySet())
-            .orEmpty()
-            .mapTo(HashSet()) { name -> name.removePrefix("r/").lowercase() }
+    suspend fun joinedCommunities(
+        context: Context,
+        account: suspend () -> String? = { activeAccount(context) },
+        hiddenNames: (String) -> Set<String> = { id ->
+            SealedKeysPreferences.of(context).getStringSet(hiddenCommunityNamesPreferenceKey(id), emptySet()).orEmpty()
+        },
+    ): List<Community> {
+        val account = account() ?: return emptyList()
+        // OFFLINEAUDIT01_THE_PICKER_READS_OFF_THE_MAIN_THREAD_V1 (code review 2026-11-26): the
+        // picker calls this from its composition, and the sealed hidden list (a Keystore decrypt,
+        // as behind #296) was read before the switch to IO.
         return withContext(Dispatchers.IO) {
-            runCatching { processRuntimeCacheStore(context).subscriptionSnapshot(account)?.communities }
-                .getOrNull()
+            val hidden = hiddenNames(account).mapTo(HashSet()) { name -> name.removePrefix("r/").lowercase() }
+            widgetReadOrNull { processRuntimeCacheStore(context).subscriptionSnapshot(account)?.communities }
                 .orEmpty()
                 .filter { community -> community.name.removePrefix("r/").lowercase() !in hidden }
                 .sortedBy { community -> community.name.lowercase() }
         }
     }
 }
+
+/**
+ * OFFLINEAUDIT01_A_WIDGET_READ_LETS_CANCELLATION_THROUGH_V1 (code review 2026-11-26): a read that
+ * fails is nothing to show; a cancelled one is cancelled (runCatching swallowed it).
+ */
+internal inline fun <T> widgetReadOrNull(read: () -> T?): T? =
+    try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
 /**
  * Every stored feed of [source] for [account] shares this prefix, whatever

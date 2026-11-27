@@ -15,7 +15,8 @@ class Library02A1NestedYouLibraryPolicyTest {
     @Test
     fun libraryPreservesAllExistingPrivateDestinations() {
         assertEquals(
-            listOf("Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            // ISSUE321: Following after Blocked.
+            listOf("Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Following", "Drafts", "Reading"),
             PROFILE_LIBRARY_DESTINATION_LABELS,
         )
     }

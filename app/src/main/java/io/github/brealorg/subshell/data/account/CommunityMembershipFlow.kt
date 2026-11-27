@@ -49,6 +49,9 @@ data class CommunityMembershipUiState(
     val failureDetails: FailureDetails? = null,
     val message: String? = null,
     val completionRevision: Long = 0L,
+    // COMMUNITYAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_THE_NEXT_COMMUNITY_V1: earlier writes still being
+    // read back (a join that succeeded or whose answer was lost) when another community's began.
+    val earlier: List<CommunityMembershipUiState> = emptyList(),
 ) {
     init {
         require(completionRevision >= 0L) {
@@ -91,10 +94,26 @@ internal fun CommunityMembershipRequest.normalizedCommunityMembershipRequest():
     )
 }
 
-internal fun normalizeCommunityMembershipName(value: String): String =
-    normalizeRedditCommunityName(value)
+internal fun normalizeCommunityMembershipName(value: String): String {
+    // ISSUE321: following u/name joins u_name, and a username may carry a
+    // hyphen; only this flow accepts one (community names never do).
+    val trimmed = value.trim()
+    if (trimmed.startsWith(FOLLOWED_USER_PREFIX, ignoreCase = true) && '-' in trimmed) {
+        val username = trimmed.drop(FOLLOWED_USER_PREFIX.length)
+        require(username.length in 1..MAX_FOLLOWED_USERNAME_LENGTH && username.all { it.isLetterOrDigit() || it == '_' || it == '-' }) {
+            "Reddit username contains unsupported characters"
+        }
+        return trimmed.lowercase()
+    }
+    return normalizeRedditCommunityName(value)
+}
 
-private fun normalizeCommunityMembershipNameOrNull(value: String): String? =
+private const val MAX_FOLLOWED_USERNAME_LENGTH = 20
+
+internal fun normalizeCommunityMembershipNameOrNull(value: String): String? =
     runCatching { normalizeCommunityMembershipName(value) }.getOrNull()
 
 private const val COMMUNITY_MEMBERSHIP_ACCOUNT_MAX_CHARS = 256
+
+/** ISSUE321: Reddit's name for a user's profile as a subscription: following u/name joins u_name. */
+internal const val FOLLOWED_USER_PREFIX = "u_"

@@ -6,6 +6,7 @@ import io.github.brealorg.subshell.data.account.AccountSessionState
 import io.github.brealorg.subshell.data.account.AccountSessionSummary
 import io.github.brealorg.subshell.data.account.PostVotePhase
 import io.github.brealorg.subshell.data.account.PostVoteRequest
+import io.github.brealorg.subshell.data.account.PostVoteSettlement
 import io.github.brealorg.subshell.data.account.PostVoteUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +17,7 @@ import org.junit.Test
  * Characterises SubshellState's vote handling before it moves to a
  * delegate: the authenticated optimistic override, the in-flight guard,
  * reconciliation of the vote flow's phases (success keeps, failure rolls
- * back, another account clears) and the local post/comment vote maps.
+ * back, another account's state is ignored) and the local post/comment vote maps.
  */
 class PostVoteStateCharacterisationTest {
     private val account = AccountSessionSummary(
@@ -53,12 +54,21 @@ class PostVoteStateCharacterisationTest {
                 accountStableId = accountStableId,
                 postFullname = fullname,
                 direction = direction,
+                // As the coordinator does, every end of a vote rides along as a settlement
+                // (VOTEAUDIT01_A_VOTE_IS_SETTLED_ONCE_V1: a vote in flight ends only there).
+                settlements = if (accountStableId != null && (phase == PostVotePhase.SUCCEEDED || phase == PostVotePhase.FAILED)) {
+                    listOf(PostVoteSettlement(++settlementSequence, accountStableId, fullname, direction, phase == PostVotePhase.SUCCEEDED))
+                } else {
+                    emptyList()
+                },
             ),
         )
     }
 
+    private var settlementSequence = 0L
+
     @Test
-    fun authenticatedPostVoteIsOptimisticAndGuardedWhileInFlight() {
+    fun authenticatedPostVoteIsOptimisticAndQueuesASecondVoteWhileInFlight() {
         val (state, requests) = authenticatedState()
         assertTrue(state.activeAccountIsAuthenticated)
         assertTrue(state.postVoteControlEnabled(post))
@@ -68,11 +78,13 @@ class PostVoteStateCharacterisationTest {
         assertEquals(listOf(PostVoteRequest(account.stableId, "t3_abc123", 1)), requests)
         assertEquals(1, state.effectivePostVote(post))
         assertEquals(11, state.effectivePostScore(post))
-        assertFalse(state.postVoteControlEnabled(post))
+        // VOTEQUEUE01: the control stays live; a second vote is shown and waits.
+        assertTrue(state.postVoteControlEnabled(post))
         assertFalse("abc123" in state.votes)
 
         state.vote(post, -1)
         assertEquals(1, requests.size)
+        assertEquals(-1, state.effectivePostVote(post))
     }
 
     @Test
@@ -124,23 +136,26 @@ class PostVoteStateCharacterisationTest {
         sync(state, PostVotePhase.AWAITING_CALLBACK, "t3_abc123", -1)
 
         assertEquals(-1, state.effectivePostVote(post))
-        assertFalse(state.postVoteControlEnabled(post))
+        assertTrue(state.postVoteControlEnabled(post))
         assertTrue(requests.isEmpty())
 
         sync(state, PostVotePhase.FAILED, "t3_abc123", -1)
         assertEquals(0, state.effectivePostVote(post))
     }
 
+    // VOTEAUDIT01_A_STATE_FOR_ANOTHER_ACCOUNT_IS_IGNORED_V1 (review 2026-11-23): this used to
+    // pin "another account's flow state clears every override"; it cleared the active
+    // account's votes in flight. The account switch itself clears them.
     @Test
-    fun anotherAccountsFlowStateClearsEveryOverride() {
+    fun anotherAccountsFlowStateLeavesThisAccountsVotesAlone() {
         val (state, _) = authenticatedState()
         state.vote(post, 1)
         state.vote(comment, -1)
 
         sync(state, PostVotePhase.SUCCEEDED, "t3_abc123", 1, accountStableId = "reddit:other")
 
-        assertEquals(0, state.effectivePostVote(post))
-        assertEquals(0, state.effectiveCommentVote(comment))
+        assertEquals(1, state.effectivePostVote(post))
+        assertEquals(-1, state.effectiveCommentVote(comment))
         assertTrue(state.postVoteControlEnabled(post))
         assertTrue(state.commentVoteControlEnabled(comment))
     }
@@ -154,7 +169,7 @@ class PostVoteStateCharacterisationTest {
         assertEquals(listOf(PostVoteRequest(account.stableId, "t1_def456", -1)), requests)
         assertEquals(-1, state.effectiveCommentVote(comment))
         assertEquals(4, state.effectiveCommentScore(comment))
-        assertFalse(state.commentVoteControlEnabled(comment))
+        assertTrue(state.commentVoteControlEnabled(comment))
         assertTrue(state.postVoteControlEnabled(post))
 
         sync(state, PostVotePhase.SUCCEEDED, "t1_def456", -1)

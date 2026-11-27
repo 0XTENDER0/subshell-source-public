@@ -142,7 +142,11 @@ internal class ReadingViewModel internal constructor(
         },
         onVoted = { request ->
             if (request.postFullname.startsWith("t1_")) {
-                commentThreadCoordinator.applySettledCommentAction(request.accountStableId, request.postFullname) { comment ->
+                commentThreadCoordinator.applySettledCommentAction(
+                    request.accountStableId,
+                    request.postFullname,
+                    threadPostId = request.threadPostFullname,
+                ) { comment ->
                     comment.copy(score = comment.score + (request.direction - comment.vote), vote = request.direction)
                 }
             }
@@ -163,7 +167,11 @@ internal class ReadingViewModel internal constructor(
         },
         onSaved = { request ->
             if (request.postFullname.startsWith("t1_")) {
-                commentThreadCoordinator.applySettledCommentAction(request.accountStableId, request.postFullname) { comment ->
+                commentThreadCoordinator.applySettledCommentAction(
+                    request.accountStableId,
+                    request.postFullname,
+                    threadPostId = request.threadPostFullname,
+                ) { comment ->
                     comment.copy(saved = request.saved)
                 }
             }
@@ -222,6 +230,9 @@ internal class ReadingViewModel internal constructor(
         clientMode = runtime.commentWriteClientMode,
         onThreadUpdated = commentThreadCoordinator::applySubmittedCommentThread,
         displayedThread = commentThreadCoordinator::displayedThreadFor,
+        unknownOutcomeStore = io.github.brealorg.subshell.data.drafts.CommentSubmitUnknownOutcomeStore(
+            io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.of(application),
+        ),
     )
     private val commentEditCoordinator = CommentEditCoordinator(
         capability =

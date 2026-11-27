@@ -25,7 +25,8 @@ class Settings02SearchIndexPolicyTest {
         assertEquals(
             setOf(
                 "vote-controls",
-                "vote-colours",
+                // ISSUE317: vote colours are on Theme & colours.
+                "theme-colours",
                 "post-swipe-left",
                 "post-swipe-right",
                 "comment-swipe-left",
@@ -65,7 +66,7 @@ class Settings02SearchIndexPolicyTest {
         val appearance = settingsSearchResult("appearance")
         assertTrue(appearance.hasMatches)
         assertEquals(setOf("Appearance"), appearance.sections)
-        assertTrue("theme" in appearance.itemKeys)
+        assertTrue("theme-colours" in appearance.itemKeys) // ISSUE317: was "theme"
         assertTrue("code-font" in appearance.itemKeys)
     }
 

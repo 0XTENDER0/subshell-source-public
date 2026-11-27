@@ -163,8 +163,6 @@ import io.github.brealorg.subshell.ui.VoteColorPalette
 import io.github.brealorg.subshell.ui.VoteControlMode
 import io.github.brealorg.subshell.ui.commentAncestorIdsForTargets
 import io.github.brealorg.subshell.ui.commentSiblingBranchesToCollapse
-import io.github.brealorg.subshell.ui.decodeCommentVisitBaseline
-import io.github.brealorg.subshell.ui.encodeCommentVisitBaseline
 import io.github.brealorg.subshell.ui.knownCommentIds
 import io.github.brealorg.subshell.ui.knownMoreCommentIds
 import io.github.brealorg.subshell.ui.newCommentIds
@@ -2031,15 +2029,13 @@ fun PostScreen(
             if (kept != focusedLandingSpaceKeptPx) focusedLandingSpaceKeptPx = kept
         }
     }
-    val visitBaselineToken = rememberSaveable(
-        post.id,
-        state.postVisitId,
-        accountStableId,
-    ) {
-        encodeCommentVisitBaseline(state.commentVisitBaseline(accountStableId, post.id))
-    }
-    val visitBaseline = remember(visitBaselineToken) {
-        decodeCommentVisitBaseline(visitBaselineToken)
+    // COMMENTAUDIT01_THE_VISIT_BASELINE_IS_NOT_SAVED_STATE_V1 (review 2026-11-23): the baseline
+    // (up to 50 000 ids, ~390 000 characters in a megathread) was rememberSaveable state, which
+    // Android writes into the saved-state Bundle when the app goes to the background
+    // (TransactionTooLargeException). The state holds it per visit; a configuration change keeps
+    // it, a process death starts the visit from the stored history.
+    val visitBaseline = remember(post.id, state.postVisitId, accountStableId) {
+        state.commentVisitBaselineForVisit(accountStableId, post.id, state.postVisitId)
     }
     val currentCommentIds = remember(viewportSortedComments) {
         knownCommentIds(viewportSortedComments)
@@ -2059,7 +2055,14 @@ fun PostScreen(
     var manuallyCollapsedIdsToken by rememberSaveable(post.id, state.postVisitId) {
         mutableStateOf("")
     }
-    val visitCanBeRecorded = !authenticated || (liveStateMatches && !redditCommentsState.loading)
+    // COMMENTAUDIT01_A_VISIT_THAT_SHOWED_NO_THREAD_IS_NOT_RECORDED_V1 (review 2026-11-23): a load
+    // that failed with nothing on screen was recorded as "saw no comments", and the next visit
+    // marked the whole thread new.
+    val visitCanBeRecorded = !authenticated || (
+        liveStateMatches &&
+            !redditCommentsState.loading &&
+            !(redditCommentsState.failureKind != null && currentCommentIds.isEmpty())
+        )
     LaunchedEffect(
         accountStableId,
         post.id,
@@ -2902,6 +2905,17 @@ fun PostScreen(
     // failed nodes wait for Retry), one at a time.
     var threadFindLoads by remember(post.id, state.postVisitId, sort.name) { mutableIntStateOf(0) }
     var threadFindReported by remember(post.id, state.postVisitId, sort.name) { mutableStateOf(false) }
+    // COMMENTAUDIT01_A_REFUSED_LOAD_DOES_NOT_COUNT_AGAINST_THE_FIND_V1 (review 2026-11-23): a load
+    // counts once it started (its node is loading), not when it was asked for; 40 refused
+    // retries (~80 s) used to end the find with nothing loaded.
+    var threadFindAskedNodeId by remember(post.id, state.postVisitId, sort.name) { mutableStateOf<String?>(null) }
+    LaunchedEffect(redditCommentsState.loadingMoreNodeId) {
+        val loading = redditCommentsState.loadingMoreNodeId ?: return@LaunchedEffect
+        if (loading == threadFindAskedNodeId) {
+            threadFindLoads += 1
+            threadFindAskedNodeId = null
+        }
+    }
     LaunchedEffect(threadFindOpen, threadFindRequest) {
         if (threadFindOpen) {
             threadFindLoads = 0
@@ -2935,11 +2949,10 @@ fun PostScreen(
                 delay(THREAD_FIND_RATE_LIMIT_POLL_MS)
             }
             threadFindRateLimited = false
-            threadFindLoads += 1
+            threadFindAskedNodeId = node.id
             loadMore(node, false)
             // A started load changes threadFindLoadBusy and ends this effect.
             delay(THREAD_FIND_REFUSED_LOAD_RETRY_MS)
-            if (threadFindLoads >= THREAD_FIND_MAX_LOADS) return@LaunchedEffect
         }
     }
     val threadFindStillLoading = threadFindNextNode != null && (threadFindLoadBusy || !threadFindRateLimited)
@@ -2987,8 +3000,13 @@ fun PostScreen(
     }
     val threadFindMatchBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val threadFindActiveBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    // COMMENTAUDIT01_OP_ONLY_FIND_HIGHLIGHTS_ONLY_WHAT_IT_STEPS_TO_V1 (review 2026-11-23): with
+    // the OP chip on, a comment by someone else held the text but was no match.
+    val threadFindMatchIds = remember(threadFindMatches) { threadFindMatches.toHashSet() }
     val threadFindHighlight: (String) -> MarkdownHighlight? = { commentId ->
-        threadFindAppliedQuery.takeIf { query -> threadFindOpen && query.isNotBlank() }?.let { query ->
+        threadFindAppliedQuery.takeIf { query ->
+            threadFindOpen && query.isNotBlank() && (!threadFindOpOnly || commentId in threadFindMatchIds)
+        }?.let { query ->
             MarkdownHighlight(
                 query = query,
                 background = if (commentId == threadFindActiveId) {
@@ -3474,6 +3492,7 @@ fun PostScreen(
                                     voteColorPalette = state.voteColorPalette,
                                     voteControlMode = state.voteControlMode,
                                     darkTheme = isDarkScheme(),
+                                    accent = MaterialTheme.colorScheme.primary,
                                 ),
                                 rightAction = commentSwipeActionVisual(
                                     action = state.commentSwipeRightAction,
@@ -3486,6 +3505,7 @@ fun PostScreen(
                                     voteColorPalette = state.voteColorPalette,
                                     voteControlMode = state.voteControlMode,
                                     darkTheme = isDarkScheme(),
+                                    accent = MaterialTheme.colorScheme.primary,
                                 ),
                                 onLeft = {
                                     dispatchCommentSwipeAction(

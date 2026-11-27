@@ -283,7 +283,15 @@ class Recreate01ConfigurationChangeTest {
         composeRule.runOnIdle {
             rebuilt.synchronizePostVoteState(sending)
             assertEquals(1, rebuilt.effectivePostVote(postA))
-            rebuilt.synchronizePostVoteState(sending.copy(phase = PostVotePhase.FAILED))
+            // As the coordinator does, the failure carries its settlement (VOTEAUDIT01_A_VOTE_IS_SETTLED_ONCE_V1).
+            rebuilt.synchronizePostVoteState(
+                sending.copy(
+                    phase = PostVotePhase.FAILED,
+                    settlements = listOf(
+                        io.github.brealorg.subshell.data.account.PostVoteSettlement(1L, account.stableId, "t3_aaa111", 1, succeeded = false),
+                    ),
+                ),
+            )
             assertEquals(0, rebuilt.effectivePostVote(postA))
         }
     }

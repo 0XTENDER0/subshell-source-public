@@ -11,7 +11,7 @@ class Profile01a6AccountHistoryUiPolicyTest {
     @Test
     fun authenticatedOwnProfileUsesInlinePrivateHistoryDestinations() {
         assertEquals(
-            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading", "Following"),
             profileTabsForSession(
                 username = "brealorg",
                 activeAccountUsername = "BREALORG",
@@ -56,7 +56,7 @@ class Profile01a6AccountHistoryUiPolicyTest {
     @Test
     fun localOwnProfileUsesTheSameInlinePrivateBoundary() {
         assertEquals(
-            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading", "Following"),
             profileTabsForSession(
                 username = "root",
                 activeAccountUsername = "ROOT",

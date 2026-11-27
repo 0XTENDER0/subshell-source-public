@@ -54,6 +54,8 @@ internal class ReadLoaderRuntimeParts(
     // ISSUE230_PINNED_POSTS_FIRST_V1
     val redditCommunityPinnedPostsLoader: AuthenticatedRedditCommunityPinnedPostsLoader?,
     val redditCommunityNewPostsLoader: AuthenticatedRedditCommunityNewPostsLoader?,
+    // ISSUE319_A_RANDOM_COMMUNITY_IS_DRAWN_FROM_SEVERAL_SOURCES_V1
+    val redditRandomCommunityLoader: RandomCommunitySource? = null,
 )
 
 /**
@@ -175,6 +177,14 @@ internal fun readLoaderRuntimeParts(
             accountCoordinator = coordinator,
         ),
         redditCommunityPinnedPostsLoader = RedditCommunityPinnedPostsLoader(
+            callFactory = callFactory,
+            endpoint = NetworkEndpoint.https(RedditOAuth.apiEndpoint),
+            userAgent = selected.userAgent,
+            configuration = configuration,
+            accountCoordinator = coordinator,
+        ),
+        // ISSUE319_A_RANDOM_COMMUNITY_IS_DRAWN_FROM_SEVERAL_SOURCES_V1
+        redditRandomCommunityLoader = io.github.brealorg.subshell.data.auth.reddit.RedditRandomCommunityLoader(
             callFactory = callFactory,
             endpoint = NetworkEndpoint.https(RedditOAuth.apiEndpoint),
             userAgent = selected.userAgent,

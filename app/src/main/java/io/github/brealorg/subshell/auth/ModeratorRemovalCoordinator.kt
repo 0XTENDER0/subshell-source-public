@@ -63,9 +63,16 @@ internal class ModeratorRemovalCoordinator(
             )
             return
         }
+        val current = mutableUiState.value
+        // MODAUDIT01_REOPEN_KEEPS_A_TEAM_WRITE_IN_FLIGHT_V1 (code review 2026-11-24), as
+        // LOW10_REOPEN_KEEPS_AN_INVITE_IN_FLIGHT_V1: while the write runs (it holds
+        // mutationMutex) the reopened dialog shows it running, and its result lands as usual.
+        if (current.matches(account, community, username) && mutationMutex.isLocked) {
+            mutableUiState.value = current.copy(visible = true)
+            return
+        }
         if (pendingAuthorizationRequest != null) capability?.cancelPendingAuthorization()
         pendingAuthorizationRequest = null
-        val current = mutableUiState.value
         mutableUiState.value = if (current.matches(account, community, username)) {
             current.copy(
                 visible = true,
@@ -246,6 +253,10 @@ internal class ModeratorRemovalCoordinator(
                 clientMode = configuredClientMode,
                 freshAccountSession = true,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = mutableUiState.value.copy(
@@ -270,7 +281,7 @@ internal class ModeratorRemovalCoordinator(
 
     suspend fun handleCallbackResultTokenIfOwned(resultToken: String): Boolean {
         val configuredCapability = capability ?: return false
-        if (pendingAuthorizationRequest == null) return false
+        if (pendingAuthorizationRequest == null) return dropUnownedTeamCallback(resultToken)
         if (resultToken == AUTH_CALLBACK_CANCELLED_TOKEN) {
             configuredCapability.cancelPendingAuthorization()
             pendingAuthorizationRequest = null
@@ -288,7 +299,7 @@ internal class ModeratorRemovalCoordinator(
 
     suspend fun resumeStoredAuthorizationIfPresent(): Boolean {
         val configuredCapability = capability ?: return false
-        if (pendingAuthorizationRequest == null) return false
+        if (pendingAuthorizationRequest == null) return dropUnownedTeamCallback(resultToken = null)
         return when {
             configuredCapability.hasStoredCallback() -> {
                 completeAuthorization()
@@ -297,6 +308,21 @@ internal class ModeratorRemovalCoordinator(
             configuredCapability.hasPendingAuthorization() -> true
             else -> false
         }
+    }
+
+    /**
+     * MODAUDIT01_AN_UNOWNED_MODERATOR_TEAM_CALLBACK_IS_DROPPED_V1 (code review 2026-11-24): the
+     * invite, permission and removal coordinators share the MODERATION_TEAM capability and claim
+     * a callback only while their in-memory request is set; after a process death none is, and
+     * the stored callback stayed for the next authorization to trip over. This coordinator is
+     * asked last (ModerationViewModel), so a callback nobody claimed is dropped here, as the log
+     * and user management do (LOW8).
+     */
+    private fun dropUnownedTeamCallback(resultToken: String?): Boolean {
+        val configuredCapability = capability ?: return false
+        if (resultToken != AUTH_CALLBACK_CANCELLED_TOKEN && !configuredCapability.hasStoredCallback()) return false
+        configuredCapability.cancelPendingAuthorization()
+        return true
     }
 
     fun accountChanged(accountStableId: String) {
@@ -317,7 +343,7 @@ internal class ModeratorRemovalCoordinator(
         pendingAuthorizationRequest = null
         mutableUiState.value = mutableUiState.value.copy(
             visible = false,
-            removing = false,
+            removing = mutableUiState.value.removing && mutationMutex.isLocked,
             authorizing = false,
             authorizationRequired = false,
             authorizationReady = false,

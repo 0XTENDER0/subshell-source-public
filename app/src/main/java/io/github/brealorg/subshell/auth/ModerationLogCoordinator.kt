@@ -176,6 +176,10 @@ internal class ModerationLogCoordinator(
                 clientMode = clientMode,
                 freshAccountSession = true,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            capability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             capability.cancelPendingAuthorization()
             mutableUiState.value = mutableUiState.value.copy(

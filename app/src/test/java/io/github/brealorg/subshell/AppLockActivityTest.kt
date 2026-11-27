@@ -117,8 +117,30 @@ class AppLockActivityTest {
         composeRule.onNodeWithText("Connect subshell to Reddit").assertIsDisplayed()
     }
 
+    // APPLOCKAUDIT01_ONLY_A_TRIP_THAT_COMES_BACK_IS_EXEMPT_V1 (code review 2026-11-25, owner): a
+    // trip Subshell waits to come back from (a picker) does not lock; a link in the browser leaves
+    // the app like Home does (before, every start was exempt for ten minutes).
     @Test
     fun onImmediatelyLocksWhenLeavingButNotForATripSubshellStarted() {
+        awaitLockScreen()
+        composeRule.runOnIdle { controller().unlock() }
+        val scenario = composeRule.activityRule.scenario
+
+        composeRule.runOnIdle {
+            @Suppress("DEPRECATION")
+            composeRule.activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), 42)
+        }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitForIdle()
+        assertFalse(controller().locked)
+
+        scenario.moveToState(Lifecycle.State.CREATED)
+        assertTrue(controller().locked)
+    }
+
+    @Test
+    fun onImmediatelyLocksAfterALinkInTheBrowser() {
         awaitLockScreen()
         composeRule.runOnIdle { controller().unlock() }
         val scenario = composeRule.activityRule.scenario
@@ -127,11 +149,7 @@ class AppLockActivityTest {
             composeRule.activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")))
         }
         scenario.moveToState(Lifecycle.State.CREATED)
-        scenario.moveToState(Lifecycle.State.RESUMED)
-        composeRule.waitForIdle()
-        assertFalse(controller().locked)
 
-        scenario.moveToState(Lifecycle.State.CREATED)
         assertTrue(controller().locked)
     }
 

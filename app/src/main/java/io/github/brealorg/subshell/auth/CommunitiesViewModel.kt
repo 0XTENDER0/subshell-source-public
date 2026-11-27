@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.auth
 
+import io.github.brealorg.subshell.data.account.normalizeCommunityMembershipNameOrNull
 import io.github.brealorg.subshell.data.account.RedditCommunityPinnedPostsUiState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -59,7 +60,13 @@ internal class CommunitiesViewModel internal constructor(
     // quarantine opt-in live in CommunityAccessCoordinator.
     private val communityAccessCoordinator = CommunityAccessCoordinator(
         accessService = runtime.communityAccessService,
-        discoveryLoader = runtime.redditCommunityDiscoveryLoader,
+        randomSource = runtime.redditRandomCommunityLoader,
+        randomHistory = RandomCommunityHistoryStore({
+            io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.named(
+                shared.application,
+                io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.DEVICE_PREFERENCES_NAME,
+            )
+        }),
         activeAccountId = { runtime.accountSessionDirectory?.snapshot()?.activeAccountId },
     )
     suspend fun readNsfwAccountPreferences(account: String): io.github.brealorg.subshell.data.account.NsfwPreferencesResult =
@@ -67,21 +74,37 @@ internal class CommunitiesViewModel internal constructor(
     // REDDITCHECK01_CHECK_REDDIT_ACCESS_V1
     suspend fun checkRedditAccess(account: String): io.github.brealorg.subshell.data.account.RedditAccessCheckResult =
         communityAccessCoordinator.checkRedditAccess(account)
-    suspend fun randomNsfwCommunity(account: String): io.github.brealorg.subshell.model.RandomNsfwCommunityPick =
-        communityAccessCoordinator.randomNsfwCommunity(account).also { pick ->
-            if (pick is io.github.brealorg.subshell.model.RandomNsfwCommunityPick.NoneOffered) {
+    // ISSUE319_A_RANDOM_COMMUNITY_IS_REALLY_RANDOM_V1
+    suspend fun randomCommunity(
+        account: String,
+        kind: io.github.brealorg.subshell.model.RandomCommunityKind,
+        isExcluded: (String) -> Boolean,
+    ): io.github.brealorg.subshell.model.RandomCommunityPick =
+        communityAccessCoordinator.randomCommunity(account, kind, isExcluded).also { pick ->
+            if (
+                kind == io.github.brealorg.subshell.model.RandomCommunityKind.NSFW &&
+                pick is io.github.brealorg.subshell.model.RandomCommunityPick.NoneOffered
+            ) {
                 recordNsfwCommunitiesNoneOffered(account, pick)
             }
         }
 
+    fun prefillRandomCommunity(
+        account: String,
+        kind: io.github.brealorg.subshell.model.RandomCommunityKind,
+        isExcluded: (String) -> Boolean,
+    ) {
+        viewModelScope.launch { communityAccessCoordinator.prefillRandomCommunity(account, kind, isExcluded) }
+    }
+
     // ISSUE263_NO_NSFW_COMMUNITY_OFFERED_IS_RECORDED_V1 (#263): Reddit offering
     // no NSFW community depends on the account (and maybe its client or
-    // region), so the diagnostics log keeps how many communities each read
+    // region), so the diagnostics log keeps how many communities the reads
     // returned and the account's own NSFW preferences, read after the notice
     // shows. Counts and booleans only, no names.
     private fun recordNsfwCommunitiesNoneOffered(
         account: String,
-        pick: io.github.brealorg.subshell.model.RandomNsfwCommunityPick.NoneOffered,
+        pick: io.github.brealorg.subshell.model.RandomCommunityPick.NoneOffered,
     ) {
         viewModelScope.launch {
             val preferences = (
@@ -91,8 +114,11 @@ internal class CommunitiesViewModel internal constructor(
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 io.github.brealorg.subshell.data.diagnostics.DiagnosticEventStore(shared.application)
                     .recordNsfwCommunitiesNoneOffered(
-                        popularCommunities = pick.popularCommunities,
-                        searchedCommunities = pick.searchedCommunities,
+                        // ISSUE319: Popular is not read any more (it offers no NSFW
+                        // community); what the picker's reads returned is the
+                        // searched count, so the event and older logs read the same.
+                        popularCommunities = 0,
+                        searchedCommunities = pick.communitiesRead,
                         accountOver18 = preferences?.over18,
                         accountSearchOver18 = preferences?.searchIncludeOver18,
                     )
@@ -114,7 +140,9 @@ internal class CommunitiesViewModel internal constructor(
         writeClientMode = runtime.customFeedWriteClientMode,
         scope = viewModelScope,
     )
-    private var communityMembershipReconciliationJob: Job? = null
+    // COMMUNITYAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_THE_NEXT_COMMUNITY_V1: one read back per
+    // community; another community's write no longer ends it.
+    private val communityMembershipReconciliationJobs = mutableMapOf<String, Job>()
     // SUBSHELL_COMMUNITYDISCOVERY01_COORDINATOR_V1 / COMMUNITYINFO01: the
     // discovery/people-search and community-info reads live in their
     // coordinators.
@@ -251,6 +279,9 @@ internal class CommunitiesViewModel internal constructor(
     fun loadRedditMentionSearch(accountStableId: String, query: String) =
         communityDiscoveryCoordinator.loadRedditMentionSearch(accountStableId, query)
 
+    fun loadRedditPeopleSuggestions(accountStableId: String, query: String) =
+        communityDiscoveryCoordinator.loadRedditPeopleSuggestions(accountStableId, query)
+
     // ISSUE230_PINNED_POSTS_FIRST_V1
     val redditCommunityPinnedPostsUiState: StateFlow<RedditCommunityPinnedPostsUiState> =
         communityPinnedPostsCoordinator.uiState
@@ -299,7 +330,7 @@ internal class CommunitiesViewModel internal constructor(
         communityName: String,
         action: CommunityMembershipAction,
     ) {
-        communityMembershipReconciliationJob?.cancel()
+        communityMembershipReconciliationJobs.remove(reconciliationKey(accountStableId, communityName))?.cancel()
         viewModelScope.launch {
             communityMembershipCoordinator.update(
                 CommunityMembershipRequest(
@@ -314,49 +345,61 @@ internal class CommunitiesViewModel internal constructor(
     private fun scheduleCommunityMembershipReconciliation(
         request: CommunityMembershipRequest,
     ) {
-        communityMembershipReconciliationJob?.cancel()
-        communityMembershipReconciliationJob = viewModelScope.launch {
-            for (delayMs in COMMUNITY_MEMBERSHIP_RECONCILIATION_DELAYS_MS) {
-                if (delayMs > 0L) delay(delayMs)
-                val current = communityMembershipCoordinator.uiState.value
-                val pending = current.matches(
-                    request.accountStableId,
-                    request.communityName,
-                ) && (
-                    current.phase == CommunityMembershipPhase.SUCCEEDED ||
-                        (
-                            current.phase == CommunityMembershipPhase.FAILED &&
-                                current.failureKind ==
-                                CommunityMembershipFailureKind.OUTCOME_UNKNOWN
-                        )
-                )
-                if (!pending) return@launch
-                // MED2_MEMBERSHIP_RECONCILIATION_STOPS_ON_ACCOUNT_SWITCH_V1
-                // (OCB-403): after a switch the old account's refresh would
-                // cancel the new account's subscriptions load.
-                if (runtime.accountSessionDirectory?.snapshot()?.activeAccountId != request.accountStableId) {
-                    return@launch
-                }
-
-                loadRedditSubscriptions(
-                    accountStableId = request.accountStableId,
-                    forceRefresh = true,
-                )
-                redditSubscriptionsCoordinator.redditSubscriptionsJob?.join()
-
-                val reconciled = communityMembershipCoordinator.uiState.value
-                if (
-                    !reconciled.matches(
-                        request.accountStableId,
-                        request.communityName,
-                    ) ||
-                    reconciled.phase == CommunityMembershipPhase.IDLE
-                ) {
-                    return@launch
-                }
+        val key = reconciliationKey(request.accountStableId, request.communityName)
+        communityMembershipReconciliationJobs.remove(key)?.cancel()
+        lateinit var job: Job
+        job = viewModelScope.launch {
+            try {
+                reconcileCommunityMembership(request)
+            } finally {
+                if (communityMembershipReconciliationJobs[key] === job) communityMembershipReconciliationJobs.remove(key)
             }
-            communityMembershipCoordinator.reconciliationExhausted(request)
         }
+        communityMembershipReconciliationJobs[key] = job
+    }
+
+    private fun reconciliationKey(accountStableId: String, communityName: String): String =
+        accountStableId.trim() + "\u0000" +
+            (normalizeCommunityMembershipNameOrNull(communityName) ?: communityName.trim()).lowercase()
+
+    private suspend fun reconcileCommunityMembership(request: CommunityMembershipRequest) {
+        for (delayMs in COMMUNITY_MEMBERSHIP_RECONCILIATION_DELAYS_MS) {
+            if (delayMs > 0L) delay(delayMs)
+            val current = communityMembershipCoordinator.stateFor(
+                request.accountStableId,
+                request.communityName,
+            ) ?: return
+            val pending =
+                current.phase == CommunityMembershipPhase.SUCCEEDED ||
+                    (
+                        current.phase == CommunityMembershipPhase.FAILED &&
+                            current.failureKind ==
+                            CommunityMembershipFailureKind.OUTCOME_UNKNOWN
+                    )
+            if (!pending) return
+            // MED2_MEMBERSHIP_RECONCILIATION_STOPS_ON_ACCOUNT_SWITCH_V1
+            // (OCB-403): after a switch the old account's refresh would
+            // cancel the new account's subscriptions load.
+            if (runtime.accountSessionDirectory?.snapshot()?.activeAccountId != request.accountStableId) {
+                return
+            }
+
+            // COMMUNITYAUDIT01_A_READ_BACK_READS_AFTER_THE_WRITE_V1: a refresh already running read
+            // its list before the write.
+            redditSubscriptionsCoordinator.loadRedditSubscriptions(
+                accountStableId = request.accountStableId,
+                forceRefresh = true,
+                readAfterNow = true,
+            )
+            redditSubscriptionsCoordinator.redditSubscriptionsJob?.join()
+
+            val reconciled = communityMembershipCoordinator.stateFor(
+                request.accountStableId,
+                request.communityName,
+            )
+            if (reconciled == null || reconciled.phase == CommunityMembershipPhase.IDLE) return
+        }
+        communityMembershipCoordinator.reconciliationExhausted(request)
     }
 
     suspend fun beginCommunityMembershipAuthorization():
@@ -421,6 +464,7 @@ internal class CommunitiesViewModel internal constructor(
         val path = request.customFeedPath ?: return readBackRedditFavorites(request.accountStableId)
             ?.any { name -> name.equals(request.communityName, ignoreCase = true) }
         customFeedCoordinator.customFeedLoadJob?.join()
+        if (runtime.accountSessionDirectory?.snapshot()?.activeAccountId != request.accountStableId) return null
         customFeedCoordinator.loadCustomFeeds(request.accountStableId, forceRefresh = true)
         customFeedCoordinator.customFeedLoadJob?.join()
         val read = customFeedCoordinator.customFeedsUiState.value
@@ -432,7 +476,14 @@ internal class CommunitiesViewModel internal constructor(
 
     private suspend fun readBackRedditFavorites(accountStableId: String): Set<String>? {
         redditSubscriptionsCoordinator.redditSubscriptionsJob?.join()
-        redditSubscriptionsCoordinator.loadRedditSubscriptions(accountStableId, forceRefresh = true)
+        // COMMUNITYAUDIT01_A_FAVORITE_READ_BACK_STOPS_ON_ANOTHER_ACCOUNT_V1: a forced load for an
+        // account no longer active cancelled the active account's and replaced its list.
+        if (runtime.accountSessionDirectory?.snapshot()?.activeAccountId != accountStableId) return null
+        redditSubscriptionsCoordinator.loadRedditSubscriptions(
+            accountStableId,
+            forceRefresh = true,
+            readAfterNow = true,
+        )
         redditSubscriptionsCoordinator.redditSubscriptionsJob?.join()
         val read = redditSubscriptionsCoordinator.redditSubscriptionsUiState.value
         return read.favoriteCommunityNames.takeIf {
@@ -515,7 +566,7 @@ internal class CommunitiesViewModel internal constructor(
 
     override fun onCleared() {
         redditSubscriptionsCoordinator.cancelPending()
-        communityMembershipReconciliationJob?.cancel()
+        communityMembershipReconciliationJobs.values.forEach(Job::cancel)
         customFeedCoordinator.cancelPending()
         communityDiscoveryCoordinator.cancelPending()
         super.onCleared()

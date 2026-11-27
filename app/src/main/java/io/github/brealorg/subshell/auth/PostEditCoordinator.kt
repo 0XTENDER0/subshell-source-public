@@ -206,9 +206,19 @@ internal class PostEditCoordinator(
             PostEditPhase.AWAITING_CALLBACK,
         )
 
+    // WRITEAUDIT01_A_POST_EDIT_OR_DELETE_CALLBACK_AFTER_PROCESS_DEATH_IS_CONSUMED_V1 (review
+    // 2026-11-23): as LOW9 for comment deletes. After process death the request in memory is
+    // gone but the owner-bound record is not; the callback is completed (the session upgraded,
+    // the screen idle) or the record dropped on cancel, so it never blocks later authorizations.
+    private fun ownsStoredOrPendingAuthorization(): Boolean =
+        capability?.let { configured ->
+            configured.hasStoredCallback() || configured.hasPendingAuthorization()
+        } ?: false
+
     suspend fun handleCallbackResultTokenIfOwned(resultToken: String): Boolean {
-        if (!hasActiveAuthorizationRequest()) return false
+        if (!hasActiveAuthorizationRequest() && !ownsStoredOrPendingAuthorization()) return false
         if (resultToken == AUTH_CALLBACK_CANCELLED_TOKEN) {
+            capability?.cancelPendingAuthorization()
             cancelPendingAuthorization()
             return true
         }
@@ -232,7 +242,6 @@ internal class PostEditCoordinator(
     }
 
     suspend fun resumeStoredAuthorizationIfPresent(): Boolean {
-        if (!hasActiveAuthorizationRequest()) return false
         val configuredCapability = capability ?: return false
         return when {
             configuredCapability.hasStoredCallback() -> {

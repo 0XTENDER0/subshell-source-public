@@ -119,7 +119,7 @@ internal object UpdateInstallCoordinator {
         abandonLeftoverSessions(appContext)
         mutableState.value = UpdateInstallState.Downloading(release.versionCode, 0L, -1L)
         job = scope.launch {
-            val dir = File(appContext.noBackupFilesDir, "update")
+            val dir = File(appContext.noBackupFilesDir, UPDATE_COPY_DIRECTORY)
             val target = File(dir, "update-${release.versionName}.apk")
             var handedOver = false
             try {
@@ -157,16 +157,17 @@ internal object UpdateInstallCoordinator {
     }
 
     /** What Android's installer answered (UpdateInstallResultReceiver). */
+    /** Returns false when this process knows no install (Android started it for the answer). */
     @Synchronized
-    fun installerAnswered(status: Int, prompt: Intent? = null, answeredSession: Int? = null) {
-        val current = mutableState.value as? UpdateInstallState.Installing ?: return
+    fun installerAnswered(status: Int, prompt: Intent? = null, answeredSession: Int? = null): Boolean {
+        val current = mutableState.value as? UpdateInstallState.Installing ?: return false
         // ISSUE57_A_LATE_ANSWER_FOR_ANOTHER_SESSION_IS_DROPPED_V1: an answer for a
         // session we abandoned, or for one that is not the current one, is not
         // about this update.
         if (answeredSession != null) {
-            if (answeredSession in abandonedSessions) return
+            if (answeredSession in abandonedSessions) return true
             val own = sessionId
-            if (own != null && own != answeredSession) return
+            if (own != null && own != answeredSession) return true
         }
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             if (prompt != null) {
@@ -174,7 +175,7 @@ internal object UpdateInstallCoordinator {
                 confirmationShown = false
             }
             mutableState.value = current.copy(waitingForYou = confirmation != null)
-            return
+            return true
         }
         clearSession()
         discardKeptApk()
@@ -182,6 +183,7 @@ internal object UpdateInstallCoordinator {
             PackageInstaller.STATUS_SUCCESS -> UpdateInstallState.Idle
             else -> UpdateInstallState.Failed(current.versionCode, updateInstallFailureMessage(status))
         }
+        return true
     }
 
     /**
@@ -262,6 +264,17 @@ internal object UpdateInstallCoordinator {
     }
 }
 
+/**
+ * APPLOCKAUDIT01_A_FINISHED_UPDATE_LEAVES_NO_COPY_V1 (code review 2026-11-25): a successful update
+ * replaces the running app, so the old process never hears STATUS_SUCCESS and the kept copy
+ * (8.5 MB) stayed in no-backup storage until the next update. The new version removes it.
+ */
+internal fun discardUpdateCopies(context: Context) {
+    File(context.applicationContext.noBackupFilesDir, UPDATE_COPY_DIRECTORY).listFiles()?.forEach { it.delete() }
+}
+
+internal const val UPDATE_COPY_DIRECTORY = "update"
+
 internal val UPDATE_INSTALL_NOT_STARTED: UiText = UiText.Resource(io.github.brealorg.subshell.R.string.update_install_not_started)
 
 internal fun updateInstallFailureMessage(status: Int): UiText = when (status) {
@@ -315,7 +328,15 @@ internal class UpdateInstallResultReceiver : BroadcastReceiver() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            UpdateInstallCoordinator.installerAnswered(status, confirm, answered)
+            if (!UpdateInstallCoordinator.installerAnswered(status, confirm, answered)) {
+                // APPLOCKAUDIT01_A_CONFIRMATION_AFTER_A_PROCESS_DEATH_IS_NOTIFIED_V1 (code review
+                // 2026-11-25): Android killed subshell while the install was being prepared or
+                // waited, and started it again only for this answer; this process knows no install,
+                // so Android's question was dropped and the session stayed waiting. A notification
+                // opens it.
+                if (confirm != null) UpdateNotificationCenter.postConfirmation(context, confirm)
+                return
+            }
             // Works while subshell is in front; from the background Android may
             // drop it without a word, and Settings › Updates shows it on return.
             val opened = UpdateInstallCoordinator.showConfirmation(context)

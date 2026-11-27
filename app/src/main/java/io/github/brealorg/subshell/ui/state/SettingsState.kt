@@ -54,6 +54,7 @@ import io.github.brealorg.subshell.ui.theme.ThemeMode
 internal class SettingsState(
     initialThemeMode: ThemeMode,
     initialDynamicColor: Boolean,
+    initialThemePalette: io.github.brealorg.subshell.ui.theme.ThemePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(),
     initialPureBlackDarkTheme: Boolean,
     initialAppTextScale: AppTextScale,
     initialAppUiScale: AppUiScale,
@@ -98,8 +99,8 @@ internal class SettingsState(
     initialFilteredPostsSummary: Boolean = false,
     initialSavedSearchesEnabled: Boolean = false,
     initialScrollPositionIndicator: Boolean = false,
-    initialRandomNsfwCommunityPlacement: io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement =
-        io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.OFF,
+    initialRandomCommunityPlacement: io.github.brealorg.subshell.ui.RandomCommunityPlacement =
+        io.github.brealorg.subshell.ui.RandomCommunityPlacement.OFF,
     initialPinnedPostsPresentation: io.github.brealorg.subshell.ui.PinnedPostsPresentation =
         io.github.brealorg.subshell.ui.PinnedPostsPresentation.CARDS,
     initialResumeFeedPosition: Boolean = false,
@@ -133,7 +134,6 @@ internal class SettingsState(
     initialPlaybackOptionsPlacement: PlaybackOptionsPlacement,
     initialVideoSubtitleDefault: VideoSubtitleDefault,
     initialVideoAudioDefault: VideoAudioDefault,
-    initialVideoSpeedControls: Boolean,
     initialVideoDoubleTapSeek: Boolean,
     initialVideoHoldForDoubleSpeed: Boolean,
     initialVideoPinchToZoom: Boolean,
@@ -150,6 +150,8 @@ internal class SettingsState(
     var settingsQuery by mutableStateOf("")
     var themeMode by mutableStateOf(initialThemeMode)
     var dynamicColor by mutableStateOf(initialDynamicColor)
+    var themePalette by mutableStateOf(initialThemePalette)
+        internal set
     var pureBlackDarkTheme by mutableStateOf(initialPureBlackDarkTheme)
     var appTextScale by mutableStateOf(initialAppTextScale)
     var appUiScale by mutableStateOf(initialAppUiScale)
@@ -223,7 +225,7 @@ internal class SettingsState(
         internal set
     var scrollPositionIndicator by mutableStateOf(initialScrollPositionIndicator)
         internal set
-    var randomNsfwCommunityPlacement by mutableStateOf(initialRandomNsfwCommunityPlacement)
+    var randomCommunityPlacement by mutableStateOf(initialRandomCommunityPlacement)
         internal set
     var pinnedPostsPresentation by mutableStateOf(initialPinnedPostsPresentation)
         internal set
@@ -272,7 +274,6 @@ internal class SettingsState(
     var playbackOptionsPlacement by mutableStateOf(initialPlaybackOptionsPlacement)
     var videoSubtitleDefault by mutableStateOf(initialVideoSubtitleDefault)
     var videoAudioDefault by mutableStateOf(initialVideoAudioDefault)
-    var videoSpeedControls by mutableStateOf(initialVideoSpeedControls)
     var videoDoubleTapSeek by mutableStateOf(initialVideoDoubleTapSeek)
     var videoHoldForDoubleSpeed by mutableStateOf(initialVideoHoldForDoubleSpeed)
     var videoPinchToZoom by mutableStateOf(initialVideoPinchToZoom)
@@ -482,6 +483,14 @@ internal class SettingsState(
         persistPreference(SubshellSettings.DYNAMIC_COLOR, enabled.toString())
     }
 
+    /** ISSUE317: a basic colour, style or contrast; the three are stored apart. */
+    fun updateThemePalette(palette: io.github.brealorg.subshell.ui.theme.ThemePalette) {
+        themePalette = palette
+        persistPreference(SubshellSettings.THEME_COLOUR, palette.colour.name)
+        persistPreference(SubshellSettings.THEME_STYLE, palette.style.name)
+        persistPreference(SubshellSettings.THEME_CONTRAST, palette.contrast.name)
+    }
+
     fun updatePureBlackDarkTheme(enabled: Boolean) {
         pureBlackDarkTheme = enabled
         persistPreference(SubshellSettings.PURE_BLACK_DARK_THEME, enabled.toString())
@@ -537,9 +546,9 @@ internal class SettingsState(
         persistPreference(SubshellSettings.SCROLL_POSITION_INDICATOR, enabled.toString())
     }
 
-    fun updateRandomNsfwCommunityPlacement(placement: io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement) {
-        randomNsfwCommunityPlacement = placement
-        persistPreference(SubshellSettings.RANDOM_NSFW_COMMUNITY_PLACEMENT, placement.name)
+    fun updateRandomCommunityPlacement(placement: io.github.brealorg.subshell.ui.RandomCommunityPlacement) {
+        randomCommunityPlacement = placement
+        persistPreference(SubshellSettings.RANDOM_COMMUNITY_PLACEMENT, placement.name)
     }
 
     fun updatePinnedPostsPresentation(presentation: io.github.brealorg.subshell.ui.PinnedPostsPresentation) {
@@ -653,11 +662,6 @@ internal class SettingsState(
     fun updateMobileVideoQuality(value: VideoQuality) {
         mobileVideoQuality = value
         persistPreference(SubshellSettings.VIDEO_QUALITY_MOBILE, value.name)
-    }
-
-    fun updateVideoSpeedControls(enabled: Boolean) {
-        videoSpeedControls = enabled
-        persistPreference(SubshellSettings.VIDEO_SPEED_CONTROLS, enabled.toString())
     }
 
     fun updateVideoDoubleTapSeek(enabled: Boolean) {

@@ -9,10 +9,11 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityInfoRes
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityInfoSection
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityInfoSectionFailure
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityInfoTarget
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.LocalFailureKind
 import io.github.brealorg.subshell.data.error.failureDetailsOrNull
@@ -37,7 +38,7 @@ internal class RedditCommunityInfoLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AuthenticatedRedditCommunityInfoLoader {
@@ -49,8 +50,7 @@ internal class RedditCommunityInfoLoader(
     ): AuthenticatedRedditCommunityInfoResult = withContext(ioDispatcher) {
         loadMutex.withLock {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes
+                !configuration.isLiveCoreReadConfiguration()
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommunityInfoFailureKind.CLIENT_CONFIGURATION,
@@ -96,9 +96,7 @@ internal class RedditCommunityInfoLoader(
             }
 
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommunityInfoFailureKind.CLIENT_CONFIGURATION,

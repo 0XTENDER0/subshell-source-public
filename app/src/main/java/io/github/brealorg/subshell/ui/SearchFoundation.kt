@@ -631,9 +631,17 @@ private fun RedditTarget.toSearchDirectAction(): SearchDirectAction = when (this
         target = this,
         title = UiText.Resource(R.string.search_direct_open_user, username),
         subtitle = tab?.let {
+            // SEARCHAUDIT01_SEARCH_TEXTS_ARE_RESOURCES_V1: the tab's shown name, not the enum's.
             UiText.Resource(
                 R.string.search_direct_user_profile_tab,
-                it.name.lowercase().replaceFirstChar(Char::uppercase),
+                UiText.Resource(
+                    when (it) {
+                        UserProfileLinkTab.POSTS -> R.string.scr_profile_tab_posts
+                        UserProfileLinkTab.COMMENTS -> R.string.scr_profile_tab_comments
+                        UserProfileLinkTab.SAVED -> R.string.scr_profile_tab_saved
+                        UserProfileLinkTab.UPVOTED -> R.string.scr_profile_tab_upvotes
+                    },
+                ),
             )
         } ?: UiText.Resource(R.string.search_direct_user_profile),
     )

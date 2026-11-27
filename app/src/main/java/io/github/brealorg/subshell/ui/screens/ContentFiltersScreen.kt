@@ -61,8 +61,12 @@ fun ContentFiltersScreen(
     onRemove: (ContentFilterType, String, String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    // ISSUE318: the topic filter, beside the types; null leaves it out.
+    topicActions: TopicFilterActions? = null,
+    joinedCommunities: Set<String> = emptySet(),
 ) {
     var selectedType by rememberSaveable { mutableStateOf<ContentFilterType?>(null) }
+    var topicsVisible by rememberSaveable { mutableStateOf(false) }
     var activeFiltersVisible by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
@@ -71,6 +75,7 @@ fun ContentFiltersScreen(
     fun navigateUp() {
         when {
             activeFiltersVisible -> activeFiltersVisible = false
+            topicsVisible -> topicsVisible = false
             selectedType != null -> {
                 selectedType = null
                 draft = ""
@@ -83,7 +88,7 @@ fun ContentFiltersScreen(
     // ISSUE249_IN_SCREEN_PAGES_FOLLOW_THE_BACK_GESTURE_V1: a filter list or
     // type follows the back gesture back to the level above.
     val pageBack = rememberPredictiveBackPage(
-        enabled = activeFiltersVisible || selectedType != null,
+        enabled = activeFiltersVisible || topicsVisible || selectedType != null,
         onBack = ::navigateUp,
     )
 
@@ -99,6 +104,7 @@ fun ContentFiltersScreen(
                 Text(
                     when {
                         activeFiltersVisible -> stringResource(R.string.all_active_filters)
+                        topicsVisible -> stringResource(R.string.topic_filter_title)
                         selectedType != null -> selectedType?.let { stringResource(it.labelRes) }.orEmpty()
                         else -> stringResource(R.string.all_content_filters)
                     },
@@ -116,6 +122,13 @@ fun ContentFiltersScreen(
             activeFiltersVisible -> ActiveFiltersContent(
                 filters = filters,
                 onRemove = onRemove,
+                onRemoveTopic = topicActions?.onRemove,
+            )
+
+            topicsVisible && topicActions != null -> TopicFilterEditor(
+                filters = filters,
+                joined = joinedCommunities,
+                actions = topicActions,
             )
 
             selectedType != null -> ContentFilterEditor(
@@ -132,6 +145,7 @@ fun ContentFiltersScreen(
             else -> ContentFilterOverview(
                 filters = filters,
                 onOpenActiveFilters = { activeFiltersVisible = true },
+                onOpenTopics = topicActions?.let { { topicsVisible = true } },
                 onOpenType = { type ->
                     selectedType = type
                     draft = ""
@@ -147,6 +161,7 @@ private fun ContentFilterOverview(
     filters: ContentFilters,
     onOpenActiveFilters: () -> Unit,
     onOpenType: (ContentFilterType) -> Unit,
+    onOpenTopics: (() -> Unit)? = null,
 ) {
     val hasActiveFilters = filters.size > 0
 
@@ -221,6 +236,17 @@ private fun ContentFilterOverview(
                 onClick = { onOpenType(type) },
             )
         }
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1
+        if (onOpenTopics != null) {
+            item("topics") {
+                FilterRow(
+                    title = stringResource(R.string.topic_filter_title),
+                    description = stringResource(R.string.topic_filter_row_description),
+                    activeCount = filters.topics.size,
+                    onClick = onOpenTopics,
+                )
+            }
+        }
     }
 }
 
@@ -229,11 +255,19 @@ private fun ContentFilterTypeRow(
     type: ContentFilterType,
     activeCount: Int,
     onClick: () -> Unit,
+) = FilterRow(stringResource(type.labelRes), stringResource(type.descriptionRes), activeCount, onClick)
+
+@Composable
+private fun FilterRow(
+    title: String,
+    description: String,
+    activeCount: Int,
+    onClick: () -> Unit,
 ) {
     // M3225_SETTINGS_ROWS_ARE_LIST_ITEMS_V1
     SettingsListItem(
-        title = stringResource(type.labelRes),
-        description = stringResource(type.descriptionRes),
+        title = title,
+        description = description,
         modifier = Modifier
             .settingsRowBleed()
             .clickable(onClick = onClick),
@@ -258,6 +292,7 @@ private fun ContentFilterTypeRow(
 private fun ActiveFiltersContent(
     filters: ContentFilters,
     onRemove: (ContentFilterType, String, String?) -> Unit,
+    onRemoveTopic: ((String) -> Unit)? = null,
 ) {
     val activeTypes = ContentFilterType.entries.filter { type ->
         filterEntryViews(filters, type).isNotEmpty()
@@ -275,7 +310,7 @@ private fun ActiveFiltersContent(
             )
         }
 
-        if (activeTypes.isEmpty()) {
+        if (activeTypes.isEmpty() && filters.topics.isEmpty()) {
             item("active-empty") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -311,6 +346,19 @@ private fun ActiveFiltersContent(
                     entry = entry,
                     onRemove = { onRemove(type, entry.value, entry.community) },
                 )
+            }
+        }
+        // ISSUE318: topics count among the active filters, so they are listed too.
+        if (filters.topics.isNotEmpty() && onRemoveTopic != null) {
+            item("active-title-topics") {
+                Text(
+                    "${stringResource(R.string.topic_filter_title)} · ${filters.topics.size}",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                )
+            }
+            items(filters.topics.sorted(), key = { "active-topic:$it" }) { topic ->
+                ContentFilterEntryRow(entry = ContentFilterEntryView(topic), onRemove = { onRemoveTopic(topic) })
             }
         }
     }

@@ -57,7 +57,20 @@ internal class DirectChatReactionPresentationCache(
     private val json: Json,
     private val currentTimeMillis: () -> Long = System::currentTimeMillis,
 ) {
+    // INBOXAUDIT01_THE_REACTION_CACHE_IS_READ_OFF_THE_MAIN_THREAD_V1 (code review 2026-11-24): a
+    // save reads, merges and writes one key; the reaction probe and an accepted reaction save from
+    // different threads, so one merge could overwrite the other. One lock per cache.
+    private val lock = Any()
+
     fun load(
+        accountStableId: String,
+        inboxItemId: String,
+        participantUsername: String,
+    ): DirectChatReactionPresentationSnapshot? = synchronized(lock) {
+        loadLocked(accountStableId, inboxItemId, participantUsername)
+    }
+
+    private fun loadLocked(
         accountStableId: String,
         inboxItemId: String,
         participantUsername: String,
@@ -104,6 +117,16 @@ internal class DirectChatReactionPresentationCache(
     }
 
     fun save(
+        accountStableId: String,
+        inboxItemId: String,
+        participantUsername: String,
+        messages: List<MessageBubble>,
+        reactions: List<DirectChatReaction>,
+    ) = synchronized(lock) {
+        saveLocked(accountStableId, inboxItemId, participantUsername, messages, reactions)
+    }
+
+    private fun saveLocked(
         accountStableId: String,
         inboxItemId: String,
         participantUsername: String,

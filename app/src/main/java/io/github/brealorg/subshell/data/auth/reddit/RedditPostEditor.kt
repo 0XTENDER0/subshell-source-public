@@ -121,7 +121,9 @@ internal class ConfiguredRedditPostEditor(
                     AuthenticatedPostEditResult.Edited(
                         accountStableId = normalized.accountStableId,
                         postFullname = normalized.postFullname,
-                        text = normalized.text,
+                        // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1: as Reddit stored it.
+                        text = (dataSource.readBack(normalized.postFullname) as? RedditPostEditReadback.Body)
+                            ?.text ?: normalized.text,
                         metadata = result.metadata,
                     )
 
@@ -276,7 +278,8 @@ internal class ConfiguredRedditPostEditor(
                 return AuthenticatedPostEditResult.Edited(
                     accountStableId = normalized.accountStableId,
                     postFullname = normalized.postFullname,
-                    text = normalized.text,
+                    // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1
+                    text = readBack.text,
                     metadata = readBack.metadata,
                 )
             }

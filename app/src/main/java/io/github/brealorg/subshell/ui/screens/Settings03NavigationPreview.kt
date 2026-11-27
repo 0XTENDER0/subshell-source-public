@@ -316,6 +316,7 @@ private fun NavigationSwipePreviewSnapshot(
                 voteColorPalette = voteColorPalette,
                 voteControlMode = voteControlMode,
                 darkTheme = isDarkScheme(),
+                accent = MaterialTheme.colorScheme.primary,
             )
         else -> return
     }
@@ -339,6 +340,7 @@ private fun NavigationSwipePreviewSnapshot(
                 voteColorPalette = voteColorPalette,
                 voteControlMode = voteControlMode,
                 darkTheme = isDarkScheme(),
+                accent = MaterialTheme.colorScheme.primary,
             )
     }
 

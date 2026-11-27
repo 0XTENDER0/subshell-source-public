@@ -45,8 +45,12 @@ class Mute01A1PresentationPolicyTest {
 
         assertTrue(projection >= 0)
         assertTrue(lazyItems > projection)
-        assertTrue(source.contains("state.millisUntilNextCommunityMuteExpiry()"))
-        assertTrue(source.contains("state.refreshCommunityMuteClock()"))
+        // COMMUNITYAUDIT01_AN_EXPIRED_MUTE_ENDS_ON_RETURN_V1: Home's expiry refresh is the shared
+        // effect, which also reads the clock again on every return.
+        assertTrue(source.contains("CommunityMuteClockEffect(state)"))
+        val effect = source("ui/app/CommunityMuteClock.kt")
+        assertTrue(effect.contains("state.millisUntilNextCommunityMuteExpiry()"))
+        assertTrue(effect.contains("state.refreshCommunityMuteClock()"))
         assertTrue(source.contains("Muted communities fill this page"))
     }
 
