@@ -194,6 +194,15 @@
         <receiver
             android:name=".inbox.InboxReplyReceiver"
             android:exported="false" />
+        <!-- SEC320_THE_WIDGET_NEVER_CARRIES_THE_LAUNCH_KEY_V1: an Inbox widget row lands here
+             without the notification launch key; Glance starts it with Subshell's identity. -->
+        <activity
+            android:name=".widget.InboxWidgetItemLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- ISSUE267_INBOX_AND_POSTS_WIDGETS_V1: the launcher binds the widgets. -->
         <receiver
             android:name=".widget.InboxWidgetReceiver"

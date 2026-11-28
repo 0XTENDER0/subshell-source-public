@@ -3708,11 +3708,14 @@ class SubshellState(
             ?: cachedRedditTargetPost(postId, activeAccountId).takeIf { readCache }
             ?: posts.firstOrNull { post -> redditTargetMatchesPost(postId, post.id) }
 
-    private fun inMemoryRedditTargetPost(postId: String): Post? =
-        postPagingSnapshots.values
+    private fun inMemoryRedditTargetPost(postId: String): Post? {
+        // SEC320_A_REDDIT_ID_HAS_A_REDDIT_LENGTH_V1: the target is read once, not once per post.
+        val target = redditPostTargetKey(postId) ?: return null
+        return postPagingSnapshots.values
             .asSequence()
             .flatMap { snapshot -> snapshot.items.asSequence() }
-            .firstOrNull { post -> redditTargetMatchesPost(postId, post.id) }
+            .firstOrNull { post -> redditPostTargetKey(post.id) == target }
+    }
 
     // LOWUI2_DEEP_LINK_CACHE_READ_OFF_MAIN_V1 (OCB-117): the deep-link effect
     // reads the post cache (a blocking Room call) on IO before it opens the route.

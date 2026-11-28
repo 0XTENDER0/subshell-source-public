@@ -44,12 +44,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.github.brealorg.subshell.MainActivity
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ACCOUNT_EXTRA
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ACTION_OPEN
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_EVENT_EXTRA
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ITEM_EXTRA
-import io.github.brealorg.subshell.inbox.NOTIFICATION_LAUNCH_KEY_EXTRA
-import io.github.brealorg.subshell.inbox.NotificationLaunchKey
 import io.github.brealorg.subshell.shortcuts.LauncherShortcutTarget
 import io.github.brealorg.subshell.shortcuts.launcherShortcutTargetIntent
 import kotlin.coroutines.cancellation.CancellationException
@@ -176,24 +170,21 @@ internal fun <T> rememberWidgetData(
     return state.value
 }
 
-/** The intents an Inbox widget starts; the item intent is the notification's own. */
+/**
+ * The intents an Inbox widget starts. A row opens its item as a notification tap does, through
+ * [InboxWidgetItemLaunchActivity], which adds the launch key in the process
+ * (SEC320_THE_WIDGET_NEVER_CARRIES_THE_LAUNCH_KEY_V1).
+ */
 internal class InboxWidgetActions(private val context: Context) {
     fun openApp(): Intent = mainActivityIntent(context)
 
+    // SEC320_A_SHORTCUT_TAP_CARRIES_THE_PROCESS_TOKEN_V1: through the shortcut forwarder.
     fun openInbox(accountStableId: String): Intent =
         launcherShortcutTargetIntent(LauncherShortcutTarget.Inbox(accountStableId, requestId = 0L))
-            .setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setClass(context, io.github.brealorg.subshell.shortcuts.LauncherShortcutLaunchActivity::class.java)
 
     fun openItem(accountStableId: String, itemId: String): Intent =
-        Intent(context, MainActivity::class.java)
-            .setAction(INBOX_NOTIFICATION_ACTION_OPEN)
-            .putExtra(INBOX_NOTIFICATION_ACCOUNT_EXTRA, accountStableId)
-            .putExtra(INBOX_NOTIFICATION_ITEM_EXTRA, itemId)
-            // A fresh key per drawing, so the same item opens again after the last tap.
-            .putExtra(INBOX_NOTIFICATION_EVENT_EXTRA, "widget:$itemId:${System.nanoTime()}")
-            .putExtra(NOTIFICATION_LAUNCH_KEY_EXTRA, NotificationLaunchKey.value(context))
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        inboxWidgetItemIntent(context, accountStableId, itemId)
 }
 
 /** Posts and places open as Reddit links do, inside Subshell. */

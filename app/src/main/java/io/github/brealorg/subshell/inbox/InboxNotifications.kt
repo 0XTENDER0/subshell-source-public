@@ -994,13 +994,20 @@ private fun stableNotificationId(eventKey: String): Int =
  */
 internal object NotificationLaunchKey {
     const val PREFERENCES = "subshell_notification_launch"
-    private const val KEY = "launch_key_v1"
+
+    /**
+     * SEC320_A_KEY_THE_WIDGET_HANDED_OUT_IS_RETIRED_V1 (#320): up to 1.0.7 the Inbox widget put
+     * the key into rows the launcher can read, so v1 is dropped and never accepted again. A
+     * notification posted before the update then opens Subshell without its item.
+     */
+    private const val CURRENT_NAME = "launch_key_v2"
+    private const val RETIRED_NAME = "launch_key_v1"
 
     fun value(context: Context): String = synchronized(this) {
         val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        preferences.getString(KEY, null)?.takeIf(String::isNotEmpty)
+        preferences.getString(CURRENT_NAME, null)?.takeIf(String::isNotEmpty)
             ?: UUID.randomUUID().toString().also { created ->
-                preferences.edit().putString(KEY, created).commit()
+                preferences.edit().putString(CURRENT_NAME, created).remove(RETIRED_NAME).commit()
             }
     }
 

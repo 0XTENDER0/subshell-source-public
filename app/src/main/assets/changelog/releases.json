@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionCode": 267,
+      "versionName": "1.0.8",
+      "date": "2026-11-28",
+      "headline": "Subshell 1.0.8: the app lock holds what comes from outside, and four security fixes from a check of the published app",
+      "highlights": [
+        "App lock: links, shares, shortcuts and notification taps that arrive while Subshell is locked now wait until you unlock.",
+        "Shortcuts: only Subshell's own launcher shortcuts open your Inbox or a custom feed. If an Inbox or feed shortcut you pinned with 1.0.6 or older only opens the app, pin it again.",
+        "Inbox widget: tapping a message no longer gives your launcher a key that opens notifications. Notifications already showing when you update open Subshell, but not their message.",
+        "Links: a link with an extremely long post id no longer freezes the app.",
+        "Sign-in: a sign-in answer from another app no longer closes the sign-in window.",
+        "If something does not work for you, tell us on r/subshell or GitHub."
+      ],
+      "releaseUrl": "https://github.com/brealorg/subshell/releases/tag/v1.0.8"
+    },
+    {
       "versionCode": 266,
       "versionName": "1.0.7",
       "date": "2026-11-27",

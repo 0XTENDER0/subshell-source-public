@@ -530,25 +530,29 @@ internal fun redditTargetMatchesPost(
     targetPostId: String,
     postId: String,
 ): Boolean {
-    val target = normalizedRedditPostTargetId(targetPostId) ?: return false
-    val post = normalizedRedditPostTargetId(postId) ?: return false
-    return target == post
+    val target = redditPostTargetKey(targetPostId) ?: return false
+    return redditPostTargetKey(postId) == target
 }
+
+/** A post id as targets compare it (lowercase, no `t3_`), or null when it is not a Reddit id. */
+internal fun redditPostTargetKey(value: String): String? = normalizedRedditPostTargetId(value)
 
 private fun normalizedRedditPostTargetId(value: String): String? = value
     .trim()
-    .lowercase()
-    .removePrefix("t3_")
-    .takeIf(::validRedditThingId)
+    .takeIf { id -> id.length <= REDDIT_ID_MAX_LENGTH + 3 }
+    ?.lowercase()
+    ?.removePrefix("t3_")
+    ?.takeIf(::validRedditThingId)
 
 internal fun redditCommentFullname(commentId: String): String =
     "t1_" + commentId.trim().removePrefix("t1_")
 
 private fun normalizedRedditCommentTargetId(value: String): String? = value
     .trim()
-    .lowercase()
-    .removePrefix("t1_")
-    .takeIf(::validRedditThingId)
+    .takeIf { id -> id.length <= REDDIT_ID_MAX_LENGTH + 3 }
+    ?.lowercase()
+    ?.removePrefix("t1_")
+    ?.takeIf(::validRedditThingId)
 
 private fun normalizedRedditCommunityTargetName(value: String): String? = value
     .trim()
@@ -575,8 +579,17 @@ private fun normalizedRedditUsernameTargetName(value: String): String? = value
             }
     }
 
+/**
+ * SEC320_A_REDDIT_ID_HAS_A_REDDIT_LENGTH_V1 (#320): Reddit's ids are short ASCII strings (base36
+ * post and comment ids up to 13 characters, share and media ids about as long). A 100 000-character
+ * id from a link was taken as a post and froze the main thread while it was compared with every
+ * post in memory.
+ */
 private fun validRedditThingId(value: String): Boolean =
-    value.isNotEmpty() && value.all { char -> char.isLetterOrDigit() }
+    value.length in 1..REDDIT_ID_MAX_LENGTH &&
+        value.all { char -> char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' }
+
+private const val REDDIT_ID_MAX_LENGTH = 32
 
 private val REDDIT_WEB_SCHEMES = setOf("http", "https")
 private val REDDIT_WEB_HOSTS = setOf(

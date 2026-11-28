@@ -39,6 +39,9 @@ import io.github.brealorg.subshell.auth.ModerationViewModel
 import io.github.brealorg.subshell.auth.PostComposerViewModel
 import io.github.brealorg.subshell.auth.ReadingViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import io.github.brealorg.subshell.applock.ExternalIntentGate
+import io.github.brealorg.subshell.applock.externalIntentsMayRun
 import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
@@ -186,12 +189,14 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     private val appLockLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             appLock.onStarted(SystemClock.elapsedRealtime())
+            externalIntents.release(externalIntentsMayRunNow())
         }
 
         override fun onResume(owner: LifecycleOwner) {
             appLock.onResumed()
             deviceUnlockAvailable = canUseDeviceUnlock()
             promptAppUnlockIfLocked()
+            externalIntents.release(externalIntentsMayRunNow())
         }
 
         override fun onStop(owner: LifecycleOwner) {
@@ -547,6 +552,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         // ISSUE38_APP_LOCK_V1: registered before any composition, so the lock
         // state is current before video and other observers see ON_START.
         lifecycle.addObserver(appLockLifecycleObserver)
+        // SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1: what waited for the unlock runs now.
+        appLock.onUnlocked = unlockedListener
         deviceUnlockAvailable = canUseDeviceUnlock()
         applyAppLockToRecents()
         // UPDATE01A1A_GITHUB_BETA_UPDATE_AWARENESS_FOUNDATION_V1
@@ -586,6 +593,22 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
 
     private var authRuntimeReady = false
     private val intentsBeforeAuthRuntime = mutableListOf<Intent>()
+
+    // SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1 (#320): links, shares, shortcuts and
+    // notification taps wait until the runtime is ready, the activity started and the lock off.
+    private class HeldIntent(val intent: Intent, val cold: Boolean)
+
+    private val externalIntents = ExternalIntentGate<HeldIntent> { held ->
+        if (held.cold) handleLaunchIntent(held.intent) else handleNewIntent(held.intent)
+    }
+
+    private val unlockedListener: () -> Unit = { externalIntents.release(externalIntentsMayRunNow()) }
+
+    private fun externalIntentsMayRunNow(): Boolean = externalIntentsMayRun(
+        runtimeReady = authRuntimeReady,
+        started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+        locked = appLock.locked,
+    )
 
     private fun onAuthRuntimeReady(savedInstanceState: Bundle?, launchIntent: Intent) {
         authRuntimeReady = true
@@ -1099,26 +1122,32 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         // a notification, shortcut, share, link or auth token fired again on
         // top of the restored screen. A restored activity has handled it.
         val launchIntentHandled = savedInstanceState != null
-        if (!launchIntentHandled) {
-            consumeUpdatePresentationIntent(
-                context = this,
-                intent = launchIntent,
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                debug = BuildConfig.DEBUG,
-            )
-            consumeDebugFocusedCommentIntent(launchIntent)
-            consumeInboxNotificationIntent(launchIntent)
-            consumeModmailNotificationIntent(launchIntent)
-            consumeLauncherShortcutIntent(launchIntent)
-            consumeShareIntent(launchIntent)
-            consumeRedditViewIntent(launchIntent, delivery = "cold")
-        }
-        if (launchIntentHandled || !consumeAuthCallbackIntent(launchIntent)) {
+        if (launchIntentHandled) {
             authConnectViewModel.resumeStoredCallbackIfPresent()
+        } else {
+            externalIntents.offer(HeldIntent(launchIntent, cold = true), externalIntentsMayRunNow())
         }
         val queued = intentsBeforeAuthRuntime.toList()
         intentsBeforeAuthRuntime.clear()
-        queued.forEach(::handleNewIntent)
+        queued.forEach { intent -> externalIntents.offer(HeldIntent(intent, cold = false), externalIntentsMayRunNow()) }
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent) {
+        consumeUpdatePresentationIntent(
+            context = this,
+            intent = launchIntent,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            debug = BuildConfig.DEBUG,
+        )
+        consumeDebugFocusedCommentIntent(launchIntent)
+        consumeInboxNotificationIntent(launchIntent)
+        consumeModmailNotificationIntent(launchIntent)
+        consumeLauncherShortcutIntent(launchIntent)
+        consumeShareIntent(launchIntent)
+        consumeRedditViewIntent(launchIntent, delivery = "cold")
+        if (!consumeAuthCallbackIntent(launchIntent)) {
+            authConnectViewModel.resumeStoredCallbackIfPresent()
+        }
     }
 
     override fun onStart() {
@@ -1164,6 +1193,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     // NOTIFY01A2_ACTIVITY_OWNED_RECONCILIATION_DESTROY_V2
     override fun onDestroy() {
         notificationReadReconciliationJob.cancel()
+        // The controller outlives this activity in its view model; the listener must not.
+        if (appLock.onUnlocked === unlockedListener) appLock.onUnlocked = null
         super.onDestroy()
     }
 
@@ -1175,7 +1206,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
             intentsBeforeAuthRuntime += intent
             return
         }
-        handleNewIntent(intent)
+        externalIntents.offer(HeldIntent(intent, cold = false), externalIntentsMayRunNow())
     }
 
     private fun handleNewIntent(intent: Intent) {

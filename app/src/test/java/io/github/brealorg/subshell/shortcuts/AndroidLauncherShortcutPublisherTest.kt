@@ -91,17 +91,19 @@ class AndroidLauncherShortcutPublisherTest {
         val feedIntent = Intent(feed.intent)
         assertEquals(LauncherShortcutLaunchActivity::class.java.name, feedIntent.component?.className)
         assertEquals("Cats", feed.shortLabel.toString())
+        // SEC320: a tap reaches MainActivity through the forwarder, which adds the process token.
+        val forwardedFeed = launcherShortcutForward(application, feedIntent)
 
         assertEquals(
             LauncherShortcutTarget.CustomFeed("reddit:alice", "/user/alice/m/cats", requestId = 7L),
-            takeLauncherShortcutTarget(feedIntent, requestId = 7L),
+            takeLauncherShortcutTarget(forwardedFeed, requestId = 7L),
         )
-        assertNull(takeLauncherShortcutTarget(feedIntent, requestId = 8L))
+        assertNull(takeLauncherShortcutTarget(forwardedFeed, requestId = 8L))
 
         val inbox = launcherShortcut(application, LauncherShortcutEntry.Inbox("reddit:alice"))
         assertEquals(
             LauncherShortcutTarget.Inbox("reddit:alice", requestId = 9L),
-            takeLauncherShortcutTarget(Intent(inbox.intent), requestId = 9L),
+            takeLauncherShortcutTarget(launcherShortcutForward(application, Intent(inbox.intent)), requestId = 9L),
         )
         assertNull(takeLauncherShortcutTarget(Intent(Intent.ACTION_VIEW), requestId = 10L))
     }

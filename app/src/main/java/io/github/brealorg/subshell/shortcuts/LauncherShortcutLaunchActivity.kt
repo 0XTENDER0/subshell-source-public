@@ -1,7 +1,11 @@
 package io.github.brealorg.subshell.shortcuts
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import io.github.brealorg.subshell.EXTRA_EXTERNAL_LAUNCH_TOKEN
+import io.github.brealorg.subshell.ExternalLaunchToken
 import io.github.brealorg.subshell.externalLaunchForward
 
 /**
@@ -16,8 +20,17 @@ class LauncherShortcutLaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent?.let { source ->
-            runCatching { startActivity(externalLaunchForward(this, source)) }
+            runCatching { startActivity(launcherShortcutForward(this, source)) }
         }
         finish()
     }
 }
+
+/**
+ * SEC320_A_SHORTCUT_TAP_CARRIES_THE_PROCESS_TOKEN_V1 (#320): the forward of a shortcut tap. Only
+ * this non-exported activity adds the per-process token MainActivity asks a shortcut for.
+ */
+internal fun launcherShortcutForward(context: Context, source: Intent): Intent =
+    externalLaunchForward(context, source).apply {
+        if (action == LAUNCHER_SHORTCUT_ACTION) putExtra(EXTRA_EXTERNAL_LAUNCH_TOKEN, ExternalLaunchToken.value)
+    }

@@ -80,6 +80,12 @@ internal class AppLockController(initial: AppLockSettings) {
     private var backgroundSinceMs: Long? = null
     private var externalTripStartedMs: Long? = null
 
+    /**
+     * SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1: told when the lock comes off (unlock or
+     * lock turned off), so what waited for it runs at once. Set by the activity, cleared on destroy.
+     */
+    var onUnlocked: (() -> Unit)? = null
+
     /** Turning the lock on does not lock now: the user has just unlocked to do it. */
     fun updateSettings(next: AppLockSettings) {
         settings = next.normalized()
@@ -87,6 +93,7 @@ internal class AppLockController(initial: AppLockSettings) {
             locked = false
             backgroundSinceMs = null
             externalTripStartedMs = null
+            onUnlocked?.invoke()
         }
     }
 
@@ -132,6 +139,7 @@ internal class AppLockController(initial: AppLockSettings) {
 
     fun unlock() {
         locked = false
+        onUnlocked?.invoke()
     }
 }
 

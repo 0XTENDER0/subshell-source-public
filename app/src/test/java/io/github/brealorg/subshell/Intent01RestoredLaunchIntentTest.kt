@@ -52,7 +52,8 @@ class Intent01RestoredLaunchIntentTest {
 
     @Test
     fun aColdStartConsumesTheLaunchIntent() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, shortcutIntent()).create()
+        // SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1: handled once the activity has started.
+        val controller = Robolectric.buildActivity(MainActivity::class.java, shortcutIntent()).create().start()
         assertNull(controller.get().intent.getStringExtra(LAUNCHER_SHORTCUT_KIND_EXTRA))
         controller.destroy()
     }
