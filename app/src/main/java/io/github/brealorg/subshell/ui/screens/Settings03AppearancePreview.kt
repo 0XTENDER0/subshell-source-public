@@ -61,6 +61,8 @@ internal fun AppearanceSettingsPreview(
     codeFont: CodeFont,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    // APPEARANCE01_THE_PREVIEW_SCROLLS_AWAY_V1: without the title, text and badge row.
+    compact: Boolean = false,
 ) {
     var motionAtEnd by remember { mutableStateOf(false) }
 
@@ -90,7 +92,7 @@ internal fun AppearanceSettingsPreview(
                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                if (!compact) Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,

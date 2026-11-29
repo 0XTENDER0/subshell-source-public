@@ -75,11 +75,6 @@ internal enum class SettingsDestination(
         titleRes = R.string.settings_destination_content_filters_title,
         descriptionRes = null,
     ),
-    // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1
-    THEME_COLOURS(
-        titleRes = R.string.settings_destination_theme_colours_title,
-        descriptionRes = null,
-    ),
     SENSITIVE_MEDIA_LAB(
         titleRes = R.string.settings_destination_sensitive_media_reddit_lab_title,
         descriptionRes = null,
@@ -160,7 +155,6 @@ internal fun settingsDestinationBackTarget(
     SettingsDestination.NOTIFICATION_TYPES,
     SettingsDestination.NEW_POST_NOTIFICATIONS,
     SettingsDestination.CONTENT_FILTERS,
-    SettingsDestination.THEME_COLOURS,
     SettingsDestination.SENSITIVE_MEDIA_LAB,
     SettingsDestination.DIAGNOSTICS,
     SettingsDestination.BACKUP,

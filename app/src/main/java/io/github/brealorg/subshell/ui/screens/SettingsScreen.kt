@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -152,6 +153,7 @@ import io.github.brealorg.subshell.ui.legacyVideoDownloadSummary
 import io.github.brealorg.subshell.ui.fontFamily
 import io.github.brealorg.subshell.ui.formatVideoDownloadBytes
 import io.github.brealorg.subshell.ui.ThemeChoice
+import io.github.brealorg.subshell.ui.components.SegmentedChoiceRow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -441,13 +443,13 @@ fun SettingsScreen(
     val pageModifier = modifier.predictiveBackPage(pageBack)
 
     LaunchedEffect(appContext) {
-        val status = runCatching {
+        val status = catchingFailures {
             withContext(Dispatchers.IO) { VideoMediaDataSource.cacheStatus(appContext) }
         }
         mediaCacheStatus = status.getOrNull()
         mediaCacheReadFailed = status.isFailure
-        imageCacheBytes = runCatching { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
-        redReaderCompatibilityConfigured = runCatching {
+        imageCacheBytes = catchingFailures { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
+        redReaderCompatibilityConfigured = catchingFailures {
             withContext(Dispatchers.IO) {
                 redditCompatibilityConfiguration.isConfigured()
             }
@@ -490,6 +492,8 @@ fun SettingsScreen(
             onRemove = state::removeContentFilter,
             onBack = returnToSettings,
             modifier = pageModifier,
+            // CONTENTFILTERAUDIT01_THE_TOPIC_PREVIEW_RESPECTS_THE_NSFW_SETTING_V1
+            showNsfw = state.showNsfwPosts,
             // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1
             topicActions = TopicFilterActions(
                 onAdd = state::addTopicFilter,
@@ -498,15 +502,6 @@ fun SettingsScreen(
                 onLetHide = state::letTopicFilterHideCommunity,
             ),
             joinedCommunities = io.github.brealorg.subshell.topics.CommunityTopics.joined,
-        )
-        return
-    }
-
-    if (destination == SettingsDestination.THEME_COLOURS) {
-        ThemeColoursSettingsScreen(
-            state = state,
-            onBack = returnToSettings,
-            modifier = pageModifier,
         )
         return
     }
@@ -574,6 +569,8 @@ fun SettingsScreen(
         if (activeProductAccount == null) add("online-visibility")
         if (activeProductAccount == null || !state.activeAccountIsAuthenticated) add("export-reddit-data")
         if (legacyDownloadStatus?.hasDownloads != true && downloadOperationMessage == null) add("download-storage")
+        // SETTINGSAUDIT02_AN_UNSUPPORTED_LINK_ROW_IS_NOT_A_HIT_V1: the row is not shown here.
+        if (!redditLinkHandlingState.supported) add("reddit-link-handling")
     }
     // SEARCHAUDIT01_SETTINGS_SEARCH_FINDS_THE_SHOWN_TITLES_V1: the titles in the app's language too.
     val settingsResources = LocalResources.current
@@ -650,6 +647,41 @@ fun SettingsScreen(
             label = { stringResource(it.labelRes) },
             onSelect = { mode ->
                 state.updateVoteControlMode(mode)
+                choiceDialogKey = null
+            },
+            onDismiss = { choiceDialogKey = null },
+        )
+        // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1: style, contrast and vote colours
+        // are rows with a choice dialog on the Appearance page.
+        "appearance-theme-style" -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.theme_style),
+            options = io.github.brealorg.subshell.ui.theme.ThemeStyle.entries,
+            selected = state.themePalette.style,
+            label = { stringResource(it.labelRes) },
+            onSelect = { style ->
+                state.updateThemePalette(state.themePalette.copy(style = style))
+                choiceDialogKey = null
+            },
+            onDismiss = { choiceDialogKey = null },
+        )
+        "appearance-theme-contrast" -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.theme_contrast),
+            options = io.github.brealorg.subshell.ui.theme.ThemeContrast.entries,
+            selected = state.themePalette.contrast,
+            label = { stringResource(it.labelRes) },
+            onSelect = { contrast ->
+                state.updateThemePalette(state.themePalette.copy(contrast = contrast))
+                choiceDialogKey = null
+            },
+            onDismiss = { choiceDialogKey = null },
+        )
+        "appearance-vote-colours" -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.set_vote_colours),
+            options = VoteColorPalette.entries,
+            selected = state.voteColorPalette,
+            label = { stringResource(it.labelRes) },
+            onSelect = { palette ->
+                state.updateVoteColorPalette(palette)
                 choiceDialogKey = null
             },
             onDismiss = { choiceDialogKey = null },
@@ -1082,7 +1114,7 @@ fun SettingsScreen(
 
     if (redReaderConfigurationDialogVisible) {
         LaunchedEffect(Unit) {
-            val values = runCatching {
+            val values = catchingFailures {
                 withContext(Dispatchers.IO) { redditCompatibilityConfiguration.apiValues() }
             }.getOrNull()
             redditApiValues = values
@@ -1092,7 +1124,7 @@ fun SettingsScreen(
         LaunchedEffect(redReaderClientIdDraft) {
             redReaderClientIdChanges =
                 redditCompatibilityConfiguration.isValidClientId(redReaderClientIdDraft) &&
-                runCatching {
+                catchingFailures {
                     withContext(Dispatchers.IO) {
                         redditCompatibilityConfiguration.changesClientId(redReaderClientIdDraft)
                     }
@@ -1166,7 +1198,7 @@ fun SettingsScreen(
                                 // LOWUI6_CLIENT_CONFIG_CHANGE_FINISHES_V1 (OCB-324)
                                 cacheScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     withContext(NonCancellable) {
-                                        val result = runCatching {
+                                        val result = catchingFailures {
                                             withContext(Dispatchers.IO) {
                                                 redditCompatibilityConfiguration.resetApiValues()
                                             }
@@ -1203,7 +1235,7 @@ fun SettingsScreen(
                                 // runtime unreloaded.
                                 cacheScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     withContext(NonCancellable) {
-                                        val result = runCatching {
+                                        val result = catchingFailures {
                                             withContext(Dispatchers.IO) {
                                                 redditCompatibilityConfiguration.remove()
                                             }
@@ -1254,7 +1286,7 @@ fun SettingsScreen(
                         // LOWUI6_CLIENT_CONFIG_CHANGE_FINISHES_V1 (OCB-324)
                         cacheScope.launch(start = CoroutineStart.UNDISPATCHED) {
                             withContext(NonCancellable) {
-                                val result = runCatching {
+                                val result = catchingFailures {
                                     withContext(Dispatchers.IO) {
                                         redditCompatibilityConfiguration.save(
                                             clientId = redReaderClientIdDraft,
@@ -1319,13 +1351,13 @@ fun SettingsScreen(
                         cacheClearInProgress = true
                         cacheOperationMessage = null
                         cacheScope.launch {
-                            val result = runCatching {
+                            val result = catchingFailures {
                                 withContext(Dispatchers.IO) {
                                     imageDiskCache.clear()
                                     VideoMediaDataSource.clearCache(appContext)
                                 }
                             }
-                            imageCacheBytes = runCatching { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
+                            imageCacheBytes = catchingFailures { withContext(Dispatchers.IO) { imageDiskCache.sizeBytes() } }.getOrNull()
                             result.onSuccess { clearResult ->
                                 mediaCacheStatus = clearResult.after
                                 mediaCacheReadFailed = false
@@ -1859,21 +1891,19 @@ fun SettingsScreen(
                             themeMode = state.themeMode,
                             dynamicColor = state.dynamicColor,
                             pureBlack = state.pureBlackDarkTheme,
+                            // SETTINGSAUDIT02_THE_APPEARANCE_PREVIEW_USES_THE_CHOSEN_PALETTE_V1
+                            palette = state.themePalette,
                             voteControlMode = state.voteControlMode,
                             voteColorPalette = state.voteColorPalette,
                             codeFont = state.codeFont,
                             reduceMotion = state.motionReduced,
+                            compact = true,
                             modifier = Modifier.padding(bottom = 9.dp),
                         )
                     }
                 }
-                // ISSUE32_APP_TEXT_SIZE_V1: at a larger text size the preview is
-                // tall; it scrolls away instead of covering half the screen.
-                if (state.appTextScale.factor > 1f) {
-                    item(key = "appearance-live-preview") { appearancePreview() }
-                } else {
-                    stickyHeader(key = "appearance-live-preview") { appearancePreview() }
-                }
+                // APPEARANCE01_THE_PREVIEW_SCROLLS_AWAY_V1: a compact preview that scrolls away with the page.
+                item(key = "appearance-live-preview") { appearancePreview() }
             }
             if (destination == SettingsDestination.MEDIA && query.isBlank()) {
                 val mediaPreview: @Composable () -> Unit = {
@@ -1913,7 +1943,78 @@ fun SettingsScreen(
                     debug = BuildConfig.DEBUG,
                 )
             ) {
-                item("appearance-title") { SettingsSection(stringResource(settingsSectionTitle(destination, R.string.all_appearance))) }
+                // SETTINGSAUDIT02_THE_APPEARANCE_PAGE_HAS_NO_EMPTY_HEADING_V1 (seen on the Pixel 2026-11-28):
+                // since #317 moved its rows to Theme & colours, "Theme & style" headed nothing on the
+                // page itself; a search across Settings still names the area.
+                if (destination != SettingsDestination.APPEARANCE) {
+                    item("appearance-title") { SettingsSection(stringResource(settingsSectionTitle(destination, R.string.all_appearance))) }
+                }
+                // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1 (owner 2026-11-28: "ser bra ut"):
+                // the theme comes first on the Appearance page itself (Android's settings guidelines:
+                // most used at the top, no page inside the page). ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1
+                // (#317) moved here with its controls: mode, colours, style, contrast; vote colours
+                // sit with the vote buttons.
+                if (destination == SettingsDestination.APPEARANCE && query.isBlank()) {
+                    item("theme-title") { SettingsSection(stringResource(R.string.set_section_theme_style)) }
+                    item("theme-mode-inline") {
+                        // SETTINGSAUDIT02_PICKING_THE_SHOWN_THEME_CHANGES_NOTHING_V1: that state is named.
+                        if (state.themeMode == io.github.brealorg.subshell.ui.theme.ThemeMode.SYSTEM && state.pureBlackDarkTheme) {
+                            Text(
+                                stringResource(R.string.theme_system_pure_black_when_dark),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        SegmentedChoiceRow(
+                            options = ThemeChoice.entries,
+                            selected = state.themeChoice,
+                            label = { choice -> stringResource(choice.shortLabelRes) },
+                            onSelect = state::updateThemeChoice,
+                            showSelectedIcon = false,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    item("theme-colours-inline") {
+                        val wallpaperSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                        ThemeColourSwatches(
+                            wallpaperSupported = wallpaperSupported,
+                            wallpaperSelected = state.dynamicColor && wallpaperSupported,
+                            selected = state.themePalette.colour,
+                            onWallpaper = { state.updateDynamicColor(true) },
+                            onColour = { colour ->
+                                state.updateThemePalette(state.themePalette.copy(colour = colour))
+                                if (state.dynamicColor) state.updateDynamicColor(false)
+                            },
+                        )
+                    }
+                    val wallpaperColours = state.dynamicColor && dynamicColorSupported()
+                    if (!wallpaperColours) item("theme-style-row") {
+                        ValueSettingRow(
+                            icon = Symbols.Palette,
+                            title = stringResource(R.string.theme_style),
+                            description = stringResource(R.string.theme_style_description),
+                            value = stringResource(state.themePalette.style.labelRes),
+                            onClick = { choiceDialogKey = "appearance-theme-style" },
+                        )
+                    }
+                    item("theme-contrast-row") {
+                        ValueSettingRow(
+                            icon = Symbols.Brightness6,
+                            title = stringResource(R.string.theme_contrast),
+                            description = when {
+                                wallpaperColours -> stringResource(R.string.theme_contrast_follows_wallpaper)
+                                !io.github.brealorg.subshell.ui.theme.systemContrastSupported() ->
+                                    stringResource(R.string.theme_contrast_system_before_14)
+                                else -> stringResource(R.string.theme_contrast_description)
+                            },
+                            value = stringResource(
+                                (if (wallpaperColours) io.github.brealorg.subshell.ui.theme.ThemeContrast.SYSTEM else state.themePalette.contrast).labelRes,
+                            ),
+                            onClick = { if (!wallpaperColours) choiceDialogKey = "appearance-theme-contrast" },
+                        )
+                    }
+                }
                 // ISSUE317_APPEARANCE_IS_REGROUPED_V1 (#317): Size & text, Voting, then Theme &
                 // colours as its own page; the Colours & fonts section is gone.
                 if (listOf("ui-size", "text-size", "code-font").any(searchResult::isItemVisible)) {
@@ -1960,10 +2061,24 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "appearance-vote-controls" },
                     )
                 }
-                if (searchResult.isItemVisible("theme-colours")) {
+                if (destination == SettingsDestination.APPEARANCE && query.isBlank()) item("vote-colours-row") {
+                    ValueSettingRow(
+                        icon = Symbols.Palette,
+                        title = stringResource(R.string.set_vote_colours),
+                        description = stringResource(R.string.set_theme_accent_or_red_upvotes_and_blue),
+                        value = stringResource(state.voteColorPalette.labelRes),
+                        onClick = { choiceDialogKey = "appearance-vote-colours" },
+                    )
+                }
+                // A search still lists Theme & colours as one row; it opens this page.
+                if (!(destination == SettingsDestination.APPEARANCE && query.isBlank()) &&
+                    searchResult.isItemVisible("theme-colours")
+                ) {
                     item("colours-title") { SettingsSection(stringResource(R.string.set_section_colours)) }
                 }
-                if (searchResult.isItemVisible("theme-colours")) item("theme-colours") {
+                if (!(destination == SettingsDestination.APPEARANCE && query.isBlank()) &&
+                    searchResult.isItemVisible("theme-colours")
+                ) item("theme-colours") {
                     val colours = when {
                         state.dynamicColor && dynamicColorSupported() -> stringResource(R.string.theme_colour_wallpaper_short)
                         else -> stringResource(state.themePalette.colour.labelRes)
@@ -1973,7 +2088,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.set_theme_colours),
                         description = stringResource(R.string.set_theme_colours_description),
                         value = stringResource(R.string.set_theme_colours_value, stringResource(state.themeChoice.shortLabelRes), colours),
-                        onClick = { openSettingsDestination(SettingsDestination.THEME_COLOURS) },
+                        onClick = { openSettingsDestination(SettingsDestination.APPEARANCE) },
                     )
                 }
             }
@@ -2455,7 +2570,11 @@ fun SettingsScreen(
                         icon = Symbols.Public,
                         title = stringResource(R.string.set_languages),
                         description = stringResource(R.string.all2_hide_communities_and_search_results_in_other),
-                        value = shownLanguagesSummary(state.shownLanguages),
+                        value = shownLanguagesSummary(
+                            state.shownLanguages,
+                            off = stringResource(R.string.row_label_off),
+                            shownIn = LocalConfiguration.current.locales[0],
+                        ),
                         onClick = {
                             choiceDialogKey = "shown-languages"
                         },
@@ -2873,32 +2992,8 @@ fun SettingsScreen(
 
             }
 
-            if (
-                settingsSectionVisible(
-                    destination = destination,
-                    query = query,
-                    searchResult = searchResult,
-                    section = "Accessibility",
-                    debug = BuildConfig.DEBUG,
-                )
-            ) {
-                item("accessibility-title") { SettingsSection(stringResource(settingsSectionTitle(destination, R.string.all_accessibility))) }
-                if (searchResult.isItemVisible("reduced-motion")) item("reduced-motion") {
-                    ToggleRow(
-                        icon = Symbols.AccessibilityNew,
-                        title = stringResource(R.string.set_reduce_motion),
-                        // SETTINGSREVIEW01_REDUCE_MOTION_FOLLOWS_ANDROID_V1
-                        description = if (state.systemRemovesAnimations) {
-                            stringResource(R.string.all_on_because_android_s_remove_animations_is)
-                        } else {
-                            stringResource(R.string.all_prefer_immediate_state_changes_over_decorative_movement)
-                        },
-                        checked = state.motionReduced,
-                        onCheckedChange = state::updateReduceMotion,
-                        enabled = !state.systemRemovesAnimations,
-                    )
-                }
-            }
+            // APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1: the Accessibility section held only
+            // Reduce motion, now retired (Android's "Remove animations" is the switch).
 
             if (
                 settingsSectionVisible(
@@ -3531,14 +3626,23 @@ private fun SettingsCodeFontDialog(
     )
 }
 
-internal fun languageDisplayName(code: String): String =
-    java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH)
+/**
+ * SETTINGSAUDIT02_LANGUAGES_ARE_NAMED_IN_THE_APPS_LANGUAGE_V1: a language is named in [shownIn],
+ * the app's own language (English by default for plain JVM callers).
+ */
+internal fun languageDisplayName(code: String, shownIn: java.util.Locale = java.util.Locale.ENGLISH): String =
+    java.util.Locale.forLanguageTag(code).getDisplayLanguage(shownIn)
+        .replaceFirstChar { it.titlecase(shownIn) }
         .ifBlank { code }
 
-/** ISSUE293_LANGUAGE_FILTER_V1: "Off", or the chosen languages by name. */
-internal fun shownLanguagesSummary(languages: Set<String>): String {
-    if (languages.isEmpty()) return "Off"
-    val names = SELECTABLE_LANGUAGES.filter { it in languages }.map(::languageDisplayName)
+/** ISSUE293_LANGUAGE_FILTER_V1: [off], or the chosen languages by name in [shownIn]. */
+internal fun shownLanguagesSummary(
+    languages: Set<String>,
+    off: String = "Off",
+    shownIn: java.util.Locale = java.util.Locale.ENGLISH,
+): String {
+    if (languages.isEmpty()) return off
+    val names = SELECTABLE_LANGUAGES.filter { it in languages }.map { languageDisplayName(it, shownIn) }
     return if (names.size <= 3) names.joinToString(", ") else names.take(2).joinToString(", ") + " +${names.size - 2}"
 }
 
@@ -3549,6 +3653,7 @@ private fun ShownLanguagesDialog(
     onDismiss: () -> Unit,
 ) {
     var chosen by rememberSaveable { mutableStateOf(selected.toList()) }
+    val shownIn = LocalConfiguration.current.locales[0]
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.set_languages)) },
@@ -3575,7 +3680,7 @@ private fun ShownLanguagesDialog(
                     ) {
                         androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(languageDisplayName(code), style = MaterialTheme.typography.bodyLarge)
+                        Text(languageDisplayName(code, shownIn), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -3863,4 +3968,16 @@ private fun OfflineImagesRow() {
             Text(stringResource(R.string.set_clear))
         }
     }
+}
+
+/**
+ * SETTINGSAUDIT02_A_CANCELLED_SETTINGS_READ_IS_RETHROWN_V1 (code review 2026-11-28): `runCatching`
+ * around a suspending read turned leaving Settings mid-clear into "Could not clear cache".
+ */
+private suspend inline fun <T> catchingFailures(crossinline block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
 }

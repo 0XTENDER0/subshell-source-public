@@ -57,14 +57,15 @@ internal fun TopicFilterEditor(
     filters: ContentFilters,
     joined: Set<String>,
     actions: TopicFilterActions,
+    showNsfw: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     var draft by rememberSaveable { mutableStateOf("") }
     val revision = CommunityTopics.revision
     // Matches follow the topics on screen now, not only the ones saved.
-    val matches = remember(filters.topics, revision) { topicMatches(filters.topics) }
-    val draftMatches = remember(draft, revision) {
-        normalizeTopicFilterValue(draft).takeIf(String::isNotEmpty)?.let { topicMatches(setOf(it)) }.orEmpty()
+    val matches = remember(filters.topics, revision, showNsfw) { topicMatches(filters.topics, showNsfw) }
+    val draftMatches = remember(draft, revision, showNsfw) {
+        normalizeTopicFilterValue(draft).takeIf(String::isNotEmpty)?.let { topicMatches(setOf(it), showNsfw) }.orEmpty()
     }
     fun add() {
         val value = normalizeTopicFilterValue(draft)
@@ -191,9 +192,14 @@ internal fun TopicFilterEditor(
 
 private const val DRAFT_PREVIEW_NAMES = 6
 
-private fun topicMatches(topics: Set<String>): List<Pair<String, String>> {
+/**
+ * CONTENTFILTERAUDIT01_THE_TOPIC_PREVIEW_RESPECTS_THE_NSFW_SETTING_V1: a community Reddit marks
+ * NSFW is named here only while NSFW posts are shown.
+ */
+internal fun topicMatches(topics: Set<String>, showNsfw: Boolean): List<Pair<String, String>> {
     if (topics.isEmpty()) return emptyList()
-    return CommunityTopics.knownTexts().mapNotNull { (name, text) ->
-        io.github.brealorg.subshell.ui.communityTopicMatch(name, text, topics)?.let { topic -> name to topic }
+    return CommunityTopics.knownEntries().mapNotNull { (name, entry) ->
+        if (entry.over18 && !showNsfw) return@mapNotNull null
+        io.github.brealorg.subshell.ui.communityTopicMatch(name, entry.text, topics)?.let { topic -> name to topic }
     }.sortedBy { it.first.lowercase(Locale.ROOT) }
 }

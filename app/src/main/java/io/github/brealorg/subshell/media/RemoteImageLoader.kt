@@ -70,6 +70,20 @@ internal fun decodedImageSize(
     return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }
 
+/**
+ * MEDIAAUDIT01_A_DECODE_RESERVES_ITS_PIXELS_V1: what a decode reserves from
+ * [RemoteMediaMemoryBudget]: the decoded bitmap (4 bytes a pixel at the size it is
+ * decoded to), not the file. A 300 KB PNG of 2048 x 2048 reserved 1 MiB and took 16.
+ * The header is read without decoding; when it cannot be read, the file's size.
+ */
+internal fun decodeReservationBytes(bytes: ByteArray, cover: RemoteImageCover?): Long {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return bytes.size.toLong()
+    val (width, height) = decodedImageSize(bounds.outWidth, bounds.outHeight, cover, RemoteImageLoader.REMOTE_IMAGE_MAX_DIMENSION)
+    return maxOf(bytes.size.toLong(), width.toLong() * height.toLong() * 4L)
+}
+
 /** Before Android 9: the power of two that fits [maxDimension] and still fills [cover]. */
 internal fun imageSampleSize(width: Int, height: Int, cover: RemoteImageCover?, maxDimension: Int): Int {
     var sampleSize = 1
@@ -242,8 +256,23 @@ internal object RemoteImageLoader {
                 bitmapCache.trimToSize(bitmapCache.maxSize() / 2)
                 encodedCache.trimToSize(encodedCache.maxSize() / 2)
             }
+            // MEDIAAUDIT01_A_RUNNING_APP_SHORT_OF_MEMORY_TRIMS_TOO_V1: Android 8-13 tell
+            // an app in use that memory runs low; those levels trimmed nothing.
+            level >= TRIM_RUNNING_CRITICAL -> {
+                bitmapCache.evictAll()
+                encodedCache.evictAll()
+            }
+            level >= TRIM_RUNNING_LOW -> {
+                bitmapCache.trimToSize(bitmapCache.maxSize() / 2)
+                encodedCache.trimToSize(encodedCache.maxSize() / 2)
+            }
         }
     }
+
+    // ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW / _CRITICAL, deprecated since API 34
+    // (Android 14 no longer sends them) and still sent below it.
+    private const val TRIM_RUNNING_LOW = 10
+    private const val TRIM_RUNNING_CRITICAL = 15
 
     /** Test hook: (decoded, encoded) bytes held now and the caches' limits, in KB. */
     internal fun memoryCacheUse(): List<Int> =
@@ -292,8 +321,11 @@ internal object RemoteImageLoader {
      * True when [uri] can be shown without the network. It only orders the
      * addresses; [load] still makes every check.
      */
-    internal suspend fun isStoredLocally(uri: String): Boolean =
-        bitmapCache.get(uri) != null || encodedCache.get(uri) != null || withContext(Dispatchers.IO) {
+    internal suspend fun isStoredLocally(uri: String, cover: RemoteImageCover? = null): Boolean =
+        // MEDIAAUDIT01_A_THUMBNAIL_DECODED_IN_MEMORY_COUNTS_AS_STORED_V1: thumbnails are
+        // kept under the cover's key, so the bare address missed them every time.
+        bitmapCache.get(uri) != null || bitmapCache.get(bitmapKey(uri, cover)) != null ||
+            encodedCache.get(uri) != null || withContext(Dispatchers.IO) {
             offlineImageStore?.contains(uri) == true || imageDiskCache?.contains(imageDiskCacheKey(uri)) == true
         }
 
@@ -309,7 +341,7 @@ internal object RemoteImageLoader {
             is RemoteMediaLoadResult.Failed -> return result
         }
         val bitmap = try {
-            RemoteMediaMemoryBudget.shared.withReservation(bytes.size.toLong()) {
+            RemoteMediaMemoryBudget.shared.withReservation(decodeReservationBytes(bytes, cover)) {
                 withContext(Dispatchers.Default) { decodeBoundedBitmap(bytes, cover) }
             }
         } catch (cancelled: CancellationException) {
@@ -791,7 +823,7 @@ internal object RemoteImageLoader {
     private const val REMOTE_GIF_MAX_BYTES = 100L * 1_024L * 1_024L
     private const val REMOTE_GONE_CACHE_ENTRIES = 256
     private const val REMOTE_MEDIA_LEADING_BYTES = 16
-    private const val REMOTE_IMAGE_MAX_DIMENSION = 2_048
+    internal const val REMOTE_IMAGE_MAX_DIMENSION = 2_048
     private const val REMOTE_IMAGE_MEMORY_CACHE_KB = DEFAULT_MEMORY_CACHE_KB
     private const val REMOTE_IMAGE_ENCODED_CACHE_KB = DEFAULT_MEMORY_CACHE_KB
     private const val REMOTE_IMAGE_USER_AGENT = "subshell-media/1.0"

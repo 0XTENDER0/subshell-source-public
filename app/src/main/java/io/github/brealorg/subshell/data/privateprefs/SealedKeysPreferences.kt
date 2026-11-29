@@ -213,9 +213,12 @@ internal class SealedKeysPreferences(
 
     private inner class SealingEditor(
         private val inner: SharedPreferences.Editor,
-    ) : SharedPreferences.Editor {
+    ) : SharedPreferences.Editor, SealedWriteOutcome {
         /** Whether a sealed value of this editor could not be sealed and was left out. */
         private var dropped = false
+
+        override val leftOutASealedValue: Boolean
+            get() = dropped
 
         override fun putString(key: String, value: String?): SharedPreferences.Editor {
             when {
@@ -418,4 +421,13 @@ internal data class PrivateDataStatus(val opens: Int, val cannotOpen: Int, val k
         else -> "Private data on this phone: $opens sealed values open, $cannotOpen cannot be opened " +
             "(the key is gone or the value is damaged). Old copies kept: $keptCopies."
     }
+}
+
+/**
+ * COMPOSERAUDIT01_A_DRAFT_THAT_WAS_NOT_SAVED_SAYS_SO_V1: `apply()` has no answer, so an editor of
+ * [SealedKeysPreferences] says here whether a sealed value it was given could not be sealed and
+ * was left out (`commit()` answers false for the same case).
+ */
+interface SealedWriteOutcome {
+    val leftOutASealedValue: Boolean
 }

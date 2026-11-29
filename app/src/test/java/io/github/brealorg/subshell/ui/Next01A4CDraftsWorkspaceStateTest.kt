@@ -121,6 +121,6 @@ class Next01A4CDraftsWorkspaceStateTest {
 
     private fun state(initial: List<PostComposerDraft> = emptyList()): SubshellState = SubshellState(
         initialPostComposerDrafts = initial,
-        persistPostComposerDrafts = { persisted += it },
+        persistPostComposerDrafts = { persisted += it; true },
     )
 }

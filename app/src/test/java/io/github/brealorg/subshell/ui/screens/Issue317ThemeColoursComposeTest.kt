@@ -38,10 +38,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1 / ISSUE317_APPEARANCE_IS_REGROUPED_V1 (#317):
- * Appearance opens Theme & colours, which picks wallpaper colours or a basic colour, a style
- * (with a basic colour only), a contrast (the system's with wallpaper colours) and vote colours;
- * the app's theme follows at once.
+ * ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1 / ISSUE317_APPEARANCE_IS_REGROUPED_V1 (#317), since
+ * APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1 (owner 2026-11-28) on Appearance itself: wallpaper
+ * colours or a basic colour, a style (with a basic colour only), a contrast (the system's with
+ * wallpaper colours) and vote colours; the app's theme follows at once.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "en-w411dp-h891dp")
@@ -52,7 +52,7 @@ class Issue317ThemeColoursComposeTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
-    fun appearanceOpensThemeAndColoursAndTheChoicesApply() {
+    fun appearanceHoldsTheThemeAndTheChoicesApply() {
         ensureWorkManagerInitialized(context)
         val state = SubshellState(initialInteractionSideConfigured = true, initialDynamicColor = true)
         state.updateThemeMode(ThemeMode.DARK)
@@ -69,57 +69,58 @@ class Issue317ThemeColoursComposeTest {
             }
         }
         composeRule.waitForIdle()
-        // The old rows are gone from Appearance.
+        // The old rows are gone, and there is no page inside the page.
         assertTrue(composeRule.onAllNodesWithText("Dynamic colour").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Colours & fonts").fetchSemanticsNodes().isEmpty())
-
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Theme & colours"))
-        composeRule.onNodeWithText("Dark · Wallpaper").assertExists()
-        composeRule.onNodeWithText("Theme & colours").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText("Theme & colours").fetchSemanticsNodes().isEmpty())
 
         // Wallpaper colours: no style, and contrast is Android's.
-        assertTrue(composeRule.onAllNodesWithText("Tonal spot").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("Wallpaper colours follow Android's own contrast setting.").assertExists()
-        composeRule.onNodeWithText("High").assertIsNotEnabled()
+        assertTrue(composeRule.onAllNodesWithText("Style").fetchSemanticsNodes().isEmpty())
+        scrollTo("Wallpaper colours follow Android's own contrast setting.")
 
+        scrollToDescription("Blue")
         composeRule.onNodeWithContentDescription("Blue").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertFalse(state.dynamicColor)
         assertEquals(ThemeColour.BLUE, state.themePalette.colour)
         assertTrue("the app turned blue: $primary", primary.blue > primary.red)
 
-        scrollTo("Vibrant")
-        composeRule.onNodeWithText("Vibrant").performSemanticsAction(SemanticsActions.OnClick)
-        scrollTo("High")
-        composeRule.onNodeWithText("High").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
+        choose(row = "Style", option = "Vibrant")
+        choose(row = "Contrast", option = "High")
         assertEquals(ThemePalette(ThemeColour.BLUE, ThemeStyle.VIBRANT, ThemeContrast.HIGH), state.themePalette)
 
-        scrollTo("Red & blue")
-        composeRule.onNodeWithText("Red & blue").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
+        choose(row = "Vote colours", option = "Red & blue")
         assertEquals(VoteColorPalette.RED_BLUE, state.voteColorPalette)
 
         // Back on Subshell, Tonal spot, Standard: today's palette exactly.
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Subshell"))
+        scrollToDescription("Subshell")
         composeRule.onNodeWithContentDescription("Subshell").performSemanticsAction(SemanticsActions.OnClick)
-        scrollTo("Tonal spot")
-        composeRule.onNodeWithText("Tonal spot").performSemanticsAction(SemanticsActions.OnClick)
-        scrollTo("Standard")
-        composeRule.onNodeWithText("Standard").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
+        choose(row = "Style", option = "Tonal spot")
+        choose(row = "Contrast", option = "Standard")
         assertEquals(DarkColors.primary, primary)
         assertNotEquals(ThemeColour.BLUE, state.themePalette.colour)
 
-        // The search finds the page by what is on it.
+        // The search finds the theme by what it holds, as one row that opens Appearance.
         assertTrue("theme-colours" in settingsSearchResult("contrast").itemKeys)
         assertTrue("theme-colours" in settingsSearchResult("pure black").itemKeys)
         assertTrue("theme-colours" in settingsSearchResult("vote colours").itemKeys)
     }
 
+    private fun choose(row: String, option: String) {
+        scrollTo(row)
+        composeRule.onAllNodesWithText(row).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(option).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+    }
+
     private fun scrollTo(text: String) {
         composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
+        composeRule.waitForIdle()
+    }
+
+    private fun scrollToDescription(description: String) {
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription(description))
         composeRule.waitForIdle()
     }
 }

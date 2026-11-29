@@ -69,7 +69,7 @@ class AppChromeComposeTest {
 
     @Test
     fun bothBarsHideWithTheChromeButTheTopBarStaysWhileActivityIsSelected() {
-        val state = SubshellState(initialReduceMotion = true)
+        val state = SubshellState(initialSystemRemovesAnimations = true)
         val selection = mutableStateOf<InboxContextualSelection?>(null)
         val (top, bottom) = fractions(state, selection)
         assertEquals(0f, top.value)
@@ -98,7 +98,7 @@ class AppChromeComposeTest {
     fun aBarSetToAlwaysShowNeverHides() {
         val state = SubshellState(
             initialTopBarBehavior = ChromeBehavior.ALWAYS_SHOW,
-            initialReduceMotion = true,
+            initialSystemRemovesAnimations = true,
         )
         val (top, _) = fractions(state, mutableStateOf(null))
 

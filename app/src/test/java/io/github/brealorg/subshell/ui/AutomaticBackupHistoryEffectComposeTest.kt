@@ -33,7 +33,7 @@ class AutomaticBackupHistoryEffectComposeTest {
         ensureWorkManagerInitialized(context)
         val repository = SettingsBackupRepository(context, appVersion = "test")
         val state = SubshellState()
-        assertFalse(state.reduceMotion)
+        assertFalse(state.videoTechnicalDetails)
         composeRule.mainClock.autoAdvance = false
 
         composeRule.setContent {
@@ -41,7 +41,7 @@ class AutomaticBackupHistoryEffectComposeTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.waitUntil(timeoutMillis = 5_000) { repository.listSnapshots().isNotEmpty() }
-        assertFalse(repository.listSnapshots().first().settings.reduceMotion)
+        assertFalse(repository.listSnapshots().first().settings.videoTechnicalDetails)
         val afterEntry = repository.listSnapshots().size
         // Let the effect return from the entry write and subscribe to
         // snapshotFlow before changing state (its first emission is dropped).
@@ -50,7 +50,7 @@ class AutomaticBackupHistoryEffectComposeTest {
             composeRule.mainClock.advanceTimeByFrame()
         }
 
-        state.updateReduceMotion(true)
+        state.updateVideoTechnicalDetails(true)
         // A write outside composition reaches snapshotFlow through the global
         // apply notification, which the paused test clock does not send.
         Snapshot.sendApplyNotifications()
@@ -60,7 +60,7 @@ class AutomaticBackupHistoryEffectComposeTest {
 
         composeRule.mainClock.advanceTimeBy(25_000L)
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            repository.listSnapshots().any { snapshot -> snapshot.settings.reduceMotion }
+            repository.listSnapshots().any { snapshot -> snapshot.settings.videoTechnicalDetails }
         }
         assertTrue(repository.listSnapshots().size > afterEntry)
     }

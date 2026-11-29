@@ -143,7 +143,7 @@ internal class SettingsState(
     initialLandscapeVideoGesturesEnabled: Boolean,
     initialLandscapeBrightnessGestureEnabled: Boolean,
     initialLandscapeVolumeGestureEnabled: Boolean,
-    initialReduceMotion: Boolean,
+    initialSystemRemovesAnimations: Boolean = false,
     initialFeedPreviewState: FeedPreviewState,
     private val persistPreference: (String, String) -> Unit,
 ) {
@@ -286,14 +286,14 @@ internal class SettingsState(
         internal set
     var landscapeVolumeGestureEnabled by mutableStateOf(initialLandscapeVolumeGestureEnabled)
         internal set
-    var reduceMotion by mutableStateOf(initialReduceMotion)
-
     // SETTINGSREVIEW01_REDUCE_MOTION_FOLLOWS_ANDROID_V1 (owner 2026-10-17): Android's
-    // "Remove animations" (animator duration scale 0) reduces motion in subshell
-    // too, whatever the reader's own switch says; read by SystemMotionEffect.
-    var systemRemovesAnimations by mutableStateOf(false)
+    // "Remove animations" (animator duration scale 0) reduces motion in subshell; read by
+    // SystemMotionEffect. APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1 (owner 2026-11-28): the
+    // app's own Reduce motion switch is retired; Android's setting is the only one, as in
+    // Google's apps.
+    var systemRemovesAnimations by mutableStateOf(initialSystemRemovesAnimations)
     val motionReduced: Boolean
-        get() = reduceMotion || systemRemovesAnimations
+        get() = systemRemovesAnimations
     var feedPreviewState by mutableStateOf(initialFeedPreviewState)
     val resolvedDrawerSide: InteractionSide
         get() = drawerSidePreference.resolve(interactionSide)
@@ -727,11 +727,6 @@ internal class SettingsState(
     fun updateLandscapeVolumeGestureEnabled(enabled: Boolean) {
         landscapeVolumeGestureEnabled = enabled
         persistPreference(SubshellSettings.LANDSCAPE_VOLUME_GESTURE_ENABLED, enabled.toString())
-    }
-
-    fun updateReduceMotion(enabled: Boolean) {
-        reduceMotion = enabled
-        persistPreference("reduce_motion", enabled.toString())
     }
 
     fun updateFeedPreviewState(value: FeedPreviewState) {

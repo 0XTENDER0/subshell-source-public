@@ -295,7 +295,7 @@ internal fun CommentComposerScreen(
                 contextLabel = if (target.isPostTarget) {
                     stringResource(R.string.scr_commenting_on, post.community, post.title)
                 } else {
-                    stringResource(R.string.scr_replying_to_u_title, target.parentAuthor ?: "unknown", post.title)
+                    stringResource(R.string.scr_replying_to_u_title, target.parentAuthor ?: stringResource(R.string.composer_unknown_author), post.title)
                 },
                 onDismissContext = onClose,
                 focusRequester = focusRequester,
@@ -305,7 +305,7 @@ internal fun CommentComposerScreen(
                 longReplyTitle = if (target.isPostTarget) {
                     stringResource(R.string.scr_comment_on, post.community)
                 } else {
-                    stringResource(R.string.scr_reply_to_u_title, target.parentAuthor ?: "unknown")
+                    stringResource(R.string.scr_reply_to_u_title, target.parentAuthor ?: stringResource(R.string.composer_unknown_author))
                 },
                 quote = if (target.isPostTarget) {
                     post.title

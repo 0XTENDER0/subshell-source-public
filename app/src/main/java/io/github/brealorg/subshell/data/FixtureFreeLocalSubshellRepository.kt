@@ -63,6 +63,9 @@ internal class FixtureFreeLocalSubshellRepository : SubshellRepository {
     override fun createPost(post: Post): RepositoryResult<Post> =
         RepositoryResult.Error("Local post creation is unavailable")
 
+    override val createsLocalComments: Boolean
+        get() = false
+
     override fun addComment(
         postId: String,
         comment: Comment,

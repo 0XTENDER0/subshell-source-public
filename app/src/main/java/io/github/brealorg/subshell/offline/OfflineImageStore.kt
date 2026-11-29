@@ -44,12 +44,14 @@ internal class OfflineImageStore(
     /** Saves [bytes] for [uri] (replacing an older copy), then trims to the limit. */
     fun write(uri: String, bytes: ByteArray): Boolean = synchronized(lock) {
         if (bytes.isEmpty() || bytes.size > maxBytes) return false
+        // MEDIAAUDIT01_A_FAILED_WRITE_LEAVES_NO_PART_FILE_V1: a write cut off (disk
+        // full) left its .part behind, uncounted, never trimmed and not cleared.
+        val temporary = File(directory, fileFor(uri).name + PART_SUFFIX)
         try {
             directory.mkdirs()
             val target = fileFor(uri)
             val total = knownTotalLocked()
             val replaced = if (target.isFile) target.length() else 0L
-            val temporary = File(directory, target.name + ".part")
             temporary.writeBytes(bytes)
             if (!temporary.renameTo(target)) {
                 temporary.delete()
@@ -60,6 +62,7 @@ internal class OfflineImageStore(
             trimLocked()
             true
         } catch (_: IOException) {
+            temporary.delete()
             false
         }
     }
@@ -68,6 +71,7 @@ internal class OfflineImageStore(
 
     fun clear() = synchronized(lock) {
         files().forEach(File::delete)
+        directory.listFiles()?.filter { it.isFile && it.name.endsWith(PART_SUFFIX) }?.forEach(File::delete)
         folder.totalBytes = null
     }
 
@@ -95,7 +99,7 @@ internal class OfflineImageStore(
     }
 
     private fun files(): List<File> =
-        directory.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }.orEmpty()
+        directory.listFiles()?.filter { it.isFile && !it.name.endsWith(PART_SUFFIX) }.orEmpty()
 
     private fun fileFor(uri: String): File = File(directory, sha256(uri))
 
@@ -105,6 +109,8 @@ internal class OfflineImageStore(
     }
 
     companion object {
+        private const val PART_SUFFIX = ".part"
+
         private val folders = java.util.concurrent.ConcurrentHashMap<String, FolderState>()
 
         private fun folderState(directory: File): FolderState =

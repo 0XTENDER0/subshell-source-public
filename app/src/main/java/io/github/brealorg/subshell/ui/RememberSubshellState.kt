@@ -933,7 +933,6 @@ fun rememberSubshellState(
                 io.github.brealorg.subshell.ui.CommentPictureLoading.entries,
                 DefaultSubshellSettings.commentPictureLoading,
             ),
-            initialReduceMotion = preferences.getBoolean("reduce_motion", DefaultSubshellSettings.reduceMotion),
             initialFeedPreviewState = enumValue(
                 "feed_preview_state",
                 FeedPreviewState.entries,

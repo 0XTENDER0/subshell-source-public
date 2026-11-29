@@ -90,7 +90,10 @@ fun selectLiveHomePosts(
 internal fun homeFiltersHide(
     filters: ContentFilters,
     source: FeedSource,
-    topicHides: (String) -> Boolean = io.github.brealorg.subshell.topics.CommunityTopics::hides,
+    topicHides: (String) -> Boolean = { community ->
+        // CONTENTFILTERAUDIT01_THE_FIRST_FRAME_FILTERS_WITH_THE_READERS_TOPICS_V1
+        io.github.brealorg.subshell.topics.CommunityTopics.hides(community, filters.topics, filters.topicExceptions)
+    },
 ): (Post) -> Boolean {
     val topicFiltered = source == FeedSource.ALL || source == FeedSource.POPULAR
     return { post -> filters.hides(post) || (topicFiltered && topicHides(post.community)) }

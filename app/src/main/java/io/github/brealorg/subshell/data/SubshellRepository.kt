@@ -177,6 +177,14 @@ interface InboxRepository {
 interface LocalMutationRepository {
     val createdPosts: List<Post>
 
+    /**
+     * COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1 (code review 2026-11-28): whether
+     * [addComment] can make a comment kept only in the app. The shipped app cannot (only the
+     * sample repository of tests and previews can).
+     */
+    val createsLocalComments: Boolean
+        get() = true
+
     fun createPost(post: Post): RepositoryResult<Post>
 
     fun addComment(postId: String, comment: Comment): RepositoryResult<Comment>

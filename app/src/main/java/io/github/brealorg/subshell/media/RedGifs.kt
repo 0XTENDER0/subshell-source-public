@@ -15,9 +15,8 @@ import java.util.concurrent.TimeUnit
 import java.io.IOException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -141,7 +140,10 @@ internal class RedGifsClipResolver(
         if (!allowed()) throw VideoProviderOffException()
         val answer = execute(request("$apiBase/v2/auth/temporary", bearer = null)) { response ->
             if (!response.isSuccessful) throw VideoProviderHttpException(response.code)
-            response.jsonBody()["token"]?.jsonPrimitive?.contentOrNull
+            // MEDIAAUDIT01_AN_ODD_REDGIFS_ANSWER_IS_A_PROVIDER_FAILURE_V1: a field of
+            // the wrong shape (null, an object for a string) is read as missing; the
+            // casting accessors threw IllegalArgumentException, past every IOException catch.
+            (response.jsonBody()["token"] as? JsonPrimitive)?.contentOrNull
                 ?.takeIf(String::isNotBlank)
                 ?: throw VideoProviderResponseException("RedGIFs sent no token")
         }
@@ -159,12 +161,12 @@ internal class RedGifsClipResolver(
                 response.code == 404 || response.code == 410 -> throw VideoClipUnavailableException()
                 !response.isSuccessful -> throw VideoProviderHttpException(response.code)
                 else -> {
-                    val urls = response.jsonBody()["gif"]?.jsonObject?.get("urls")?.jsonObject
+                    val urls = ((response.jsonBody()["gif"] as? JsonObject)?.get("urls")) as? JsonObject
                     when (quality) {
                         RedGifsQuality.HD -> sequenceOf("hd", "sd")
                         RedGifsQuality.SD -> sequenceOf("sd")
                     }
-                        .mapNotNull { quality -> urls?.get(quality)?.jsonPrimitive?.contentOrNull }
+                        .mapNotNull { quality -> (urls?.get(quality) as? JsonPrimitive)?.contentOrNull }
                         .firstOrNull { url -> url.toHttpUrlOrNull()?.isHttps == true }
                         ?: throw VideoProviderResponseException("RedGIFs sent no stream")
                 }
@@ -192,7 +194,7 @@ internal class RedGifsClipResolver(
         if (source.request(REDGIFS_MAX_RESPONSE_BYTES + 1)) {
             throw VideoProviderResponseException("RedGIFs answer too large")
         }
-        return runCatching { json.parseToJsonElement(source.buffer.readUtf8()).jsonObject }
+        return runCatching { json.parseToJsonElement(source.buffer.readUtf8()) as JsonObject }
             .getOrElse { throw VideoProviderResponseException("RedGIFs answer unreadable") }
     }
 }

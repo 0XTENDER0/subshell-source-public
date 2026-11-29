@@ -1095,15 +1095,17 @@ fun SubshellApp(
             .takeIf { it.matches(state.activeAccountId) }
             ?.communities?.map { it.name }
             .orEmpty() + state.joinedCommunityIds
-        // Read here, in composition, so a change recomposes; applied in a SideEffect,
-        // so it is in place before the feed reads this composition starts.
+        // CONTENTFILTERAUDIT01_THE_FIRST_FRAME_FILTERS_WITH_THE_READERS_TOPICS_V1: applied while
+        // composing, before the feed below reads it; a SideEffect ran after the first frame,
+        // which then showed the communities the topics hide (and hid joined ones).
         val topicWords = state.contentFilters.topics
         val topicExceptions = state.contentFilters.topicExceptions
-        androidx.compose.runtime.SideEffect {
+        val joinedTopicSet = joinedForTopics.toSet()
+        androidx.compose.runtime.remember(topicWords, topicExceptions, joinedTopicSet) {
             io.github.brealorg.subshell.topics.CommunityTopics.configure(
                 topics = topicWords,
                 exceptions = topicExceptions,
-                joined = joinedForTopics.toSet(),
+                joined = joinedTopicSet,
             )
         }
 
@@ -1375,6 +1377,7 @@ fun SubshellApp(
                             activeCustomFeedPathState = activeCustomFeedPathState,
                             inboxPrimaryTabState = inboxPrimaryTabState,
                             inboxModSectionState = inboxModSectionState,
+                            onConnectAccount = onConnectAccount,
                         )
                         is SubshellRoute.User -> UserRouteHost(
                             state = state,

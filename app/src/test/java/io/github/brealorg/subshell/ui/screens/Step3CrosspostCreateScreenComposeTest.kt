@@ -99,7 +99,7 @@ class Step3CrosspostCreateScreenComposeTest {
         state = SubshellState(
             initialAccountSessions = listOf(owner),
             initialActiveAccountId = owner.stableId,
-            persistPostComposerDrafts = { persisted += it },
+            persistPostComposerDrafts = { persisted += it; true },
         )
         assertTrue(state.openCrosspostComposer(source))
         state.updatePostComposerDraft(

@@ -106,6 +106,8 @@ internal fun PostRouteHost(
     activeCustomFeedPathState: MutableState<String?>,
     inboxPrimaryTabState: MutableState<InboxPrimaryTab>,
     inboxModSectionState: MutableState<InboxModSection>,
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1
+    onConnectAccount: () -> Unit = {},
 ) {
     var pendingAuthenticatedLandingAccountId by pendingAuthenticatedLandingAccountIdState
     var activeCustomFeedPath by activeCustomFeedPathState
@@ -267,6 +269,7 @@ internal fun PostRouteHost(
                         post = post,
                         state = state,
                         onBack = state::closePost,
+                        onConnectAccount = onConnectAccount,
                         routeFocusedCommentId =
                             route.postRoute.focusedCommentId,
                         redditCommentsState = redditCommentsState,

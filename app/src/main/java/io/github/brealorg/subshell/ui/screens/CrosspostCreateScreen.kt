@@ -53,6 +53,8 @@ import io.github.brealorg.subshell.ui.ChromeBehavior
 import io.github.brealorg.subshell.ui.ComposerCommunityOption
 import io.github.brealorg.subshell.ui.ComposerCommunityPolicy
 import io.github.brealorg.subshell.ui.ComposerCommunitySearchSnapshot
+import io.github.brealorg.subshell.ui.forAccount
+import io.github.brealorg.subshell.ui.forAccountAndCommunity
 import io.github.brealorg.subshell.ui.ComposerCrosspostSource
 import io.github.brealorg.subshell.ui.ComposerPolicySnapshot
 import io.github.brealorg.subshell.ui.ComposerPolicyStatus
@@ -108,7 +110,7 @@ internal fun CrosspostCreateScreen(
     val source = draft.crosspostSource
     val authenticated = state.activeAccountIsAuthenticated
     val ownerMatches = authenticated && draft.accountStableId == state.activeAccountId
-    val snapshot = composerPolicy.takeIf { it.community.equals(draft.community, ignoreCase = true) }
+    val snapshot = composerPolicy.forAccountAndCommunity(state.activeAccountId, draft.community)
     val policy = snapshot?.policy ?: ComposerCommunityPolicy.local(draft.community)
     val issue = validateCrosspostComposerDraftIssue(draft, state.activeAccountId, authenticated, policy)
     val identityRequest = draft.crosspostRequestForIdentityOnly()
@@ -380,7 +382,7 @@ internal fun CrosspostCreateScreen(
         )
         V4CommunitySheet(
             query = communityQuery, onQueryChange = { communityQuery = it }, knownOptions = known,
-            remoteSearch = communitySearch, selectedCommunity = draft.community, authenticated = ownerMatches,
+            remoteSearch = communitySearch.forAccount(state.activeAccountId), selectedCommunity = draft.community, authenticated = ownerMatches,
             profileUsername = state.activeAccountUsername.takeIf { state.activeAccountIsAuthenticated },
             onSelect = { option ->
                 if (!editingBlocked) update(state.postComposerDraft.withCrosspostDestination(option.name))

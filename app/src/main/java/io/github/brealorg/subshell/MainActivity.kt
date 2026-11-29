@@ -1433,7 +1433,12 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                 false
             },
         )
-        AuthBrowserLaunchResult.NotStarted -> false
+        AuthBrowserLaunchResult.NotStarted -> {
+            // COMPOSERAUDIT01_AN_AUTHORIZATION_THAT_DID_NOT_START_ENDS_THE_CHECK_V1: the
+            // composer was told "asked to begin"; it now learns that nothing started.
+            postComposerViewModel.composerPostRequirementsAuthorizationDidNotStart()
+            false
+        }
     }
 
     private fun launchComposerFlairAuthorization(accountStableId: String) {

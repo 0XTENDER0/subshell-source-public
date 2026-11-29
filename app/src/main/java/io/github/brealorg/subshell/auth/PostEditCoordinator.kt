@@ -154,6 +154,12 @@ internal class PostEditCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            configuredCapability.cancelPendingAuthorization()
+            mutableUiState.value = state(PostEditPhase.AUTHORIZATION_REQUIRED, request)
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = failure(

@@ -202,7 +202,6 @@
     <string name="set_media_cache">Mediebuffer</string>
     <string name="set_media_cache_pictures">Bilder %1$s av %2$s</string>
     <string name="set_downloaded_videos">Nedlastede videoer</string>
-    <string name="set_reduce_motion">Reduser bevegelse</string>
     <string name="set_inspect_loading_offline_error_and_empty_layouts">Se på oppsett for lasting, frakoblet, feil og tomt</string>
     <string name="set_how_replies_connect_to_parent_comments">Hvordan svar knyttes til overordnede kommentarer</string>
     <string name="set_reply_lines_start_in_the_parent">Svarlinjene starter i den overordnede kommentaren</string>
@@ -419,6 +418,11 @@
     <string name="sort_community_top">Topp</string>
     <string name="sort_feed_best">Best</string>
     <string name="sort_feed_controversial">Kontroversielt</string>
+    <string name="sort_comment_best">Best</string>
+    <string name="sort_comment_top">Topp</string>
+    <string name="sort_comment_new">Nye</string>
+    <string name="sort_comment_controversial">Kontroversielle</string>
+    <string name="sort_comment_old">Eldste</string>
     <string name="sort_feed_hot">Hot</string>
     <string name="sort_feed_new">Nye</string>
     <string name="sort_feed_rising">Stigende</string>
@@ -2439,8 +2443,6 @@
     <string name="all_how_much_watched_video_to_keep_on">Hvor mye sett video som skal beholdes på denne enheten</string>
     <string name="all_deleting_downloaded_videos">Sletter nedlastede videoer…</string>
     <string name="all_accessibility">Tilgjengelighet</string>
-    <string name="all_on_because_android_s_remove_animations_is">På fordi Androids Fjern animasjoner er på</string>
-    <string name="all_prefer_immediate_state_changes_over_decorative_movement">Foretrekk umiddelbare endringer framfor dekorativ bevegelse</string>
     <string name="all_developer_states">Utviklertilstander</string>
     <string name="all_comment_presentation">Visning av kommentarer</string>
     <string name="all_needs_the_guide_lines_comment_hierarchy">Krever kommentarhierarkiet Hjelpelinjer</string>
@@ -2632,7 +2634,10 @@
     <string name="composer_keep_the_title_under_characters">Hold tittelen under %1$s tegn</string>
     <string name="composer_the_title_is_missing_text_required_by">Tittelen mangler tekst som dette fellesskapet krever</string>
     <string name="composer_the_title_contains_text_blocked_by_this">Tittelen inneholder tekst som dette fellesskapet blokkerer</string>
-    <string name="composer_this_community_doesn_t_allow_posts">Dette fellesskapet tillater ikke %1$s-innlegg</string>
+    <string name="composer_community_does_not_allow_text_posts">Dette fellesskapet tillater ikke tekstinnlegg</string>
+    <string name="composer_community_does_not_allow_link_posts">Dette fellesskapet tillater ikke lenkeinnlegg</string>
+    <string name="composer_community_does_not_allow_media_posts">Dette fellesskapet tillater ikke medieinnlegg</string>
+    <string name="composer_community_does_not_allow_crossposts">Dette fellesskapet tillater ikke krysspost</string>
     <string name="composer_post_flair_is_required">Innleggsflair er påkrevd</string>
     <string name="composer_add_post_body_text">Legg til brødtekst i innlegget</string>
     <string name="composer_remove_the_unsupported_character_from_the_post">Fjern tegnet som ikke støttes, fra brødteksten</string>
@@ -4127,18 +4132,14 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
         <item quantity="one">Ny kommentar i %2$s</item>
         <item quantity="other">%1$d nye kommentarer i %2$s</item>
     </plurals>
-    <string name="settings_destination_theme_colours_title">Tema og farger</string>
     <string name="set_theme_colours">Tema og farger</string>
     <string name="set_theme_colours_description">Lyst eller mørkt, farger, stil og kontrast</string>
     <string name="set_theme_colours_value">%1$s · %2$s</string>
     <string name="set_section_size_text">Størrelse og tekst</string>
     <string name="set_section_voting">Stemmer</string>
     <string name="set_section_colours">Farger</string>
-    <string name="theme_mode">Modus</string>
-    <string name="theme_colours">Farger</string>
     <string name="theme_colour_wallpaper">Bakgrunnsfarger</string>
     <string name="theme_colour_wallpaper_short">Bakgrunn</string>
-    <string name="theme_colours_description">Farger fra bakgrunnsbildet, eller én farge som alle de andre lages fra</string>
     <string name="theme_colour_subshell">Subshell</string>
     <string name="theme_colour_red">Rød</string>
     <string name="theme_colour_pink">Rosa</string>
@@ -4163,4 +4164,22 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="theme_contrast_description">Hvor tydelig tekst og knapper skiller seg fra bakgrunnen</string>
     <string name="theme_contrast_follows_wallpaper">Bakgrunnsfarger følger Androids egen kontrastinnstilling.</string>
     <string name="theme_contrast_system_before_14">Android har en kontrastinnstilling fra Android 14; før det er System det samme som Standard.</string>
+    <string name="composer_draft_not_saved_on_this_device">Ikke lagret på enheten</string>
+    <string name="composer_md_bold_text">fet tekst</string>
+    <string name="composer_md_italic_text">kursiv tekst</string>
+    <string name="composer_md_struck_text">gjennomstreket tekst</string>
+    <string name="composer_md_code">kode</string>
+    <string name="composer_md_quote">sitat</string>
+    <string name="composer_md_list_item">listepunkt</string>
+    <string name="composer_md_link_text">lenketekst</string>
+    <string name="composer_md_spoiler">spoiler</string>
+    <string name="composer_uploading">Laster opp…</string>
+    <string name="composer_your_profile">Profilen din</string>
+    <string name="composer_unknown_author">ukjent</string>
+    <string name="theme_system_pure_black_when_dark">Helt svart når systemet er mørkt</string>
+    <string name="all_ok">OK</string>
+    <string name="feed_sign_in_to_comment">Logg inn for å kommentere</string>
+    <string name="feed_comments_need_a_reddit_account">Kommentarer publiseres på Reddit, så de trenger en Reddit-konto.</string>
+    <string name="feed_sign_in">Logg inn</string>
+    <string name="content_filter_entry_in_community">%1$s i r/%2$s</string>
 </resources>

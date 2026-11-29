@@ -92,7 +92,6 @@ internal val settingsSearchTitles: Map<String, Int> = mapOf(
     "landscape-video-gestures" to R.string.set_landscape_swipe_controls,
     "landscape-brightness-gesture" to R.string.set_brightness_gesture,
     "landscape-volume-gesture" to R.string.set_volume_gesture,
-    "reduced-motion" to R.string.set_reduce_motion,
     "feed-state" to R.string.set_feed_preview,
     "swipe-actions-enabled" to R.string.set_swipe_actions,
     "post-swipe-left" to R.string.set_post_swipe_left,
@@ -123,6 +122,9 @@ internal val settingsSearchTitles: Map<String, Int> = mapOf(
     "redreader-compatibility" to R.string.set_redreader_compatibility,
     "diagnostics" to R.string.set_diagnostics,
     "updates" to R.string.set_updates,
+    // SETTINGSAUDIT02_EVERY_SEARCH_ENTRY_HAS_ITS_SHOWN_TITLE_V1: the two left out before.
+    "backup" to R.string.set_backups,
+    "about" to R.string.set_help_about,
 )
 
 internal data class SettingsSearchResult(
@@ -236,7 +238,6 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("landscape-brightness-gesture", "Media & links", "brightness gesture fullscreen landscape swipe screen light"),
     setting("landscape-volume-gesture", "Media & links", "volume gesture fullscreen landscape swipe sound audio"),
 
-    setting("reduced-motion", "Accessibility", "reduce motion animation animations immediate state changes remove system android"),
 
     setting("feed-state", "Developer states", "feed preview loading offline error empty content state developer"),
 

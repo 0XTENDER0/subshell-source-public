@@ -3,6 +3,7 @@ package io.github.brealorg.subshell.data.network.reddit
 import io.github.brealorg.subshell.topics.CommunityTopics
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 import io.github.brealorg.subshell.language.ContentLanguages
@@ -59,7 +60,7 @@ class RedditListingNetworkDataSource(
         val mixed = community != null && community.trim().lowercase() in TOPIC_FILTERED_FEEDS
         val communityDetail = mixed && CommunityTopics.active
         val excluding = if (communityDetail && community.equals("all", ignoreCase = true)) {
-            CommunityTopics.excludedForRequest()
+            CommunityTopics.excludedForRequest(firstPage = request.cursor == null)
         } else {
             emptyList()
         }
@@ -74,7 +75,7 @@ class RedditListingNetworkDataSource(
             ),
             deserializer = RedditReadListingDto.serializer(),
         ).map { listing ->
-            if (communityDetail) CommunityTopics.record(listing.communityTexts())
+            if (communityDetail) CommunityTopics.recordKnown(listing.communityTexts())
             listing.toNetworkPage(SubshellNetworkJson.providerJson, clock.epochSeconds())
         }
     }
@@ -303,14 +304,17 @@ private fun String.normalizeCommunityName(): String {
 private val TOPIC_FILTERED_FEEDS = setOf("all", "popular")
 
 /** Each post's community with its title and short description, from sr_detail. */
-private fun RedditReadListingDto.communityTexts(): List<Pair<String, String>> =
+private fun RedditReadListingDto.communityTexts(): List<Pair<String, CommunityTopics.Known>> =
     data.children.mapNotNull { child ->
         val post = (child as? JsonObject)?.get("data") as? JsonObject ?: return@mapNotNull null
         val name = (post["subreddit"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
         val detail = post["sr_detail"] as? JsonObject ?: return@mapNotNull null
         val title = (detail["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val description = (detail["public_description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        name to "$title | $description"
+        // CONTENTFILTERAUDIT01_THE_TOPIC_PREVIEW_RESPECTS_THE_NSFW_SETTING_V1: Reddit's mark is
+        // kept, so the settings preview can leave NSFW communities out.
+        val over18 = (detail["over18"] as? JsonPrimitive)?.booleanOrNull == true
+        name to CommunityTopics.Known("$title | $description", over18)
     }
 
 private val RedditListingSort.supportsTimePeriod: Boolean

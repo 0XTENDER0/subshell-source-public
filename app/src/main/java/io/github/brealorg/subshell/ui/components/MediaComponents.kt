@@ -75,7 +75,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -130,6 +129,7 @@ import io.github.brealorg.subshell.ui.downloadPostMedia
 import io.github.brealorg.subshell.ui.externalPostUrl
 import io.github.brealorg.subshell.ui.sharePostLink
 import io.github.brealorg.subshell.ui.sharePostMedia
+import io.github.brealorg.subshell.ui.mediaActionScope
 import io.github.brealorg.subshell.ui.REDDIT_LINK_HANDLING_HOSTS
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.GoogleFeedVideoFrame
@@ -382,7 +382,10 @@ fun PostMedia(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val mediaScope = rememberCoroutineScope()
+    // MEDIAAUDIT01_THE_FEED_MEDIA_SHEET_OUTLIVES_ITS_ROW_V1: Share, Download and
+    // Download all ran in the row's scope, so a refresh, an account switch or a
+    // notification that took the row away cancelled them without a word (LOWUI6).
+    val mediaScope = mediaActionScope
     var mediaActionTarget by remember(post.id) {
         mutableStateOf<PostMediaActionTarget?>(null)
     }
@@ -1145,10 +1148,15 @@ fun RemoteImage(
     // when Compose forgets it (deactivated or disposed), and the cache or the
     // disk brings it back when the row is shown again.
     val holder = remember(uri, retryNonce, thumbnail) { RemoteBitmapHolder() }
+    // MEDIAAUDIT01_A_PICTURE_IN_MEMORY_IS_SHOWN_IN_THE_FIRST_FRAME_V1: a row back from
+    // the reuse pool started as Loading in a 16:9 box even with its bitmap in memory,
+    // then took the picture's own shape a frame later and every row above moved.
+    val seeded = remember(holder) { cachedRemoteImage(uri, thumbnail)?.also { holder.bitmap = it } }
     val state by produceState<RemoteImageLoadState>(
-        initialValue = RemoteImageLoadState.Loading,
+        initialValue = seeded?.let { RemoteImageLoadState.Ready(it.width, it.height) } ?: RemoteImageLoadState.Loading,
         key1 = holder,
     ) {
+        if (seeded != null) return@produceState
         // LOWUX2_RETRY_SHOWS_LOADING_V1 (OCB-140): a Retry or a new address
         // showed the old failure or image until the answer; it loads visibly.
         value = RemoteImageLoadState.Loading
@@ -1455,6 +1463,15 @@ fun RemoteMedia(
  */
 data class RemoteThumbnail(val widthPx: Int, val heightPx: Int, val feedCopyUri: String?)
 
+/** The bitmap [RemoteImage] would get from memory at once (the same keys as its load), or null. */
+internal fun cachedRemoteImage(uri: String, thumbnail: RemoteThumbnail?): Bitmap? {
+    if (thumbnail == null) return RemoteImageLoader.cachedBitmap(uri)
+    val cover = RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx)
+    return listOfNotNull(uri, thumbnail.feedCopyUri).filter(String::isNotBlank).firstNotNullOfOrNull { copy ->
+        RemoteImageLoader.cachedBitmap(copy) ?: RemoteImageLoader.cachedBitmap(copy, cover)
+    }
+}
+
 /**
  * ISSUE315_A_STORED_COPY_BEFORE_THE_NETWORK_V1: the small copy [uri], unless
  * only the feed copy is on the phone; then the copy that was not tried, then
@@ -1464,7 +1481,9 @@ internal suspend fun loadRemoteThumbnail(
     uri: String,
     thumbnail: RemoteThumbnail,
     originalUri: String?,
-    isStored: suspend (String) -> Boolean = { RemoteImageLoader.isStoredLocally(it) },
+    isStored: suspend (String) -> Boolean = {
+        RemoteImageLoader.isStoredLocally(it, RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx))
+    },
     load: suspend (String) -> RemoteMediaLoadResult<android.graphics.Bitmap> = {
         RemoteImageLoader.load(it, cover = RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx))
     },

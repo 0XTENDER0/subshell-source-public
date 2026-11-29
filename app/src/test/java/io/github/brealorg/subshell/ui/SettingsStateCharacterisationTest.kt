@@ -85,13 +85,12 @@ class SettingsStateCharacterisationTest {
         Setter("updateLandscapeVideoGesturesEnabled", listOf(true, false), { s, v -> s.updateLandscapeVideoGesturesEnabled(v as Boolean) }, { it.landscapeVideoGesturesEnabled }, { v -> SubshellSettings.LANDSCAPE_VIDEO_GESTURES_ENABLED to v.toString() }),
         Setter("updateLandscapeBrightnessGestureEnabled", listOf(true, false), { s, v -> s.updateLandscapeBrightnessGestureEnabled(v as Boolean) }, { it.landscapeBrightnessGestureEnabled }, { v -> SubshellSettings.LANDSCAPE_BRIGHTNESS_GESTURE_ENABLED to v.toString() }),
         Setter("updateLandscapeVolumeGestureEnabled", listOf(true, false), { s, v -> s.updateLandscapeVolumeGestureEnabled(v as Boolean) }, { it.landscapeVolumeGestureEnabled }, { v -> SubshellSettings.LANDSCAPE_VOLUME_GESTURE_ENABLED to v.toString() }),
-        Setter("updateReduceMotion", listOf(true, false), { s, v -> s.updateReduceMotion(v as Boolean) }, { it.reduceMotion }, { v -> "reduce_motion" to v.toString() }),
         Setter("updateFeedPreviewState", FeedPreviewState.entries, { s, v -> s.updateFeedPreviewState(v as FeedPreviewState) }, { it.feedPreviewState }, { v -> SubshellSettings.FEED_PREVIEW_STATE to (v as FeedPreviewState).name }),
     )
 
     @Test
     fun everySetterUpdatesItsFieldAndPersistsExactlyOnePreferenceWithTheExpectedKeyAndValue() {
-        assertEquals(63, setters.size) // #311: the playback speed setter is gone
+        assertEquals(62, setters.size) // #311: the playback speed setter is gone; APPEARANCE01: reduce motion too
         setters.forEach { setter ->
             val writes = mutableListOf<Pair<String, String>>()
             val state = state(writes)
@@ -160,7 +159,7 @@ class SettingsStateCharacterisationTest {
             initialInteractionSideConfigured = true,
             initialInteractionSide = InteractionSide.LEFT,
             initialVideoTimelineSize = VideoTimelineSize.entries.last(),
-            initialReduceMotion = true,
+            initialSystemRemovesAnimations = true,
             initialFeedPreviewState = FeedPreviewState.entries.last(),
         )
         assertEquals(ThemeMode.entries.last(), state.themeMode)
@@ -168,7 +167,7 @@ class SettingsStateCharacterisationTest {
         assertEquals(InteractionSide.LEFT, state.interactionSide)
         assertFalse(state.commentActionOnboardingVisible)
         assertEquals(VideoTimelineSize.entries.last(), state.videoTimelineSize)
-        assertTrue(state.reduceMotion)
+        assertTrue(state.motionReduced)
         assertEquals(FeedPreviewState.entries.last(), state.feedPreviewState)
         assertEquals("", state.settingsQuery)
     }

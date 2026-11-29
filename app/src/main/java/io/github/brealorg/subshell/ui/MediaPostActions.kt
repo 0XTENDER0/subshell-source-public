@@ -1,6 +1,5 @@
 package io.github.brealorg.subshell.ui
 
-import java.io.IOException
 import io.github.brealorg.subshell.media.resolvedRemoteVideoUri
 import android.content.ClipData
 import android.content.ContentValues
@@ -321,12 +320,14 @@ private suspend fun stageShareableMedia(
 
     if (item == null && target.post.kind == PostKind.VIDEO) {
         val exported = exportRemoteVideoToMp4(context, target.post) ?: return null
-        return shareableFile(
-            context = context,
-            file = exported,
-            mimeType = MimeTypes.VIDEO_MP4,
-            extension = "mp4",
-        )
+        return withContext(Dispatchers.IO) {
+            shareableFile(
+                context = context,
+                file = exported,
+                mimeType = MimeTypes.VIDEO_MP4,
+                extension = "mp4",
+            )
+        }
     }
 
     val resource = item?.asset?.let(::mediaResource)
@@ -361,8 +362,10 @@ private suspend fun stageRemoteMedia(
     postKind: PostKind,
     stableName: String,
 ): ShareableMedia? {
-    val directory = sharedMediaDirectory(context)
-    if (!directory.exists() && !directory.mkdirs()) return null
+    // MEDIAAUDIT01_STAGING_FILES_ARE_TOUCHED_OFF_THE_MAIN_THREAD_V1: the callers run on
+    // Main.immediate; listing and pruning shared_media, the rename and the checks
+    // ran on the UI thread before and after the download.
+    val directory = stagingDirectoryOffTheMainThread(context) ?: return null
     val stem = safeFileStem(stableName)
     // LOWUI6_STAGING_NAMES_ARE_PER_OPERATION_V1 (OCB-294): a share and a save of
     // the same media at once no longer write, rename or delete the same file.
@@ -375,12 +378,19 @@ private suspend fun stageRemoteMedia(
     val mime = detectImageMime(leading, format, postKind)
     val extension = extensionForMime(mime)
     val file = File(directory, "$stem-$operation.$extension")
-    file.delete()
-    if (!partial.renameTo(file)) {
-        partial.delete()
-        return null
+    return withContext(Dispatchers.IO) {
+        file.delete()
+        if (!partial.renameTo(file)) {
+            partial.delete()
+            return@withContext null
+        }
+        shareableFile(context, file, mime, extension)
     }
-    return shareableFile(context, file, mime, extension)
+}
+
+/** shared_media pruned and present, read on the IO dispatcher; null when it cannot be made. */
+private suspend fun stagingDirectoryOffTheMainThread(context: Context): File? = withContext(Dispatchers.IO) {
+    sharedMediaDirectory(context).takeIf { directory -> directory.exists() || directory.mkdirs() }
 }
 
 private suspend fun stageBytes(
@@ -439,15 +449,12 @@ private suspend fun exportRemoteVideoToMp4(
 ): File? {
     val postVideoUri = post.remoteVideoUri?.trim()?.takeIf(String::isNotEmpty) ?: return null
     // ISSUE207_REDGIFS_PLAYS_IN_THE_APP_V1: a RedGIFs clip is shared as its MP4.
+    // MEDIAAUDIT01_AN_ODD_REDGIFS_ANSWER_IS_A_PROVIDER_FAILURE_V1: any failure to
+    // resolve the clip is a failed share, never an uncaught exception.
     val sourceUri = withContext(Dispatchers.IO) {
-        try {
-            resolvedRemoteVideoUri(postVideoUri)
-        } catch (_: IOException) {
-            null
-        }
+        nullUnlessCancelled { resolvedRemoteVideoUri(postVideoUri) }
     } ?: return null
-    val outputDirectory = sharedMediaDirectory(context)
-    if (!outputDirectory.exists() && !outputDirectory.mkdirs()) return null
+    val outputDirectory = stagingDirectoryOffTheMainThread(context) ?: return null
     val outputFile = File(outputDirectory, "${safeFileStem(post.id)}-export-${stagingOperationId()}.mp4")
     val inputMimeType = remoteVideoInputMimeType(sourceUri)
 

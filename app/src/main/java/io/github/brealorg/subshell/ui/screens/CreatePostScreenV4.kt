@@ -167,6 +167,8 @@ import io.github.brealorg.subshell.ui.ComposerCommunityPolicy
 import io.github.brealorg.subshell.ui.ComposerCommunityOption
 import io.github.brealorg.subshell.ui.ComposerCommunitySearchSnapshot
 import io.github.brealorg.subshell.ui.ComposerCommunitySearchStatus
+import io.github.brealorg.subshell.ui.forAccount
+import io.github.brealorg.subshell.ui.forAccountAndCommunity
 import io.github.brealorg.subshell.ui.ComposerFlair
 import io.github.brealorg.subshell.ui.ComposerMediaAttachment
 import io.github.brealorg.subshell.ui.ComposerMediaKind
@@ -180,6 +182,8 @@ import io.github.brealorg.subshell.ui.MarkdownAction
 import io.github.brealorg.subshell.ui.PostComposerDraft
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.applyMarkdownAction
+import io.github.brealorg.subshell.ui.MarkdownPlaceholders
+import io.github.brealorg.subshell.ui.markdownPlaceholders
 import io.github.brealorg.subshell.ui.composerSubmitPreflightAction
 import io.github.brealorg.subshell.ui.isComposerVideoGif
 import io.github.brealorg.subshell.ui.isComposerVideoSource
@@ -276,9 +280,10 @@ fun CreatePostScreen(
     val selectedCommunity = draft.community
         .takeIf(String::isNotBlank)
         ?.let(state::communityIdentityFor)
-    val matchingPolicySnapshot = composerPolicy.takeIf {
-        it.community.equals(draft.community, ignoreCase = true)
-    }
+    val matchingPolicySnapshot = composerPolicy.forAccountAndCommunity(
+        state.activeAccountId,
+        draft.community,
+    )
     var serverRequiredFlairCommunity by rememberSaveable(draft.id) {
         mutableStateOf<String?>(null)
     }
@@ -376,6 +381,9 @@ fun CreatePostScreen(
         if (composerLocked) {
             communitySheetVisible = false
             flairSheetVisible = false
+            // COMPOSERAUDIT01_NO_MEDIA_IS_PICKED_WHILE_A_POST_IS_SENT_V1: media picked now would be
+            // dropped by the locked draft, so the sheet closes like the others.
+            mediaSheetVisible = false
         }
     }
 
@@ -400,9 +408,10 @@ fun CreatePostScreen(
 
     fun synchronizedDraft(): PostComposerDraft = state.postComposerDraft.copy(body = bodyText)
 
+    val markdownWords = markdownPlaceholders()
     fun applyFormat(action: MarkdownAction) {
         if (composerLocked) return
-        bodyState.applyV4Markdown(action)
+        bodyState.applyV4Markdown(action, markdownWords)
         compactPreviewVisible = false
     }
 
@@ -549,6 +558,8 @@ fun CreatePostScreen(
     val saveLabel = when {
         !draft.hasContent -> null
         draft.updatedAtEpochMs > persistedRevision -> stringResource(R.string.all_saving_2)
+        // COMPOSERAUDIT01_A_DRAFT_THAT_WAS_NOT_SAVED_SAYS_SO_V1
+        !state.postComposerDraftsSaved -> stringResource(R.string.composer_draft_not_saved_on_this_device)
         else -> stringResource(R.string.all_saved_in_drafts)
     }
 
@@ -879,11 +890,9 @@ fun CreatePostScreen(
         }
     }
     LaunchedEffect(draft.updatedAtEpochMs) {
-        if (draft.hasContent) {
-            delay(450)
-            state.savePostComposerDraft()
-            persistedRevision = state.postComposerDraft.updatedAtEpochMs
-        }
+        delay(450)
+        state.savePostComposerDraft()
+        persistedRevision = state.postComposerDraft.updatedAtEpochMs
     }
     val pickerSheetVisible = communitySheetVisible || flairSheetVisible || mediaSheetVisible
     val flairAuthorizationRequired = policy.flairAuthorizationRequired
@@ -965,7 +974,7 @@ fun CreatePostScreen(
                             text = when {
                                 preflightPending -> stringResource(R.string.all_checking)
                                 activeTextPostWriteState.phase == TextPostWritePhase.SENDING &&
-                                    draft.type == ComposerPostType.MEDIA -> "Uploading…"
+                                    draft.type == ComposerPostType.MEDIA -> stringResource(R.string.composer_uploading)
                                 activeTextPostWriteState.phase ==
                                     TextPostWritePhase.RECONCILING -> stringResource(R.string.all_checking)
                                 activeTextPostWriteState.inProgress -> stringResource(R.string.all_posting)
@@ -1382,7 +1391,7 @@ fun CreatePostScreen(
             query = communityQuery,
             onQueryChange = { communityQuery = it },
             knownOptions = knownCommunityOptions,
-            remoteSearch = composerCommunitySearch,
+            remoteSearch = composerCommunitySearch.forAccount(state.activeAccountId),
             selectedCommunity = draft.community,
             authenticated = authenticated,
             profileUsername = state.activeAccountUsername.takeIf { state.activeAccountIsAuthenticated },
@@ -1416,7 +1425,7 @@ fun CreatePostScreen(
             onDismiss = { flairSheetVisible = false },
         )
     }
-    if (mediaSheetVisible) {
+    if (mediaSheetVisible && !composerLocked) {
         V4MediaPickerSheet(
             photosEnabled = policy.allowImages || policy.allowGalleries,
             videoEnabled = policy.allowVideo || policy.allowVideoGifs,
@@ -1497,7 +1506,7 @@ private fun TextFieldState.replaceAllV4(value: String) {
     }
 }
 
-private fun TextFieldState.applyV4Markdown(action: MarkdownAction) {
+private fun TextFieldState.applyV4Markdown(action: MarkdownAction, placeholders: MarkdownPlaceholders) {
     val currentText = text.toString()
     val currentSelection = selection
     val result = applyMarkdownAction(
@@ -1505,6 +1514,7 @@ private fun TextFieldState.applyV4Markdown(action: MarkdownAction) {
         selectionStart = currentSelection.start,
         selectionEnd = currentSelection.end,
         action = action,
+        placeholders = placeholders,
     )
     edit {
         replace(0, length, result.text)
@@ -1663,6 +1673,7 @@ internal fun V4CommunitySheet(
         query = normalizedQuery,
         authenticated = authenticated,
         profileUsername = profileUsername,
+        profileTitle = stringResource(R.string.composer_your_profile),
     )
     val density = LocalDensity.current
     var suppressInitialPartialTransition by remember { mutableStateOf(true) }

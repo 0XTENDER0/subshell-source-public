@@ -365,6 +365,8 @@ fun PostScreen(
     onBack: () -> Unit,
     routeFocusedCommentId: String? = null,
     modifier: Modifier = Modifier,
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1: starts the Reddit sign-in.
+    onConnectAccount: () -> Unit = {},
     redditCommentsState: RedditCommentsUiState = RedditCommentsUiState(),
     // ISSUE229_MENTION_AUTOCOMPLETE_V1: the reader's u/ suggestions from Reddit.
     mentionSearchState: RedditPeopleSearchUiState = RedditPeopleSearchUiState(),
@@ -517,7 +519,14 @@ fun PostScreen(
     // UIPOST02_ASK_BEFORE_REPLACING_AN_UNSENT_DRAFT_V1: the reply target the
     // user asked for while another unsent draft exists (null = the post).
     var composerConflict by remember(post.id) { mutableStateOf<CommentComposerRequest?>(null) }
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1 (code review 2026-11-28, owner): signed
+    // out, the shipped app keeps no comment of its own, so Send did nothing; Reply asks to sign in.
+    var signInToCommentVisible by rememberSaveable(post.id) { mutableStateOf(false) }
     fun openComposer(comment: Comment?) {
+        if (!state.commentsCanBeWritten) {
+            signInToCommentVisible = true
+            return
+        }
         if (!state.openCommentComposer(post, comment)) {
             composerConflict = CommentComposerRequest(comment)
         }
@@ -2437,6 +2446,29 @@ fun PostScreen(
         )
     }
 
+    if (signInToCommentVisible) {
+        AlertDialog(
+            onDismissRequest = { signInToCommentVisible = false },
+            title = { Text(stringResource(R.string.feed_sign_in_to_comment)) },
+            text = { Text(stringResource(R.string.feed_comments_need_a_reddit_account)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        signInToCommentVisible = false
+                        onConnectAccount()
+                    },
+                ) {
+                    Text(stringResource(R.string.feed_sign_in))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { signInToCommentVisible = false }) {
+                    Text(stringResource(R.string.set_cancel))
+                }
+            },
+        )
+    }
+
     composerConflict?.let { request ->
         val existing = state.commentComposerDraft
         AlertDialog(
@@ -2492,7 +2524,8 @@ fun PostScreen(
                         onResetCommentEditState()
                     },
                 ) {
-                    Text("OK")
+                    // SETTINGSAUDIT02_THE_EDIT_BLOCKED_DIALOG_BUTTON_IS_A_RESOURCE_V1
+                    Text(stringResource(R.string.all_ok))
                 }
             },
         )
@@ -3391,9 +3424,10 @@ fun PostScreen(
                                     Box {
                                         TextButton(onClick = { sortMenu = true }) {
                                             // LOWUI7_LABELS_SAY_WHAT_A_CONTROL_DOES_V1 (OCB-240)
-                                            val sortDescription = stringResource(R.string.post_sort_comments_description, sort.label)
+                                            val sortLabel = stringResource(sort.labelRes)
+                                            val sortDescription = stringResource(R.string.post_sort_comments_description, sortLabel)
                                             Text(
-                                                sort.label,
+                                                sortLabel,
                                                 modifier = Modifier.semantics {
                                                     contentDescription = sortDescription
                                                 },
@@ -3411,7 +3445,7 @@ fun PostScreen(
                                                 // ISSUE219_COMMENT_SORT_MENU_MARKS_THE_CURRENT_SORT_V1:
                                                 // as the community time-period menu.
                                                 DropdownMenuItem(
-                                                    text = { Text(option.label) },
+                                                    text = { Text(stringResource(option.labelRes)) },
                                                     modifier = Modifier.semantics { selected = option == sort },
                                                     trailingIcon = if (option == sort) {
                                                         { Icon(Symbols.Check, contentDescription = null) }

@@ -331,7 +331,6 @@ data class SubshellSettings(
     val landscapeVideoGesturesEnabled: Boolean = true,
     val landscapeBrightnessGestureEnabled: Boolean = true,
     val landscapeVolumeGestureEnabled: Boolean = true,
-    val reduceMotion: Boolean = false,
 ) {
     fun toStorageMap(): Map<String, String> = linkedMapOf(
         THEME_MODE to themeMode.name,
@@ -426,7 +425,6 @@ data class SubshellSettings(
         LANDSCAPE_VIDEO_GESTURES_ENABLED to landscapeVideoGesturesEnabled.toString(),
         LANDSCAPE_BRIGHTNESS_GESTURE_ENABLED to landscapeBrightnessGestureEnabled.toString(),
         LANDSCAPE_VOLUME_GESTURE_ENABLED to landscapeVolumeGestureEnabled.toString(),
-        REDUCE_MOTION to reduceMotion.toString(),
     ).apply {
         putAll(contentFilters.toStorageMap())
     }
@@ -543,6 +541,8 @@ data class SubshellSettings(
          * instead of keeping them as unreadable values.
          * ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1 (owner 2026-11-22): the
          * Playback speed setting is gone; speed is offered in every video.
+         * APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1 (owner 2026-11-28): Reduce motion is gone;
+         * Android's "Remove animations" is the only switch.
          */
         internal val RETIRED_SETTING_KEYS = setOf(
             DISCOVER_EXPANDED,
@@ -550,6 +550,7 @@ data class SubshellSettings(
             DRAWER_VIEW_ALL_COMMUNITIES,
             FEED_PREVIEW_STATE,
             VIDEO_SPEED_CONTROLS,
+            REDUCE_MOTION,
         )
 
         val storageKeys = setOf(
@@ -645,7 +646,6 @@ data class SubshellSettings(
             LANDSCAPE_VIDEO_GESTURES_ENABLED,
             LANDSCAPE_BRIGHTNESS_GESTURE_ENABLED,
             LANDSCAPE_VOLUME_GESTURE_ENABLED,
-            REDUCE_MOTION,
         ) + ContentFilterType.entries.map(ContentFilterType::storageKey) +
             // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
             ContentFilterType.entries.map(ContentFilterType::scopedStorageKey) +
@@ -979,7 +979,6 @@ data class SubshellSettings(
                     booleanValue(LANDSCAPE_BRIGHTNESS_GESTURE_ENABLED, compatibleValues),
                 landscapeVolumeGestureEnabled =
                     booleanValue(LANDSCAPE_VOLUME_GESTURE_ENABLED, compatibleValues),
-                reduceMotion = booleanValue(REDUCE_MOTION, compatibleValues),
             )
         }
 

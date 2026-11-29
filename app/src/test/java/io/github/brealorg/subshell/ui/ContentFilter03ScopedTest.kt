@@ -150,7 +150,8 @@ class ContentFilter03ScopedTest {
             listOf(ContentFilterEntryView("giveaway"), ContentFilterEntryView("spoiler", "movies")),
             filterEntryViews(filters, ContentFilterType.WORD),
         )
-        assertEquals("spoiler in r/movies", filterEntryViews(filters, ContentFilterType.WORD)[1].label)
+        // The spoken label ("spoiler in r/movies") is a resource since CONTENTFILTERAUDIT01;
+        // ContentFiltersScreenComposeTest reads it through TalkBack's "Remove spoiler in r/movies".
     }
 
     @Test

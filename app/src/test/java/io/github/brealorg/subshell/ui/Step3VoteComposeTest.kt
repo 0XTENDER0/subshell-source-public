@@ -187,13 +187,8 @@ class Step3VoteComposeTest {
 
         choose("Vote controls", "Arrows")
         assertEquals(VoteControlMode.COMPACT, state.voteControlMode)
-        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: vote colours are on Theme & colours.
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Theme & colours"))
-        composeRule.onNodeWithText("Theme & colours").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Red & blue"))
-        composeRule.onNodeWithText("Red & blue").performClick()
-        composeRule.waitForIdle()
+        // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1: vote colours sit under the vote buttons.
+        choose("Vote colours", "Red & blue")
         assertEquals(VoteColorPalette.RED_BLUE, state.voteColorPalette)
     }
 }

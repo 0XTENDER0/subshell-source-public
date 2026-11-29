@@ -2421,7 +2421,6 @@
     <!-- Used in: SettingsScreen -->
     <string name="set_downloaded_videos">Downloaded videos</string>
     <!-- Used in: SettingsScreen -->
-    <string name="set_reduce_motion">Reduce motion</string>
     <!-- Used in: SettingsScreen -->
     <string name="set_inspect_loading_offline_error_and_empty_layouts">Inspect loading, offline, error and empty layouts</string>
     <!-- Used in: SettingsScreen -->
@@ -3005,6 +3004,11 @@
     <string name="sort_feed_top">Top</string>
     <!-- Used in: SubshellState -->
     <string name="sort_feed_controversial">Controversial</string>
+    <string name="sort_comment_best">Best</string>
+    <string name="sort_comment_top">Top</string>
+    <string name="sort_comment_new">New</string>
+    <string name="sort_comment_controversial">Controversial</string>
+    <string name="sort_comment_old">Old</string>
     <!-- Used in: SubshellState -->
     <string name="sort_community_hot">Hot</string>
     <!-- Used in: SubshellState -->
@@ -4902,9 +4906,7 @@
     <!-- Used in: Settings03Navigation, SettingsScreen -->
     <string name="all_accessibility">Accessibility</string>
     <!-- Used in: SettingsScreen -->
-    <string name="all_on_because_android_s_remove_animations_is">On because Android\'s Remove animations is on</string>
     <!-- Used in: SettingsScreen -->
-    <string name="all_prefer_immediate_state_changes_over_decorative_movement">Prefer immediate state changes over decorative movement</string>
     <!-- Used in: Settings03Navigation, SettingsScreen -->
     <string name="all_developer_states">Developer states</string>
     <!-- Used in: SettingsScreen -->
@@ -5309,7 +5311,10 @@
     <!-- Used in: PostComposer -->
     <string name="composer_the_title_contains_text_blocked_by_this">The title contains text blocked by this community</string>
     <!-- Used in: PostComposer -->
-    <string name="composer_this_community_doesn_t_allow_posts">This community doesn\'t allow %1$s posts</string>
+    <string name="composer_community_does_not_allow_text_posts">This community doesn\'t allow text posts</string>
+    <string name="composer_community_does_not_allow_link_posts">This community doesn\'t allow link posts</string>
+    <string name="composer_community_does_not_allow_media_posts">This community doesn\'t allow media posts</string>
+    <string name="composer_community_does_not_allow_crossposts">This community doesn\'t allow crossposts</string>
     <!-- Used in: PostComposer -->
     <string name="composer_post_flair_is_required">Post flair is required</string>
     <!-- Used in: PostComposer -->
@@ -8020,7 +8025,6 @@
         <item quantity="other">%1$d new comments in %2$s</item>
     </plurals>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
-    <string name="settings_destination_theme_colours_title">Theme &amp; colours</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="set_theme_colours">Theme &amp; colours</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
@@ -8034,15 +8038,12 @@
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="set_section_colours">Colours</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
-    <string name="theme_mode">Mode</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
-    <string name="theme_colours">Colours</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="theme_colour_wallpaper">Wallpaper colours</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="theme_colour_wallpaper_short">Wallpaper</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
-    <string name="theme_colours_description">Colours from your wallpaper, or one colour every other colour is made from</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="theme_colour_subshell">Subshell</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
@@ -8091,4 +8092,22 @@
     <string name="theme_contrast_follows_wallpaper">Wallpaper colours follow Android\'s own contrast setting.</string>
     <!-- Used in: ThemeColoursSettingsScreen (#317) -->
     <string name="theme_contrast_system_before_14">Android has a contrast setting from Android 14; before that, System is Standard.</string>
+    <string name="composer_draft_not_saved_on_this_device">Not saved on this device</string>
+    <string name="composer_md_bold_text">bold text</string>
+    <string name="composer_md_italic_text">italic text</string>
+    <string name="composer_md_struck_text">struck text</string>
+    <string name="composer_md_code">code</string>
+    <string name="composer_md_quote">quote</string>
+    <string name="composer_md_list_item">list item</string>
+    <string name="composer_md_link_text">link text</string>
+    <string name="composer_md_spoiler">spoiler</string>
+    <string name="composer_uploading">Uploading…</string>
+    <string name="composer_your_profile">Your profile</string>
+    <string name="composer_unknown_author">unknown</string>
+    <string name="theme_system_pure_black_when_dark">Pure black while the system is dark</string>
+    <string name="all_ok">OK</string>
+    <string name="feed_sign_in_to_comment">Sign in to comment</string>
+    <string name="feed_comments_need_a_reddit_account">Comments are posted on Reddit, so they need a Reddit account.</string>
+    <string name="feed_sign_in">Sign in</string>
+    <string name="content_filter_entry_in_community">%1$s in r/%2$s</string>
 </resources>

@@ -64,6 +64,7 @@ fun ContentFiltersScreen(
     // ISSUE318: the topic filter, beside the types; null leaves it out.
     topicActions: TopicFilterActions? = null,
     joinedCommunities: Set<String> = emptySet(),
+    showNsfw: Boolean = false,
 ) {
     var selectedType by rememberSaveable { mutableStateOf<ContentFilterType?>(null) }
     var topicsVisible by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +130,7 @@ fun ContentFiltersScreen(
                 filters = filters,
                 joined = joinedCommunities,
                 actions = topicActions,
+                showNsfw = showNsfw,
             )
 
             selectedType != null -> ContentFilterEditor(
@@ -430,7 +432,8 @@ private fun ContentFilterEditor(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(stringResource(R.string.scr_only_in_community_optional)) },
-                    placeholder = { Text("e.g. r/movies") },
+                    // CONTENTFILTERAUDIT01_FILTER_LABELS_ARE_IN_THE_APPS_LANGUAGE_V1
+                    placeholder = { Text(stringResource(R.string.content_filter_community_placeholder)) },
                     isError = draftError == ContentFilterDraftError.COMMUNITY,
                     supportingText = {
                         Text(
@@ -492,7 +495,7 @@ private fun ContentFilterEntryRow(
             IconButton(onClick = onRemove) {
                 Icon(
                     Symbols.Delete,
-                    contentDescription = stringResource(R.string.scr_remove, entry.label),
+                    contentDescription = stringResource(R.string.scr_remove, entry.spokenLabel()),
                 )
             }
         },
@@ -505,7 +508,14 @@ internal data class ContentFilterEntryView(
     val community: String? = null,
 ) {
     val key: String get() = community?.let { "$it\t$value" } ?: value
-    val label: String get() = community?.let { "$value in r/$it" } ?: value
+
+    /**
+     * CONTENTFILTERAUDIT01_FILTER_LABELS_ARE_IN_THE_APPS_LANGUAGE_V1: TalkBack read
+     * "Fjern spoiler in r/movies"; the community part is a resource now.
+     */
+    @Composable
+    fun spokenLabel(): String =
+        community?.let { stringResource(R.string.content_filter_entry_in_community, value, it) } ?: value
 }
 
 internal fun filterEntryViews(filters: ContentFilters, type: ContentFilterType): List<ContentFilterEntryView> =

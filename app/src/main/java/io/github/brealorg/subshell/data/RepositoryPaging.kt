@@ -145,15 +145,18 @@ internal fun RedditFeedSort.effectiveTimePeriod(
     RedditListingTimePeriod.ALL
 }
 
+// TRANSLATE14_COMMENT_SORTS_HAVE_RESOURCES_V1: `label` stays the English code name; the post
+// screen shows `labelRes` (the language pass on the phone found "Best" in Norwegian and Spanish).
 enum class RedditCommentSort(
     val apiValue: String,
     val label: String,
+    @androidx.annotation.StringRes val labelRes: Int,
 ) {
-    BEST(apiValue = "confidence", label = "Best"),
-    TOP(apiValue = "top", label = "Top"),
-    NEW(apiValue = "new", label = "New"),
-    CONTROVERSIAL(apiValue = "controversial", label = "Controversial"),
-    OLD(apiValue = "old", label = "Old"),
+    BEST(apiValue = "confidence", label = "Best", labelRes = io.github.brealorg.subshell.R.string.sort_comment_best),
+    TOP(apiValue = "top", label = "Top", labelRes = io.github.brealorg.subshell.R.string.sort_comment_top),
+    NEW(apiValue = "new", label = "New", labelRes = io.github.brealorg.subshell.R.string.sort_comment_new),
+    CONTROVERSIAL(apiValue = "controversial", label = "Controversial", labelRes = io.github.brealorg.subshell.R.string.sort_comment_controversial),
+    OLD(apiValue = "old", label = "Old", labelRes = io.github.brealorg.subshell.R.string.sort_comment_old),
 }
 
 internal fun redditSuggestedCommentSort(rawValue: String?): RedditCommentSort? =

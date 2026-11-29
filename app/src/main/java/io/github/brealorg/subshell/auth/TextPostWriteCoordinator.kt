@@ -55,8 +55,15 @@ internal class TextPostWriteCoordinator(
 
     val uiState: StateFlow<TextPostWriteUiState> = mutableUiState.asStateFlow()
 
-    suspend fun submit(request: TextPostWriteRequest) {
-        if (!operationMutex.tryLock()) return
+    suspend fun submit(request: TextPostWriteRequest) = submit(request, waitForTurn = false)
+
+    /**
+     * COMPOSERAUDIT01_A_POST_SENT_AFTER_AUTHORIZATION_WAITS_ITS_TURN_V1 (code review 2026-11-28): a
+     * second tap while a post is under way is dropped, but the post the reader just authorized
+     * waits for a running restore or check instead of being dropped without a word.
+     */
+    private suspend fun submit(request: TextPostWriteRequest, waitForTurn: Boolean) {
+        if (waitForTurn) operationMutex.lock() else if (!operationMutex.tryLock()) return
         try {
             loadAttempt(request.accountStableId)
                 ?.takeIf { attempt -> attempt.dispatchedAtEpochMs != null }
@@ -105,6 +112,9 @@ internal class TextPostWriteCoordinator(
             val staged = try {
                 withContext(storeDispatcher) { attemptStore?.stage(request) }
                 true
+            } catch (cancelled: CancellationException) {
+                // COMPOSERAUDIT01_A_CANCELLED_STORE_STEP_IS_RETHROWN_V1: not a storage failure.
+                throw cancelled
             } catch (error: Exception) {
                 false
             }
@@ -300,6 +310,12 @@ internal class TextPostWriteCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            configuredCapability.cancelPendingAuthorization()
+            mutableUiState.value = state(TextPostWritePhase.AUTHORIZATION_REQUIRED, request)
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = failure(
@@ -329,6 +345,11 @@ internal class TextPostWriteCoordinator(
                 authorizationUrl = configuredCapability.beginAuthorization(normalizedAccountId),
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             AuthBrowserLaunchResult.NotStarted
@@ -457,7 +478,7 @@ internal class TextPostWriteCoordinator(
                 mutableUiState.value = state(TextPostWritePhase.IDLE, request)
                 // CROSSPOST01A1A_EXPLICIT_POST_AUTH_SUBMIT_V1
                 // Crossposts require review after authorization; other post types retain their flow.
-                if (request.crosspostFullname == null) submit(request)
+                if (request.crosspostFullname == null) submit(request, waitForTurn = true)
             }
             is AuthCommentWriteCapabilityResult.Failed -> {
                 if (request == null) {
@@ -602,6 +623,9 @@ internal class TextPostWriteCoordinator(
     private suspend fun clearAttempt(accountStableId: String, requestKey: String?) {
         try {
             withContext(storeDispatcher) { attemptStore?.clear(accountStableId, requestKey) }
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_STORE_STEP_IS_RETHROWN_V1
+            throw cancelled
         } catch (error: Exception) {
             // Left for the read-back; see above.
         }

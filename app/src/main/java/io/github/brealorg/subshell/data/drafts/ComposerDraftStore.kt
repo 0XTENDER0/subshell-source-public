@@ -1,6 +1,7 @@
 package io.github.brealorg.subshell.data.drafts
 
 import android.content.SharedPreferences
+import io.github.brealorg.subshell.data.privateprefs.SealedWriteOutcome
 import io.github.brealorg.subshell.model.PostKind
 import io.github.brealorg.subshell.ui.ComposerCrosspostSource
 import io.github.brealorg.subshell.ui.ComposerFlair
@@ -50,10 +51,12 @@ class ComposerDraftStore(
         }
     }
 
-    fun save(drafts: List<PostComposerDraft>) {
+    /** False when the drafts could not be sealed and were not written (COMPOSERAUDIT01). */
+    fun save(drafts: List<PostComposerDraft>): Boolean {
         val editor = preferences.edit()
         stageRestore(editor, drafts)
         editor.apply()
+        return (editor as? SealedWriteOutcome)?.leftOutASealedValue != true
     }
 
     // BACKUP04A3_NATIVE_DRAFT_JSON_SHARED_EDITOR_STAGE_V1

@@ -38,6 +38,8 @@ class Issue56BodyNotAllowedComposeTest {
         .outerRule(RetryOnRobolectricRendererFlake())
         .around(composeRule)
 
+    // COMPOSERAUDIT01_A_COMMUNITY_POLICY_BELONGS_TO_ITS_ACCOUNT_V1: a policy is used only for the
+    // account it was read for, so each test hands it to the active account.
     private val noBody = ComposerPolicySnapshot(
         community = "subshell",
         status = ComposerPolicyStatus.LOADED,
@@ -59,7 +61,7 @@ class Issue56BodyNotAllowedComposeTest {
             PostComposerDraft(community = "subshell", title = "A post", body = "Shared text"),
         )
         composeRule.setContent {
-            SubshellTheme { CreatePostScreen(state = state, composerPolicy = noBody) }
+            SubshellTheme { CreatePostScreen(state = state, composerPolicy = noBody.copy(accountStableId = state.activeAccountId)) }
         }
         composeRule.waitForIdle()
         composeRule.onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("body")
@@ -86,7 +88,7 @@ class Issue56BodyNotAllowedComposeTest {
         state.openPostComposer()
         state.updatePostComposerDraft(PostComposerDraft(community = "subshell", title = "A post"))
         composeRule.setContent {
-            SubshellTheme { CreatePostScreen(state = state, composerPolicy = noBody) }
+            SubshellTheme { CreatePostScreen(state = state, composerPolicy = noBody.copy(accountStableId = state.activeAccountId)) }
         }
         composeRule.waitForIdle()
 

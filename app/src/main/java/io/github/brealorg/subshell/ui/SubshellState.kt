@@ -820,7 +820,7 @@ class SubshellState(
     initialLandscapeVideoGesturesEnabled: Boolean = true,
     initialLandscapeBrightnessGestureEnabled: Boolean = true,
     initialLandscapeVolumeGestureEnabled: Boolean = true,
-    initialReduceMotion: Boolean = false,
+    initialSystemRemovesAnimations: Boolean = false,
     initialFeedPreviewState: FeedPreviewState = FeedPreviewState.CONTENT,
     initialDestination: MainDestination = MainDestination.HOME,
     initialSelectedSubreddit: String? = null,
@@ -946,7 +946,7 @@ class SubshellState(
         }
     },
     initialPostComposerDrafts: List<PostComposerDraft> = emptyList(),
-    private val persistPostComposerDrafts: (List<PostComposerDraft>) -> Unit = {},
+    private val persistPostComposerDrafts: (List<PostComposerDraft>) -> Boolean = { true },
     // MODRESPONSE01A3_SAVED_RESPONSES_STATE_V1
     initialModeratorSavedResponses: List<ModeratorSavedResponse> = emptyList(),
     persistModeratorSavedResponses: (List<ModeratorSavedResponse>) -> Unit = {},
@@ -1164,7 +1164,7 @@ class SubshellState(
         initialLandscapeVideoGesturesEnabled = initialLandscapeVideoGesturesEnabled,
         initialLandscapeBrightnessGestureEnabled = initialLandscapeBrightnessGestureEnabled,
         initialLandscapeVolumeGestureEnabled = initialLandscapeVolumeGestureEnabled,
-        initialReduceMotion = initialReduceMotion,
+        initialSystemRemovesAnimations = initialSystemRemovesAnimations,
         initialFeedPreviewState = initialFeedPreviewState,
         persistPreference = persistPreference,
     )
@@ -1466,7 +1466,6 @@ class SubshellState(
         private set
     var landscapeVolumeGestureEnabled by settings::landscapeVolumeGestureEnabled
         private set
-    var reduceMotion by settings::reduceMotion
     var systemRemovesAnimations by settings::systemRemovesAnimations
     val motionReduced: Boolean
         get() = settings.motionReduced
@@ -2428,6 +2427,10 @@ class SubshellState(
     val localMutationsAllowed: Boolean
         get() = !activeAccountIsAuthenticated
 
+    /** COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1: a reply can be written here. */
+    val commentsCanBeWritten: Boolean
+        get() = activeAccountIsAuthenticated || repository.createsLocalComments
+
     fun postVoteControlEnabled(post: Post): Boolean =
         postVotes.postVoteControlEnabled(post)
 
@@ -3005,6 +3008,10 @@ class SubshellState(
     }
 
     fun savePostComposerDraft() {
+        // COMPOSERAUDIT01_AN_EMPTIED_DRAFT_IS_FORGOTTEN_ON_THE_DEVICE_TOO_V1: an edit that empties
+        // a stored draft takes it out of the list in memory only; the next save writes that, so
+        // the old content does not come back after a process death.
+        if (!postComposerDraft.hasContent && !postComposerDraftsChangedSinceSave) return
         archiveCurrentPostComposerDraft(persist = true)
     }
 
@@ -3050,7 +3057,7 @@ class SubshellState(
 
     fun deletePostComposerDraft(draftId: String) {
         postComposerDrafts.removeAll { it.id == draftId }
-        persistPostComposerDrafts(postComposerDrafts.toList())
+        persistPostComposerDraftList()
     }
 
     internal fun deleteCurrentPostComposerDraftSelection(
@@ -3065,12 +3072,27 @@ class SubshellState(
 
     private fun archiveCurrentPostComposerDraft(persist: Boolean = true) {
         val draft = postComposerDraft
-        postComposerDrafts.removeAll { it.id == draft.id }
+        val removedStored = postComposerDrafts.removeAll { it.id == draft.id }
+        if (!persist && removedStored && !draft.hasContent) postComposerDraftsChangedSinceSave = true
         if (draft.hasContent) postComposerDrafts.add(0, draft)
         while (postComposerDrafts.size > MAX_POST_COMPOSER_DRAFTS) {
             postComposerDrafts.removeAt(postComposerDrafts.lastIndex)
         }
-        if (persist) persistPostComposerDrafts(postComposerDrafts.toList())
+        if (persist) persistPostComposerDraftList()
+    }
+
+    /**
+     * COMPOSERAUDIT01_A_DRAFT_THAT_WAS_NOT_SAVED_SAYS_SO_V1: false after a write the device could
+     * not seal (the Keystore unavailable); the composer then says the draft is not saved.
+     */
+    var postComposerDraftsSaved by mutableStateOf(true)
+        private set
+
+    private var postComposerDraftsChangedSinceSave = false
+
+    private fun persistPostComposerDraftList() {
+        postComposerDraftsSaved = persistPostComposerDrafts(postComposerDrafts.toList())
+        postComposerDraftsChangedSinceSave = false
     }
 
     fun discardPostComposerDraft() {
@@ -3125,7 +3147,7 @@ class SubshellState(
             routeStack.current is SubshellRoute.PostComposer && postComposerDraft.id in matchingIds
         // A success arriving after Close still clears the exact saved attempt, not another draft.
         postComposerDrafts.removeAll { it.id in matchingIds }
-        persistPostComposerDrafts(postComposerDrafts.toList())
+        persistPostComposerDraftList()
         if (postComposerDraft.id in matchingIds) {
             postComposerDraft = PostComposerDraft(accountStableId = activeAccountId, community = created.community)
         }
@@ -3301,7 +3323,7 @@ class SubshellState(
 
         if (matchingDraftIds.isNotEmpty()) {
             postComposerDrafts.removeAll { draft -> draft.id in matchingDraftIds }
-            persistPostComposerDrafts(postComposerDrafts.toList())
+            persistPostComposerDraftList()
         }
         if (postComposerDraft.id in matchingDraftIds) {
             postComposerDraft = PostComposerDraft(
@@ -6316,6 +6338,9 @@ class SubshellState(
         get() = themeChoice(themeMode, pureBlackDarkTheme)
 
     internal fun updateThemeChoice(choice: ThemeChoice) {
+        // SETTINGSAUDIT02_PICKING_THE_SHOWN_THEME_CHANGES_NOTHING_V1: System with pure black (older
+        // installs and backups) shows as System; tapping System again used to turn pure black off.
+        if (choice == themeChoice) return
         updateThemeMode(choice.mode)
         updatePureBlackDarkTheme(choice.pureBlack)
     }
@@ -6551,10 +6576,6 @@ class SubshellState(
         settings.updateLandscapeVolumeGestureEnabled(enabled)
     }
 
-    fun updateReduceMotion(enabled: Boolean) {
-        settings.updateReduceMotion(enabled)
-    }
-
     fun updateFeedPreviewState(value: FeedPreviewState) {
         settings.updateFeedPreviewState(value)
     }
@@ -6653,7 +6674,6 @@ class SubshellState(
         landscapeVideoGesturesEnabled = landscapeVideoGesturesEnabled,
         landscapeBrightnessGestureEnabled = landscapeBrightnessGestureEnabled,
         landscapeVolumeGestureEnabled = landscapeVolumeGestureEnabled,
-        reduceMotion = reduceMotion,
     )
 
     fun restoreSettings(settings: SubshellSettings) {
@@ -6769,7 +6789,6 @@ class SubshellState(
         landscapeVideoGesturesEnabled = settings.landscapeVideoGesturesEnabled
         landscapeBrightnessGestureEnabled = settings.landscapeBrightnessGestureEnabled
         landscapeVolumeGestureEnabled = settings.landscapeVolumeGestureEnabled
-        reduceMotion = settings.reduceMotion
         feedVideoMuted = settings.startVideosMuted
         if (!videoAutoplayAllowed) {
             feedAutoplayMediaId = null

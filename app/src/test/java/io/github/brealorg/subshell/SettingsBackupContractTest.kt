@@ -108,7 +108,6 @@ class SettingsBackupContractTest {
         landscapeVideoGesturesEnabled = false,
         landscapeBrightnessGestureEnabled = false,
         landscapeVolumeGestureEnabled = true,
-        reduceMotion = true,
     )
 
     @Test

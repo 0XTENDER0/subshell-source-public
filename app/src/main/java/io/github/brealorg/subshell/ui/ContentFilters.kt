@@ -277,27 +277,47 @@ private fun mentionsTopic(text: String, topic: String): Boolean {
 internal fun communityTopicMatch(community: String, text: String?, topics: Collection<String>): String? =
     text?.let { topicFilterMatch(it, topics) } ?: topicInCommunityName(community, topics)
 
-private fun topicInCommunityName(community: String, topics: Collection<String>): String? {
-    val name = community.lowercase(Locale.ROOT)
-    return topics.firstOrNull { topic -> nameMentions(name, topic.filter(Char::isLetterOrDigit)) }
-}
+private fun topicInCommunityName(community: String, topics: Collection<String>): String? =
+    topics.firstOrNull { topic -> nameMentions(community, topic.filter(Char::isLetterOrDigit)) }
 
-private fun nameMentions(name: String, letters: String): Boolean {
+private fun nameMentions(community: String, letters: String): Boolean {
     if (letters.length < MIN_TOPIC_LETTERS_IN_A_NAME) return false
+    val name = community.lowercase(Locale.ROOT)
     var index = name.indexOf(letters)
     while (index >= 0) {
         val before = name.substring(0, index)
-        if (NAME_NEGATIONS.none(before::endsWith)) return true
+        val negatedHere = NAME_NEGATIONS.any { negation ->
+            before.endsWith(negation) && negationStartsAWord(community, index - negation.length)
+        }
+        if (!negatedHere) return true
         index = name.indexOf(letters, index + 1)
     }
     return false
+}
+
+/**
+ * CONTENTFILTERAUDIT01_A_WORD_ENDING_IN_NO_IS_NOT_A_NEGATION_V1: "LatinoPolitics",
+ * "CasinoPolitics" and "TechnoAnime" end a word in "no"; a negation starts its own word: at the
+ * start, after a non-letter, or with a capital ("NoPolitics", "AskNoPolitics",
+ * "NonPoliticalTwitter"). A name in one letter case says nothing about its words and
+ * keeps the older reading (a negation).
+ */
+private fun negationStartsAWord(community: String, at: Int): Boolean {
+    if (at <= 0) return true
+    val previous = community[at - 1]
+    if (!previous.isLetterOrDigit()) return true
+    val mixedCase = community.any(Char::isUpperCase) && community.any(Char::isLowerCase)
+    return !mixedCase || community[at].isUpperCase()
 }
 
 internal const val MIN_TOPIC_LETTERS_IN_A_NAME = 5
 
 private val NAME_NEGATIONS = listOf("no", "non", "not", "without", "zero")
 
-private val TOPIC_NEGATION =Regex("""\b(no|non|not|without|zero|free of)\b[\s\-]*(?:\S+\s+){0,2}$""")
+// CONTENTFILTERAUDIT01_A_NEGATION_ENDS_AT_ITS_SENTENCE_V1: the words between a negation and the
+// topic stay inside one sentence: "No spam. Politics news" and "No Context | Anime clips"
+// mention the topic without negating it.
+private val TOPIC_NEGATION = Regex("""\b(no|non|not|without|zero|free of)\b[\s\-]*(?:[^\s.!?|,;:]+\s+){0,2}$""")
 
 private fun negated(textBefore: String): Boolean = TOPIC_NEGATION.containsMatchIn(textBefore.takeLast(40))
 

@@ -105,20 +105,6 @@ class Step3SettingsComposeTest {
     }
 
     @Test
-    fun theAppearanceTogglesChangeTheState() {
-        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: Dynamic colour moved onto Theme &
-        // colours as the Wallpaper colours swatch (Issue317ThemeColoursComposeTest).
-        show(SettingsDestination.APPEARANCE)
-        val motion = state.reduceMotion
-
-        scrollTo("Reduce motion")
-        composeRule.onNodeWithText("Reduce motion").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-
-        assertEquals(!motion, state.reduceMotion)
-    }
-
-    @Test
     fun theThemeAndCodeFontDialogsChangeTheState() {
         show(SettingsDestination.APPEARANCE)
 
@@ -130,10 +116,8 @@ class Step3SettingsComposeTest {
         composeRule.waitForIdle()
         assertEquals(other, state.codeFont)
 
-        // ISSUE317_THEME_AND_COLOURS_IS_ITS_OWN_PAGE_V1: the theme is the page's Mode row.
-        scrollTo("Theme & colours")
-        composeRule.onNodeWithText("Theme & colours").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
+        // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1: the theme is the page's own Mode row.
+        scrollTo("Black")
         composeRule.onNodeWithText("Black").performClick()
         composeRule.waitForIdle()
         assertEquals(ThemeChoice.PURE_BLACK, state.themeChoice)
