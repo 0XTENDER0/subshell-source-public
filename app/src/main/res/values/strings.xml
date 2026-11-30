@@ -968,8 +968,6 @@
     <string name="feed_sensitive_media_tap_to_load">Sensitive media, tap to load</string>
     <!-- Used in: PostLayouts -->
     <string name="feed_post_layout">Post layout: %1$s</string>
-    <!-- Used in: PostLayouts -->
-    <string name="feed_thumbnail">Thumbnail %1$s</string>
     <!-- Used in: MediaComponents -->
     <string name="feed_open_external_link">Open external link</string>
     <!-- Used in: MediaComponents, MediaPostActions -->
@@ -2749,15 +2747,15 @@
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_accounts_title">Accounts</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Reddit accounts, privacy and connection</string>
+    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Reddit accounts, online status, favorites and connection</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_appearance_title">Appearance</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Theme, colours, voting, fonts and motion</string>
+    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Theme, colours, size, text and voting</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_navigation_gestures_title">Navigation &amp; gestures</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Controls, side menu, navigation bars and search</string>
+    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Navigation bars, gestures, side menu, layout and search</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_feeds_content_title">Feeds &amp; content</string>
     <!-- Used in: Settings03Navigation -->
@@ -2765,11 +2763,15 @@
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_media_links_title">Media &amp; links</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_playback_quality_storage_and_captions_description">Playback, quality, storage and captions</string>
+    <string name="settings_destination_playback_quality_storage_and_captions_description">Previews, video, captions, links and storage</string>
+    <string name="settings_destination_video_description">Playback, quality and full-screen gestures</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_comments_notifications_title">Comments &amp; notifications</string>
+    <string name="settings_destination_comments_notifications_title">Comments</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">Comment behaviour, actions and inbox alerts</string>
+    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">How comments look and behave</string>
+    <string name="settings_destination_notifications_description">Inbox, new posts and notification types</string>
+    <string name="settings_destination_privacy_security_title">Privacy &amp; security</string>
+    <string name="settings_destination_privacy_security_description">App lock, hidden communities and your reading</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_backup_restore_title">Backup &amp; restore</string>
     <!-- Used in: Settings03Navigation -->
@@ -2777,7 +2779,7 @@
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_advanced_title">Advanced</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_developer_tools_and_diagnostics_description">Developer tools and diagnostics</string>
+    <string name="settings_destination_developer_tools_and_diagnostics_description">Developer tools</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_updates_title">Updates</string>
     <!-- Used in: Settings03Navigation -->
@@ -2785,7 +2787,7 @@
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_help_about_title">Help &amp; about</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="settings_destination_version_help_and_application_information_description">Version, help and application information</string>
+    <string name="settings_destination_version_help_and_application_information_description">Version, help, diagnostics and app information</string>
     <!-- Used in: Settings03Navigation -->
     <string name="settings_destination_notification_types_title">Notification types</string>
     <!-- Used in: Settings03Navigation -->
@@ -2844,7 +2846,7 @@
     <!-- Used in: RandomCommunityAction -->
     <string name="notice_randomnsfwco_no_nsfw_community_in_your_languages">No NSFW community in your languages</string>
     <!-- Used in: RandomCommunityAction -->
-    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Every NSFW community Reddit offered is in a language left out in Settings › Navigation &amp; gestures › Languages.</string>
+    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Every NSFW community Reddit offered is in a language left out in Settings › Feeds &amp; content › Content filters › Languages.</string>
     <!-- Used in: RandomCommunityAction -->
     <string name="notice_randomnsfwco_couldn_t_find_an_nsfw_community">Couldn\'t find an NSFW community</string>
     <!-- Used in: RandomCommunityAction -->
@@ -2887,7 +2889,7 @@
     <!-- Used in: RedditAccessRefusedNotice -->
     <string name="notice_redditaccess_reddit_has_shut_out_this_app_s">Reddit has shut out this app\'s Client ID</string>
     <!-- Used in: RedditAccessRefusedNotice -->
-    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit refuses the Client ID subshell signs in with, so nothing new loads. This happens when Reddit stops accepting a Client ID, as it does from January 2027 for apps it hasn\'t registered. What\'s stored on this device stays readable: feeds, threads you\'ve opened and your inbox. Your sign-in is kept. If you have another Client ID, set it under Settings › Reddit connection. Try again asks Reddit once more.</string>
+    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit refuses the Client ID subshell signs in with, so nothing new loads. This happens when Reddit stops accepting a Client ID, as it does from January 2027 for apps it hasn\'t registered. What\'s stored on this device stays readable: feeds, threads you\'ve opened and your inbox. Your sign-in is kept. If you have another Client ID, set it under Settings › Accounts › Connection. Try again asks Reddit once more.</string>
     <!-- Used in: RedditAccessRefusedNotice -->
     <string name="notice_redditaccess_try_again">Try again</string>
     <!-- TRANSLATE03_NOTICE_CRASHREPORTP_V1 -->
@@ -4778,7 +4780,6 @@
     <!-- Used in: Settings03FeedsPreview -->
     <string name="all_hidden_posts_are_removed_from_the_feed">Hidden posts are removed from the feed.</string>
     <!-- Used in: Settings03MediaPreview -->
-    <string name="all_media_fullscreen_playback_and_gestures_tap_to">Media, fullscreen playback and gestures. Tap to toggle controls.</string>
     <!-- Used in: Settings03MediaPreview -->
     <string name="all_controls_on">Controls · On</string>
     <!-- Used in: Settings03MediaPreview -->
@@ -4878,11 +4879,9 @@
     <!-- Used in: SettingsScreen -->
     <string name="all_preview_playback">Preview &amp; playback</string>
     <!-- Used in: SettingsScreen -->
-    <string name="all_fullscreen_gestures">Fullscreen gestures</string>
     <!-- Used in: SettingsScreen -->
     <string name="all_gallery_captions_labels">Gallery captions &amp; labels</string>
     <!-- Used in: SettingsScreen -->
-    <string name="all_links">Links</string>
     <!-- Used in: SettingsScreen -->
     <string name="all_enabled_supported_reddit_links_open_in_subshell">Enabled · supported Reddit links open in subshell</string>
     <!-- Used in: SettingsScreen -->
@@ -7105,9 +7104,14 @@
     <!-- Used in: Settings03Navigation -->
     <string name="set_section_navigation_bars">Navigation bars</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="set_section_controls_side_menu">Controls &amp; side menu</string>
+    <string name="set_section_gestures">Gestures</string>
+    <string name="set_section_layout">Layout</string>
+    <string name="set_section_full_screen">Full screen</string>
+    <string name="set_section_sensitive_content">Sensitive content</string>
+    <string name="set_section_links_sharing">Links &amp; sharing</string>
+    <string name="set_section_app_lock">App lock</string>
+    <string name="scr_open_diagnostics">Open diagnostics</string>
     <!-- Used in: Settings03Navigation -->
-    <string name="set_section_hidden_communities">Hidden communities</string>
     <!-- Used in: Settings03Navigation -->
     <string name="set_section_feed_content">Feed &amp; content</string>
     <!-- Used in: Settings03Navigation -->
@@ -7967,7 +7971,7 @@
     <string name="notice_random_reddit_offered_no_community">Reddit offered no community to open</string>
     <string name="notice_random_none_could_be_opened">None of the communities Reddit offered could be opened. Try again.</string>
     <string name="notice_random_no_community_in_your_languages">No community in your languages</string>
-    <string name="notice_random_every_community_reddit_offered_is_in">Every community Reddit offered is in a language left out in Settings › Navigation &amp; gestures › Languages.</string>
+    <string name="notice_random_every_community_reddit_offered_is_in">Every community Reddit offered is in a language left out in Settings › Feeds &amp; content › Content filters › Languages.</string>
     <string name="notice_random_couldn_t_find_a_community">Couldn\'t find a community</string>
     <!-- ISSUE318 topic filter -->
     <string name="topic_filter_title">Topics</string>
@@ -8110,4 +8114,43 @@
     <string name="feed_comments_need_a_reddit_account">Comments are posted on Reddit, so they need a Reddit account.</string>
     <string name="feed_sign_in">Sign in</string>
     <string name="content_filter_entry_in_community">%1$s in r/%2$s</string>
+    <string name="reading_counts_could_not_be_read">Your reading counts can\'t be read right now. Try again after unlocking your phone; nothing is suggested until then.</string>
+    <string name="you_draft_cannot_reopen_title">Can\'t open this crosspost draft</string>
+    <string name="you_draft_cannot_reopen_message">It belongs to the account that wrote it. Sign in with that account to continue it, or delete it.</string>
+    <!-- SHORTAGE01: short ages on rows ("5m"); the stored code stays English, see ShortAge.kt -->
+    <string name="short_age_now">now</string>
+    <plurals name="short_age_minutes">
+        <item quantity="one">%1$dm</item>
+        <item quantity="other">%1$dm</item>
+    </plurals>
+    <plurals name="short_age_hours">
+        <item quantity="one">%1$dh</item>
+        <item quantity="other">%1$dh</item>
+    </plurals>
+    <plurals name="short_age_days">
+        <item quantity="one">%1$dd</item>
+        <item quantity="other">%1$dd</item>
+    </plurals>
+    <plurals name="short_age_weeks">
+        <item quantity="one">%1$dw</item>
+        <item quantity="other">%1$dw</item>
+    </plurals>
+    <plurals name="short_age_months">
+        <item quantity="one">%1$dmo</item>
+        <item quantity="other">%1$dmo</item>
+    </plurals>
+    <plurals name="short_age_years">
+        <item quantity="one">%1$dy</item>
+        <item quantity="other">%1$dy</item>
+    </plurals>
+    <string name="content_filter_only_in_one_community">Only in one community</string>
+    <string name="content_filter_chip_in_community">%1$s · r/%2$s</string>
+    <!-- FEEDCARDAUDIT01: post labels and the List thumbnail side as whole sentences -->
+    <string name="feed_label_removed">REMOVED</string>
+    <string name="feed_label_pinned">PINNED</string>
+    <string name="feed_label_mod">MOD</string>
+    <string name="feed_thumbnail_left">Thumbnail on the left</string>
+    <string name="feed_thumbnail_right">Thumbnail on the right</string>
+    <string name="all_media_preview_media_description">Captions, labels and autoplay. Tap to show or hide the controls.</string>
+    <string name="all_media_preview_video_description">Muting, timeline and full-screen gestures. Tap to show or hide the controls.</string>
 </resources>

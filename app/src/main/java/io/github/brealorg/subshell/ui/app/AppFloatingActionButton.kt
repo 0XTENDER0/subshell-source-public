@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
@@ -63,14 +65,22 @@ internal fun AppFloatingActionButton(
             text = { Text(stringResource(R.string.shell_create_feed)) },
         )
     } else if (!customFeedFabVisible) {
-        AnimatedVisibility(visible = createButtonVisible && !chromeFullyHidden && !videoControlsInUse) {
+        val fabVisible = createButtonVisible && !chromeFullyHidden && !videoControlsInUse
+        // NAVAUDIT01_A_LEAVING_BUTTON_KEEPS_ITS_JOB_V1 (code review 2026-11-29): while the button
+        // fades out after leaving Home, it keeps showing (and doing) what it did when it was
+        // visible; it used to turn into Message and open New message on a quick tap.
+        val lastShownAsPost = remember { mutableStateOf(createPostButtonVisible) }
+        val showAsPost = if (fabVisible) createPostButtonVisible else lastShownAsPost.value
+        SideEffect { if (fabVisible) lastShownAsPost.value = createPostButtonVisible }
+        AnimatedVisibility(visible = fabVisible) {
         ExtendedFloatingActionButton(
             modifier = Modifier.graphicsLayer {
                 translationY = fabTravelPx * bottomBarHiddenFraction
                 alpha = 1f - bottomBarHiddenFraction
             },
-            onClick = {
-                if (createPostButtonVisible) {
+            onClick = onClick@{
+                if (!fabVisible) return@onClick
+                if (showAsPost) {
                     state.openPostComposer()
                 } else {
                     state.openSecondary(
@@ -80,11 +90,11 @@ internal fun AppFloatingActionButton(
             },
             icon = {
                 Icon(
-                    if (createPostButtonVisible) Symbols.Add else Symbols.Send,
+                    if (showAsPost) Symbols.Add else Symbols.Send,
                     contentDescription = null,
                 )
             },
-            text = { Text(stringResource(if (createPostButtonVisible) R.string.fab_create else R.string.fab_message)) },
+            text = { Text(stringResource(if (showAsPost) R.string.fab_create else R.string.fab_message)) },
         )
     }
     }

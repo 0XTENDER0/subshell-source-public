@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +67,8 @@ import io.github.brealorg.subshell.ui.PostLayout
 import io.github.brealorg.subshell.ui.SensitiveMediaPreviewMode
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.externalPostUrl
+import io.github.brealorg.subshell.ui.noticeFailure
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 
 /**
@@ -118,6 +120,12 @@ private fun feedPostAccessibilityActions(
         add(CustomAccessibilityAction(stringResource(if (saved) R.string.feed_action_unsave else R.string.feed_action_save)) { state.toggleSaved(post); true })
     }
     add(CustomAccessibilityAction(stringResource(R.string.feed_action_comments)) { onComments(); true })
+    // FEEDCARDAUDIT01_EVERY_LAYOUT_CAN_SHARE_A_POST_V1
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val notices = io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState.current
+    add(CustomAccessibilityAction(stringResource(R.string.feed_share)) {
+        io.github.brealorg.subshell.ui.sharePostLink(context, post, notices); true
+    })
 }
 
 @Composable
@@ -139,14 +147,9 @@ private fun CompactPostCard(
     ) {
         Column(openModifier.padding(start = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(onClickLabel = stringResource(R.string.feed_open_community), role = Role.Button, onClick = onOpenCommunity),
-                ) {
-                    PostMetaLine(post, state, read)
-                }
+                // FEEDCARDAUDIT01_THE_LABELS_BELONG_TO_THE_POST_V1: only the community
+                // is the community button; the unread mark and labels are the post's.
+                PostMetaLine(post, state, read, Modifier.weight(1f), onOpenCommunity = onOpenCommunity)
                 overflowMenu()
             }
             Text(
@@ -249,6 +252,7 @@ private fun GridPostTile(
         Column(openModifier) {
             // Every tile has the same picture shape and a two-line title, so a
             // row's tiles line up (owner chose even rows).
+            Box {
             if (postThumbnailAvailable(post)) {
                 PostThumbnail(post = post, state = state, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
             } else {
@@ -260,13 +264,22 @@ private fun GridPostTile(
                         .background(accent.copy(alpha = 0.16f))
                         .padding(12.dp),
                 ) {
-                    Text(
-                        text = post.body.ifBlank { post.title },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 8,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // FEEDCARDAUDIT01_A_GRID_TILE_HIDES_A_SPOILER_TEXT_V1: a spoiler or NSFW
+                    // text post shows no body; its labels (below) say why.
+                    val marked = postWithThumbnailSensitivity(post)
+                    if (!(marked.spoiler || marked.nsfw)) {
+                        Text(
+                            text = post.body.ifBlank { post.title },
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+            }
+            // FEEDCARDAUDIT01_A_GRID_TILE_SHOWS_THE_POST_LABELS_V1: on the square, so every
+            // tile keeps the same height (owner chose even rows).
+            PostLabelsRow(post, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
             Text(
                 text = post.title,
@@ -277,15 +290,29 @@ private fun GridPostTile(
                 modifier = Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).padding(start = 10.dp)) {
+                Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val score = state.effectivePostScore(post)
+                    val pointsDescription = pluralStringResource(R.plurals.points_count, score, score)
                     Text(
-                        text = "${state.subredditLabel(post.community)} · ${compactNumber(state.effectivePostScore(post))}" +
-                            if (shouldShowUnreadMarker(state.showUnreadMarker, read)) " · new" else "",
+                        text = state.subredditLabel(post.community),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    Text(
+                        text = " · ${compactNumber(score)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.semantics { contentDescription = pointsDescription },
+                    )
+                    // FEEDCARDAUDIT01_THE_GRID_UNREAD_MARK_IS_THE_DOT_V1: was an English " · new".
+                    if (shouldShowUnreadMarker(state.showUnreadMarker, read)) {
+                        Spacer(Modifier.width(6.dp))
+                        UnreadDot()
+                    }
                 }
                 overflowMenu()
             }
@@ -295,63 +322,128 @@ private fun GridPostTile(
 
 /** Community, age, unread dot and the labels a reader must see before opening. */
 @Composable
-private fun PostMetaLine(post: Post, state: SubshellState, read: Boolean) {
+private fun PostMetaLine(
+    post: Post,
+    state: SubshellState,
+    read: Boolean,
+    modifier: Modifier = Modifier,
+    onOpenCommunity: (() -> Unit)? = null,
+) {
     val identity = state.communityFor(post.community)
     val accent = identity?.let { Color(it.accent) } ?: accentFor(post.community)
     Row(
-        modifier = Modifier.heightIn(min = 32.dp),
+        modifier = modifier.heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RemoteIdentityImage(
-            uri = identity?.iconImageUri,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp).clip(CircleShape),
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .heightIn(min = 32.dp)
+                .then(
+                    if (onOpenCommunity == null) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(
+                                onClickLabel = stringResource(R.string.feed_open_community),
+                                role = Role.Button,
+                                onClick = onOpenCommunity,
+                            )
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            CommunityAvatar(name = post.community, accent = accent, modifier = Modifier.fillMaxSize())
+            RemoteIdentityImage(
+                uri = identity?.iconImageUri,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp).clip(CircleShape),
+            ) {
+                // The name is read beside it; the letter avatar is decorative too.
+                CommunityAvatar(
+                    name = post.community,
+                    accent = accent,
+                    modifier = Modifier.fillMaxSize().clearAndSetSemantics {},
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.feed_text, state.subredditLabel(post.community), shortAge(post.age)),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.feed_text, state.subredditLabel(post.community), post.age),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
         if (shouldShowUnreadMarker(state.showUnreadMarker, read)) {
             Spacer(Modifier.width(6.dp))
-            val unreadDescription = stringResource(R.string.feed_unread_post)
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .semantics { contentDescription = unreadDescription },
-            )
+            UnreadDot()
         }
         postLabels(post, showRemoved = postShowsRemoved(post, LocalModeratorQuickActions.current)).forEach { label ->
             Spacer(Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (label == "NSFW" || label == "REMOVED") {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.tertiary
-                },
-                maxLines = 1,
-            )
+            PostLabelText(label)
         }
     }
 }
 
-internal fun postLabels(post: Post, showRemoved: Boolean = false): List<String> = buildList {
+@Composable
+private fun UnreadDot() {
+    val unreadDescription = stringResource(R.string.feed_unread_post)
+    Box(
+        Modifier
+            .size(6.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .semantics { contentDescription = unreadDescription },
+    )
+}
+
+@Composable
+private fun PostLabelText(label: PostLabel) {
+    Text(
+        text = stringResource(label.labelRes),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = if (label.warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun PostLabelsRow(post: Post, modifier: Modifier = Modifier) {
+    val labels = postLabels(post, showRemoved = postShowsRemoved(post, LocalModeratorQuickActions.current))
+    if (labels.isEmpty()) return
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEach { label ->
+            Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)) {
+                Box(Modifier.padding(horizontal = 4.dp, vertical = 1.dp)) { PostLabelText(label) }
+            }
+        }
+    }
+}
+
+/**
+ * FEEDCARDAUDIT01_POST_LABELS_ARE_IN_THE_APPS_LANGUAGE_V1 (code review 2026-11-29): the labels
+ * were English literals and their colour was picked by comparing the shown text.
+ */
+internal enum class PostLabel(@androidx.annotation.StringRes val labelRes: Int, val warning: Boolean) {
+    REMOVED(R.string.feed_label_removed, warning = true),
+    PINNED(R.string.feed_label_pinned, warning = false),
+    MOD(R.string.feed_label_mod, warning = false),
+    SPOILER(R.string.feed_spoiler, warning = false),
+    NSFW(R.string.feed_nsfw, warning = true),
+}
+
+internal fun postLabels(post: Post, showRemoved: Boolean = false): List<PostLabel> = buildList {
     // ISSUE295_REMOVED_POST_IS_MARKED_V1
-    if (showRemoved) add("REMOVED")
-    if (post.pinned) add("PINNED")
-    if (post.moderatorPost) add("MOD")
-    if (post.spoiler) add("SPOILER")
-    if (post.nsfw) add("NSFW")
+    if (showRemoved) add(PostLabel.REMOVED)
+    if (post.pinned) add(PostLabel.PINNED)
+    if (post.moderatorPost) add(PostLabel.MOD)
+    if (post.spoiler) add(PostLabel.SPOILER)
+    if (post.nsfw) add(PostLabel.NSFW)
 }
 
 @Composable
@@ -435,9 +527,12 @@ internal fun postThumbnailFeedUri(post: Post, targetWidthPx: Int): String? =
  */
 @Composable
 internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier = Modifier) {
-    val sensitive = (post.spoiler || post.nsfw) && post.kind != PostKind.TEXT
+    val sensitive = postThumbnailSensitive(post)
+    // FEEDCARDAUDIT01_A_CROSSPOSTS_SOURCE_FLAGS_COVER_ITS_THUMBNAIL_V1: the uncover and reveal
+    // rules read the merged marks too, as Large's embedded crosspost does (ISSUE83).
+    val marked = postWithThumbnailSensitivity(post)
     // NSFWMEDIA01_SHOW_NSFW_MEDIA_SETTING_V1
-    val revealed = !sensitive || post.id in state.revealedMediaIds || state.nsfwMediaShownUncovered(post)
+    val revealed = !sensitive || post.id in state.revealedMediaIds || state.nsfwMediaShownUncovered(marked)
     val mode = state.sensitiveMediaPreviewMode
     val hidden = sensitive && !revealed && mode == SensitiveMediaPreviewMode.HIDE_PREVIEW
     val coverOnly = sensitive && !revealed && mode == SensitiveMediaPreviewMode.LOAD_ON_TAP
@@ -445,20 +540,39 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
     val label = postMediaDescription(post).asString()
     val uriHandler = LocalUriHandler.current
     val cleanLinks = LocalCleanLinks.current
+    val notices = io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState.current
+    // FEEDCARDAUDIT01_AN_UNOPENABLE_LINK_SAYS_SO_V1: as Large's openExternalLink (ISSUE222).
+    val openLink: (() -> Unit)? = if (post.kind == PostKind.LINK) {
+        externalPostUrl(post, cleanLinks)?.let { url ->
+            fun() {
+                runCatching { uriHandler.openUri(url) }.onFailure {
+                    notices?.noticeFailure(
+                        io.github.brealorg.subshell.ui.UiText.Resource(R.string.nt_couldn_t_open_the_link_2),
+                        io.github.brealorg.subshell.ui.UiText.Resource(R.string.nt_no_app_on_this_device_can_open_2),
+                    )
+                }
+            }
+        }
+    } else {
+        null
+    }
     // A tap on a still opens what Large's media opens; a post kind without
     // its own media viewer leaves the tap to the row (it opens the post).
     val onClick: (() -> Unit)? = when {
+        // FEEDCARDAUDIT01_A_HIDDEN_LINK_OPENS_THE_LINK_V1: a link has no media to view.
+        hidden && post.kind == PostKind.LINK -> openLink
         hidden -> ({ state.openMedia(post) })
-        sensitive && !revealed -> ({ state.revealMedia(post) })
-        post.kind == PostKind.LINK -> externalPostUrl(post, cleanLinks)?.let { url -> fun() { runCatching { uriHandler.openUri(url) } } }
+        sensitive && !revealed -> ({ state.revealMedia(marked) })
+        post.kind == PostKind.LINK -> openLink
         post.kind in MediaViewerKinds -> ({ state.openMedia(post) })
         else -> null
     }
-    var tile by remember { mutableStateOf(IntSize.Zero) }
-    Box(
+    // FEEDCARDAUDIT01_A_THUMBNAIL_DRAWS_IN_ITS_FIRST_FRAME_V1 (code review 2026-11-29): the
+    // tile's size waited for its first layout, so a picture already in memory flashed empty
+    // each time a row came back into view; the size is the tile's constraints now.
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .testTag(POST_THUMBNAIL_TEST_TAG)
-            .onSizeChanged { tile = it }
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(
                 if (onClick == null) {
@@ -466,6 +580,7 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
                 } else {
                     Modifier.clickable(
                         onClickLabel = when {
+                            hidden && post.kind == PostKind.LINK -> stringResource(R.string.feed_open_link)
                             hidden -> stringResource(R.string.all_open_hidden_media)
                             sensitive && !revealed -> stringResource(R.string.all_show_sensitive_media)
                             post.kind == PostKind.LINK -> stringResource(R.string.feed_open_link)
@@ -478,6 +593,10 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val tile = IntSize(
+            if (constraints.hasBoundedWidth) constraints.maxWidth else 0,
+            if (constraints.hasBoundedHeight) constraints.maxHeight else 0,
+        )
         when {
             hidden -> Icon(Symbols.VisibilityOff, contentDescription = stringResource(R.string.feed_sensitive_media_hidden), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             coverOnly -> Icon(Symbols.Visibility, contentDescription = stringResource(R.string.feed_sensitive_media_tap_to_load), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -487,15 +606,13 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
                 // the decode follow the tile; the feed copy is what may be stored.
                 val feedTargetWidthPx = rememberFeedImageTargetWidthPx()
                 val feedUri = postThumbnailFeedUri(post, feedTargetWidthPx)
-                val uri = if (tile == IntSize.Zero) {
+                val uri = if (tile.width == 0 || tile.height == 0) {
                     feedUri
                 } else {
                     postThumbnailFeedUri(post, minOf(feedTargetWidthPx, thumbnailTargetWidthPx(tile.width, tile.height)))
                 }
                 val asset = post.mediaAsset ?: post.gallery.firstOrNull()?.asset
                 when {
-                    // The tile's size is known after its first layout.
-                    uri != null && tile == IntSize.Zero -> Unit
                     uri != null -> RemoteImage(
                         uri = uri,
                         thumbnail = RemoteThumbnail(tile.width, tile.height, feedUri),
@@ -509,6 +626,18 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
                     asset != null -> LocalAssetStill(asset, label, Modifier.fillMaxSize().then(blurModifier))
                     else -> Unit
                 }
+                // FEEDCARDAUDIT01_A_BLURRED_THUMBNAIL_IS_COVERED_BELOW_ANDROID_12_V1: blur does
+                // nothing below Android 12; the cover Large uses (ISSUE84) hides it there.
+                if (!revealed && postThumbnailCoverAlpha() >= 1f) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag(POST_THUMBNAIL_COVER_TEST_TAG)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ),
+                    )
+                }
                 if (uri == null && asset == null && post.kind == PostKind.LINK) {
                     Icon(Symbols.Link, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
@@ -517,6 +646,36 @@ internal fun PostThumbnail(post: Post, state: SubshellState, modifier: Modifier 
             }
         }
     }
+}
+
+/**
+ * The cover over a "blurred" thumbnail where blur does nothing (below Android 12, 1f); from
+ * Android 12 the blur itself hides the picture, as before. Overridable in tests.
+ */
+internal var postThumbnailCoverAlpha: () -> Float = { preloadedSensitiveCoverAlpha() }
+
+/**
+ * Whether a thumbnail is sensitive, as Large decides it: picture kinds, and a link only with a
+ * preview (FEEDCARDAUDIT01_A_HIDDEN_LINK_OPENS_THE_LINK_V1).
+ * FEEDCARDAUDIT01_A_CROSSPOSTS_SOURCE_FLAGS_COVER_ITS_THUMBNAIL_V1: a crosspost shows its
+ * source's picture, so the source's NSFW or spoiler mark counts too (as ISSUE83 in Large).
+ */
+internal fun postThumbnailSensitive(post: Post): Boolean {
+    val hasSensitivePreview = when (post.kind) {
+        // A CROSSPOST thumbnail is the source's picture.
+        PostKind.IMAGE, PostKind.VIDEO, PostKind.GIF, PostKind.GALLERY, PostKind.CROSSPOST -> true
+        PostKind.LINK -> postThumbnailUri(post) != null
+        else -> false
+    }
+    val marked = postWithThumbnailSensitivity(post)
+    return hasSensitivePreview && (marked.spoiler || marked.nsfw)
+}
+
+/** The post with its crosspost source's NSFW and spoiler marks added. */
+internal fun postWithThumbnailSensitivity(post: Post): Post {
+    val source = post.crosspost ?: return post
+    if ((source.nsfw || post.nsfw) == post.nsfw && (source.spoiler || post.spoiler) == post.spoiler) return post
+    return post.copy(nsfw = post.nsfw || source.nsfw, spoiler = post.spoiler || source.spoiler)
 }
 
 private fun thumbnailBadge(post: Post): ImageVector? = when (post.kind) {
@@ -543,6 +702,7 @@ private fun LocalAssetStill(asset: io.github.brealorg.subshell.model.MediaAsset,
 }
 
 internal const val POST_THUMBNAIL_TEST_TAG = "post-thumbnail"
+internal const val POST_THUMBNAIL_COVER_TEST_TAG = "post-thumbnail-cover"
 private val MediaViewerKinds = setOf(PostKind.IMAGE, PostKind.VIDEO, PostKind.GIF, PostKind.GALLERY)
 internal val PostLayoutMenuWidth = 200.dp
 private val CompactMediaHeight = 160.dp
@@ -588,7 +748,13 @@ internal fun PostLayoutMenuButton(state: SubshellState, modifier: Modifier = Mod
                 HorizontalDivider()
                 ListThumbnailSide.entries.forEach { side ->
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.feed_thumbnail, stringResource(side.labelRes).lowercase())) },
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (side == ListThumbnailSide.LEFT) R.string.feed_thumbnail_left else R.string.feed_thumbnail_right,
+                                ),
+                            )
+                        },
                         modifier = Modifier.semantics { selected = side == state.listThumbnailSide },
                         trailingIcon = if (side == state.listThumbnailSide) {
                             { Icon(Symbols.Check, contentDescription = null) }

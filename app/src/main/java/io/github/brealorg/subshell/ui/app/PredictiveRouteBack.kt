@@ -82,8 +82,8 @@ internal fun Modifier.predictiveRouteBack(
                     val scale = 1f - (1f - PredictiveRouteBackMinScale) * progress
                     scaleX = scale
                     scaleY = scale
-                    val direction =
-                        if (state.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    // NAVAUDIT01_A_BACK_WITHOUT_AN_EDGE_DOES_NOT_SLIDE_V1: only an edge swipe shifts.
+                    val direction = predictiveBackShiftDirection(state.swipeEdge)
                     translationX = direction * 8.dp.toPx() * progress
                     shape = RoundedCornerShape(28.dp * progress)
                     clip = true
@@ -134,4 +134,11 @@ internal fun PredictiveBackPage(
     Box(modifier = modifier.predictiveBackPage(page), propagateMinConstraints = true) {
         content()
     }
+}
+
+/** 1 from the left edge, -1 from the right edge, 0 for a back without an edge (a button). */
+internal fun predictiveBackShiftDirection(swipeEdge: Int): Float = when (swipeEdge) {
+    BackEventCompat.EDGE_LEFT -> 1f
+    BackEventCompat.EDGE_RIGHT -> -1f
+    else -> 0f
 }

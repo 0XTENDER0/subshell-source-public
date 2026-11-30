@@ -7,10 +7,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.window.core.layout.WindowSizeClass
+import androidx.window.core.layout.computeWindowSizeClass
 import io.github.brealorg.subshell.ui.theme.LocalUiScale
 import io.github.brealorg.subshell.ui.screens.InboxModSection
 import io.github.brealorg.subshell.ui.screens.InboxPrimaryTab
@@ -123,6 +122,15 @@ internal fun useExpandedSearchPostListDetail(
 
 // NEXT01A2R1_SEARCH_WORKSPACE_TWO_PANE_POLICY_V1
 internal fun useExpandedSearchWorkspaceListDetail(
+    expandedWindow: Boolean,
+    tabletLayoutMode: TabletLayoutMode,
+): Boolean =
+    expandedWindow &&
+        tabletLayoutMode == TabletLayoutMode.SPLIT
+
+// TABLETAUDIT01_SETTINGS_FOLLOWS_THE_TABLET_LAYOUT_V1 (code review 2026-11-29): Settings
+// split into two panes even with the single-pane tablet layout chosen.
+internal fun useExpandedSettingsListDetail(
     expandedWindow: Boolean,
     tabletLayoutMode: TabletLayoutMode,
 ): Boolean =
@@ -295,12 +303,16 @@ internal fun youContentWorkspacePlaceholder(selectedTab: Int): UiText =
 internal fun currentUnscaledWindowSizeClass(): WindowSizeClass {
     val scale = LocalUiScale.current
     if (scale == 1f) return currentWindowAdaptiveInfoV2().windowSizeClass
-    val density = LocalDensity.current
-    var sizeClass: WindowSizeClass? = null
-    CompositionLocalProvider(LocalDensity provides Density(density.density / scale, density.fontScale)) {
-        sizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
-    }
-    return requireNotNull(sizeClass)
+    // TABLETAUDIT01_THE_WINDOW_CLASS_FOLLOWS_A_FOLD_AT_ANY_UI_SIZE_V1 (code review
+    // 2026-11-29): the class was read inside a CompositionLocalProvider lambda and
+    // handed out through a captured var; a fold or resize recomposed only that lambda,
+    // so the caller kept the old class. It is computed in the caller's own scope now.
+    val unscaledDensity = LocalDensity.current.density / scale
+    val containerSize = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    return WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+        containerSize.width / unscaledDensity,
+        containerSize.height / unscaledDensity,
+    )
 }
 
 /**

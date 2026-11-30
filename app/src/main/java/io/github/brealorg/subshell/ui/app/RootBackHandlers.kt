@@ -46,9 +46,13 @@ internal fun RootBackHandlers(
     var activeCustomFeedPath by activeCustomFeedPathState
     var pendingAuthenticatedLandingAccountId by pendingAuthenticatedLandingAccountIdState
     PredictiveRouteBackHandler(
-        enabled = state.canNavigateBack,
+        enabled = state.canNavigateBack && !state.searchBackStaysOnSearch,
         state = predictiveRouteBackState,
     ) {
+        state.navigateBack()
+    }
+    // NAVAUDIT01_A_BACK_THAT_STAYS_ON_SEARCH_IS_NOT_A_PAGE_LEAVING_V1: a plain Back, no shrink.
+    BackHandler(enabled = state.searchBackStaysOnSearch) {
         state.navigateBack()
     }
     // ROOTBACK01_DEFAULT_ROOT_BACK_V1: see RootBackPolicy.kt. Off while a

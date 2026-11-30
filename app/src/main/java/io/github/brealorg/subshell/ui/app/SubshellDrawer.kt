@@ -88,6 +88,9 @@ internal fun SubshellDrawer(
     onEditCommunityMute: (String) -> Unit,
     // ISSUE211/ISSUE319: two rows with the setting, the NSFW one while NSFW posts show.
     randomCommunityAction: RandomCommunityAction? = null,
+    // NAVAUDIT01_THE_RANDOM_POOL_FILLS_WHILE_THE_MENU_SHOWS_V1: the drawer's content is
+    // composed while closed too; Reddit is asked only once the menu opens.
+    drawerOpen: Boolean = true,
     onAction: (() -> Unit) -> Unit,
 ) {
     val customFeedsState = customFeeds.customFeedsState
@@ -431,7 +434,8 @@ internal fun SubshellDrawer(
 
         if (state.offersRandomCommunity(io.github.brealorg.subshell.ui.RandomCommunityPlacement.MENU) && randomCommunityAction != null) {
             val nsfw = state.offersRandomNsfwCommunity(io.github.brealorg.subshell.ui.RandomCommunityPlacement.MENU)
-            androidx.compose.runtime.LaunchedEffect(randomCommunityAction, state.activeAccountId, nsfw) {
+            androidx.compose.runtime.LaunchedEffect(randomCommunityAction, state.activeAccountId, nsfw, drawerOpen) {
+                if (!drawerOpen) return@LaunchedEffect
                 randomCommunityAction.prefill(io.github.brealorg.subshell.model.RandomCommunityKind.SFW)
                 if (nsfw) randomCommunityAction.prefill(io.github.brealorg.subshell.model.RandomCommunityKind.NSFW)
             }

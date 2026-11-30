@@ -271,25 +271,29 @@
     <string name="set_swipe_try_result">Det sveipet: %1$s</string>
     <string name="settings_destination_settings_title">Innstillinger</string>
     <string name="settings_destination_accounts_title">Kontoer</string>
-    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Reddit-kontoer, personvern og tilkobling</string>
+    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Reddit-kontoer, nettstatus, favoritter og tilkobling</string>
     <string name="settings_destination_appearance_title">Utseende</string>
-    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Tema, farger, stemmer, skrifter og bevegelse</string>
+    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Tema, farger, størrelse, tekst og stemmer</string>
     <string name="settings_destination_navigation_gestures_title">Navigasjon og gester</string>
-    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Kontroller, sidemeny, navigasjonsfelt og søk</string>
+    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Navigasjonsfelt, gester, sidemeny, oppsett og søk</string>
     <string name="settings_destination_feeds_content_title">Feeder og innhold</string>
     <string name="settings_destination_start_feed_sorting_unread_state_sensitive_description">Startfeed, sortering, ulest-status, sensitivt innhold og filtre</string>
     <string name="settings_destination_media_links_title">Medier og lenker</string>
-    <string name="settings_destination_playback_quality_storage_and_captions_description">Avspilling, kvalitet, lagring og undertekster</string>
-    <string name="settings_destination_comments_notifications_title">Kommentarer og varsler</string>
-    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">Kommentaroppførsel, handlinger og innboksvarsler</string>
+    <string name="settings_destination_playback_quality_storage_and_captions_description">Forhåndsvisning, video, undertekster, lenker og lagring</string>
+    <string name="settings_destination_video_description">Avspilling, kvalitet og gester i fullskjerm</string>
+    <string name="settings_destination_comments_notifications_title">Kommentarer</string>
+    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">Hvordan kommentarer ser ut og oppfører seg</string>
+    <string name="settings_destination_notifications_description">Innboks, nye innlegg og varseltyper</string>
+    <string name="settings_destination_privacy_security_title">Personvern og sikkerhet</string>
+    <string name="settings_destination_privacy_security_description">Applås, skjulte fellesskap og lesingen din</string>
     <string name="settings_destination_backup_restore_title">Sikkerhetskopi og gjenoppretting</string>
     <string name="settings_destination_what_s_backed_up_your_backups_description">Hva som sikkerhetskopieres, sikkerhetskopiene dine og sikkerhetskopimappen</string>
     <string name="settings_destination_advanced_title">Avansert</string>
-    <string name="settings_destination_developer_tools_and_diagnostics_description">Utviklerverktøy og diagnostikk</string>
+    <string name="settings_destination_developer_tools_and_diagnostics_description">Utviklerverktøy</string>
     <string name="settings_destination_updates_title">Oppdateringer</string>
     <string name="settings_destination_your_version_the_latest_one_and_description">Din versjon, den nyeste og oppdatering</string>
     <string name="settings_destination_help_about_title">Hjelp og om appen</string>
-    <string name="settings_destination_version_help_and_application_information_description">Versjon, hjelp og appinformasjon</string>
+    <string name="settings_destination_version_help_and_application_information_description">Versjon, hjelp, diagnostikk og appinformasjon</string>
     <string name="settings_destination_notification_types_title">Varseltyper</string>
     <string name="settings_destination_choose_which_reddit_activity_can_notify_description">Velg hvilken Reddit-aktivitet som kan varsle deg</string>
     <string name="settings_destination_new_posts_title">Nye innlegg</string>
@@ -916,7 +920,6 @@
     <string name="feed_sensitive_media_hidden">Sensitive medier er skjult</string>
     <string name="feed_sensitive_media_tap_to_load">Sensitive medier, trykk for å laste</string>
     <string name="feed_post_layout">Innleggsoppsett: %1$s</string>
-    <string name="feed_thumbnail">Miniatyrbilde %1$s</string>
     <string name="feed_open_external_link">Åpne ekstern lenke</string>
     <string name="feed_share_media">Del mediet</string>
     <string name="feed_share_post_link">Del lenken til innlegget</string>
@@ -1581,7 +1584,7 @@
     <string name="notice_randomnsfwco_reddit_offered_no_nsfw_communities">Reddit tilbød ingen NSFW-fellesskap</string>
     <string name="notice_randomnsfwco_reddit_returned_none_for_this_account_trying">Reddit sendte ingen for denne kontoen, og å prøve igjen endrer ikke det. Sjekk at \"Include mature content in search results\" er slått på på old.reddit.com/prefs.</string>
     <string name="notice_randomnsfwco_no_nsfw_community_in_your_languages">Ingen NSFW-fellesskap på dine språk</string>
-    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Alle NSFW-fellesskapene Reddit tilbød, er på et språk som er utelatt i Innstillinger › Navigasjon og gester › Språk.</string>
+    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Alle NSFW-fellesskapene Reddit tilbød, er på et språk som er utelatt i Innstillinger › Feeder og innhold › Innholdsfiltre › Språk.</string>
     <string name="notice_randomnsfwco_couldn_t_find_an_nsfw_community">Fant ikke et NSFW-fellesskap</string>
     <string name="notice_randomnsfwco_couldn_t_reach_reddit_try_again_in">Fikk ikke kontakt med Reddit. Prøv igjen om litt.</string>
     <string name="notice_randomnsfwco_finding_a_community">Finner et fellesskap…</string>
@@ -1600,7 +1603,7 @@
     <string name="notice_settingsrevi_open_settings">Åpne Innstillinger</string>
     <string name="notice_settingsrevi_dismiss">Lukk</string>
     <string name="notice_redditaccess_reddit_has_shut_out_this_app_s">Reddit har stengt ute denne appens Client ID</string>
-    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit avviser Client ID-en subshell logger inn med, så ingenting nytt lastes. Dette skjer når Reddit slutter å godta en Client ID, slik det gjør fra januar 2027 for apper det ikke har registrert. Det som er lagret på denne enheten, kan fortsatt leses: feeder, tråder du har åpnet og innboksen din. Innloggingen din beholdes. Har du en annen Client ID, kan du legge den inn under Innstillinger › Reddit-tilkobling. Prøv igjen spør Reddit én gang til.</string>
+    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit avviser Client ID-en subshell logger inn med, så ingenting nytt lastes. Dette skjer når Reddit slutter å godta en Client ID, slik det gjør fra januar 2027 for apper det ikke har registrert. Det som er lagret på denne enheten, kan fortsatt leses: feeder, tråder du har åpnet og innboksen din. Innloggingen din beholdes. Har du en annen Client ID, kan du legge den inn under Innstillinger › Kontoer › Tilkobling. Prøv igjen spør Reddit én gang til.</string>
     <string name="notice_redditaccess_try_again">Prøv igjen</string>
     <string name="notice_crashreportp_subshell_stopped_responding_last_time">subshell sluttet å svare forrige gang</string>
     <string name="notice_crashreportp_subshell_closed_unexpectedly_last_time">subshell lukket seg uventet forrige gang</string>
@@ -2379,7 +2382,6 @@
     <string name="all_feed_and_community_behaviour">Oppførsel for feeder og fellesskap.</string>
     <string name="all_unread_marker">Ulest-markør</string>
     <string name="all_hidden_posts_are_removed_from_the_feed">Skjulte innlegg fjernes fra feeden.</string>
-    <string name="all_media_fullscreen_playback_and_gestures_tap_to">Medier, avspilling i fullskjerm og bevegelser. Trykk for å vise eller skjule kontrollene.</string>
     <string name="all_controls_on">Kontroller · På</string>
     <string name="all_controls_off">Kontroller · Av</string>
     <string name="all_tap_to_load">Trykk for å laste inn</string>
@@ -2429,9 +2431,7 @@
     <string name="all_set_a_screen_lock_on_this_device">Sett opp skjermlås på denne enheten først</string>
     <string name="all_ask_for_biometrics_or_your_device_screen_2">Be om biometri eller skjermlåsen når du åpner subshell</string>
     <string name="all_preview_playback">Forhåndsvisning og avspilling</string>
-    <string name="all_fullscreen_gestures">Bevegelser i fullskjerm</string>
     <string name="all_gallery_captions_labels">Galleribildetekster og etiketter</string>
-    <string name="all_links">Lenker</string>
     <string name="all_enabled_supported_reddit_links_open_in_subshell">På · støttede Reddit-lenker åpnes i subshell</string>
     <string name="all_off_choose_subshell_for_supported_reddit_links">Av · velg subshell for støttede Reddit-lenker i Android</string>
     <string name="all_managed_by_android">Styres av Android</string>
@@ -3584,8 +3584,13 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="set_section_theme_style">Tema og stil</string>
     <string name="set_section_motion">Bevegelse</string>
     <string name="set_section_navigation_bars">Navigasjonsfelt</string>
-    <string name="set_section_controls_side_menu">Kontroller og sidemeny</string>
-    <string name="set_section_hidden_communities">Skjulte fellesskap</string>
+    <string name="set_section_gestures">Gester</string>
+    <string name="set_section_layout">Oppsett</string>
+    <string name="set_section_full_screen">Fullskjerm</string>
+    <string name="set_section_sensitive_content">Sensitivt innhold</string>
+    <string name="set_section_links_sharing">Lenker og deling</string>
+    <string name="set_section_app_lock">Applås</string>
+    <string name="scr_open_diagnostics">Åpne diagnostikk</string>
     <string name="set_section_feed_content">Feed og innhold</string>
     <string name="set_section_connection">Tilkobling</string>
     <string name="set_section_developer">Utvikler</string>
@@ -4075,7 +4080,7 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="notice_random_reddit_offered_no_community">Reddit tilbød ikke noe fellesskap å åpne</string>
     <string name="notice_random_none_could_be_opened">Ingen av fellesskapene Reddit tilbød, kunne åpnes. Prøv igjen.</string>
     <string name="notice_random_no_community_in_your_languages">Ingen fellesskap på dine språk</string>
-    <string name="notice_random_every_community_reddit_offered_is_in">Alle fellesskapene Reddit tilbød, er på et språk som er utelatt i Innstillinger › Navigasjon og gester › Språk.</string>
+    <string name="notice_random_every_community_reddit_offered_is_in">Alle fellesskapene Reddit tilbød, er på et språk som er utelatt i Innstillinger › Feeder og innhold › Innholdsfiltre › Språk.</string>
     <string name="notice_random_couldn_t_find_a_community">Fant ikke et fellesskap</string>
     <!-- ISSUE318 topic filter -->
     <string name="topic_filter_title">Emner</string>
@@ -4182,4 +4187,41 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="feed_comments_need_a_reddit_account">Kommentarer publiseres på Reddit, så de trenger en Reddit-konto.</string>
     <string name="feed_sign_in">Logg inn</string>
     <string name="content_filter_entry_in_community">%1$s i r/%2$s</string>
+    <string name="reading_counts_could_not_be_read">Lesetellingene dine kan ikke leses akkurat nå. Prøv igjen etter at du har låst opp telefonen; ingenting foreslås før det.</string>
+    <string name="you_draft_cannot_reopen_title">Kan ikke åpne dette krysspostutkastet</string>
+    <string name="you_draft_cannot_reopen_message">Det hører til kontoen som skrev det. Logg inn med den kontoen for å fortsette, eller slett det.</string>
+    <string name="short_age_now">nå</string>
+    <plurals name="short_age_minutes">
+        <item quantity="one">%1$d min</item>
+        <item quantity="other">%1$d min</item>
+    </plurals>
+    <plurals name="short_age_hours">
+        <item quantity="one">%1$d t</item>
+        <item quantity="other">%1$d t</item>
+    </plurals>
+    <plurals name="short_age_days">
+        <item quantity="one">%1$d d</item>
+        <item quantity="other">%1$d d</item>
+    </plurals>
+    <plurals name="short_age_weeks">
+        <item quantity="one">%1$d u</item>
+        <item quantity="other">%1$d u</item>
+    </plurals>
+    <plurals name="short_age_months">
+        <item quantity="one">%1$d md</item>
+        <item quantity="other">%1$d md</item>
+    </plurals>
+    <plurals name="short_age_years">
+        <item quantity="one">%1$d år</item>
+        <item quantity="other">%1$d år</item>
+    </plurals>
+    <string name="content_filter_only_in_one_community">Bare i ett fellesskap</string>
+    <string name="content_filter_chip_in_community">%1$s · r/%2$s</string>
+    <string name="feed_label_removed">FJERNET</string>
+    <string name="feed_label_pinned">FESTET</string>
+    <string name="feed_label_mod">MOD</string>
+    <string name="feed_thumbnail_left">Miniatyrbilde til venstre</string>
+    <string name="feed_thumbnail_right">Miniatyrbilde til høyre</string>
+    <string name="all_media_preview_media_description">Bildetekster, etiketter og automatisk avspilling. Trykk for å vise eller skjule kontrollene.</string>
+    <string name="all_media_preview_video_description">Lyd av, tidslinje og bevegelser i fullskjerm. Trykk for å vise eller skjule kontrollene.</string>
 </resources>

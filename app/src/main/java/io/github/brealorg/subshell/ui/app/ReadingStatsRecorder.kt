@@ -50,6 +50,9 @@ internal class ReadingStatsRecorder(
 ) {
     private var current: Pair<String, ReadingTarget>? = null
     private var startedAtMs = 0L
+    // YOUAUDIT01_A_SCREEN_LEFT_ON_COUNTS_AT_MOST_THIRTY_MINUTES_V1 (code review 2026-11-29): when
+    // the current target came on screen; the 60 s flush moved startedAtMs, so the cap never applied.
+    private var stretchStartedAtMs = 0L
     // Visits already counted (most recent last), so coming back to a page
     // under a post is not another open.
     private val countedVisits = LinkedHashSet<Pair<String, String>>()
@@ -60,9 +63,17 @@ internal class ReadingStatsRecorder(
         flush(nowMs)
         current = next
         startedAtMs = nowMs
+        stretchStartedAtMs = nowMs
         next ?: return
         val visit = next.first to next.second.visitKey
-        if (!countedVisits.add(visit)) return
+        // YOUAUDIT01_A_PAGE_STILL_OPEN_IS_NOT_COUNTED_AGAIN_V1: a visit seen again moves to the
+        // end, so a page still on the stack is not evicted by 256 newer ones and counted twice.
+        if (visit in countedVisits) {
+            countedVisits.remove(visit)
+            countedVisits.add(visit)
+            return
+        }
+        countedVisits.add(visit)
         if (countedVisits.size > READING_COUNTED_VISITS_KEPT) countedVisits.remove(countedVisits.first())
         when (next.second.kind) {
             ReadingTargetKind.COMMUNITY -> write(next.first, next.second.communityName, 1, 0, 0L)
@@ -73,10 +84,19 @@ internal class ReadingStatsRecorder(
 
     fun flush(nowMs: Long) {
         val (account, target) = current ?: return
-        val seconds = ((nowMs - startedAtMs) / 1_000L).coerceIn(0L, READING_STRETCH_MAX_SECONDS)
+        val countedUntil = minOf(nowMs, stretchStartedAtMs + READING_STRETCH_MAX_SECONDS * 1_000L)
+        val seconds = ((countedUntil - startedAtMs) / 1_000L).coerceAtLeast(0L)
         startedAtMs += seconds * 1_000L
-        if (nowMs - startedAtMs > READING_STRETCH_MAX_SECONDS * 1_000L) startedAtMs = nowMs
         if (seconds > 0L) write(account, target.communityName, 0, 0, seconds)
+    }
+
+    /**
+     * YOUAUDIT01_CLEAR_AND_TURN_ON_START_FROM_NOTHING_V1: after Clear, Turn off or Turn on, the
+     * page on screen counts from now, its open included; nothing from before the change is written.
+     */
+    fun reset() {
+        current = null
+        countedVisits.clear()
     }
 }
 
@@ -85,6 +105,11 @@ internal val readingStatsExecutor: Executor by lazy {
     Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "subshell-reading-stats").apply { isDaemon = true }
     }
+}
+
+/** YOUAUDIT01_CLEAR_AND_TURN_ON_START_FROM_NOTHING_V1: resets this store's process recorder. */
+internal fun resetReadingStatsRecorder(store: ReadingStatsStore) {
+    processRecorder?.takeIf { it.first === store }?.second?.reset()
 }
 
 internal fun ReadingStatsStore.onDisk(block: ReadingStatsStore.() -> Unit) {

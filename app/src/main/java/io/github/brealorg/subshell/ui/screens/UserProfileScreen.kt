@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.brealorg.subshell.ui.noticeFailure
 import io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState
+import io.github.brealorg.subshell.ui.error.presentNotice
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -94,6 +95,7 @@ import io.github.brealorg.subshell.ui.canAppendRedditFeed
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.FeedScrollAnchor
 import io.github.brealorg.subshell.ui.rememberFeedScrollState
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.uiDebugLog
 import io.github.brealorg.subshell.ui.userFeedScrollKey
@@ -2258,10 +2260,18 @@ fun UserProfileScreen(
                             key = { "profile-draft-${it.id}" },
                         ) { draft ->
                             // NEXT01A4C_DRAFT_CARD_ADAPTIVE_SELECTION_V1
+                            val draftNotices = LocalViewportErrorHostState.current
                             ProfileDraftCard(
                                 draft = draft,
                                 onOpen = {
-                                    if (
+                                    if (!state.postComposerDraftCanReopen(draft.id)) {
+                                        // YOUAUDIT01_A_DRAFT_THAT_CANNOT_REOPEN_SAYS_WHY_V1
+                                        draftNotices?.presentNotice(
+                                            scopeKey = "draft-cannot-reopen",
+                                            title = io.github.brealorg.subshell.ui.UiText.Resource(R.string.you_draft_cannot_reopen_title),
+                                            message = io.github.brealorg.subshell.ui.UiText.Resource(R.string.you_draft_cannot_reopen_message),
+                                        )
+                                    } else if (
                                         !state.replaceCurrentPostComposerDraftSelection(
                                             draft.id,
                                         )
@@ -3206,7 +3216,7 @@ internal fun ProfileComment(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "@${comment.author} · ${comment.age}",
+                        text = "@${comment.author} · ${shortAge(comment.age)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

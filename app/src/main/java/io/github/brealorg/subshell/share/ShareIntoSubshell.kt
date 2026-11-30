@@ -23,9 +23,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import io.github.brealorg.subshell.EXTRA_EXTERNAL_LAUNCH_TOKEN
 import io.github.brealorg.subshell.ExternalLaunchToken
@@ -192,6 +192,26 @@ internal fun pruneSharedMedia(
     }
 }
 
+/**
+ * SHAREAUDIT01_A_COPY_A_MESSAGE_USES_IS_KEPT_V1 (code review 2026-11-29): a new message keeps
+ * its pasted image in screen state only, so the prune (which knew only post and comment
+ * drafts) deleted a copy an unsent message still showed. A composer holds its copies here
+ * while it is on screen.
+ */
+internal object SharedMediaInUse {
+    private val held = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun hold(uri: String) {
+        held.merge(uri, 1, Int::plus)
+    }
+
+    fun release(uri: String) {
+        held.computeIfPresent(uri) { _, count -> (count - 1).takeIf { it > 0 } }
+    }
+
+    fun uris(): Set<String> = held.keys.toSet()
+}
+
 private const val SHARED_MEDIA_DIRECTORY = "shared_into_subshell"
 private const val SHARED_IMAGE_MAX_BYTES = 20L * 1024L * 1024L
 private const val SHARED_GIF_MAX_BYTES = 100L * 1024L * 1024L
@@ -204,20 +224,51 @@ private const val SHARED_MEDIA_GRACE_MS = 60 * 60 * 1000L
  * cannot be read (a provider that throws, a non-Uri stream before API 33) is
  * delivered as nothing usable instead of crashing the app.
  */
-class ShareImportViewModel : ViewModel() {
+class ShareImportViewModel(
+    private val readShare: (Context, Intent) -> SharedPostContent? = ::readSharedPost,
+) : ViewModel() {
     var launch by mutableStateOf<ShareIntoSubshellLaunch?>(null)
+
+    // SHAREAUDIT01_THE_NEWEST_SHARE_WINS_V1 (code review 2026-11-29): each share started its own
+    // read and the last to finish was opened, so ten slow photos shared before a link replaced
+    // the link's draft seconds later. A new share cancels the read still running.
+    private var reading: kotlinx.coroutines.Job? = null
 
     fun read(context: Context, intent: Intent, requestId: Long) {
         val appContext = context.applicationContext
-        viewModelScope.launch {
-            val content = try {
-                withContext(Dispatchers.IO) { readSharedPost(appContext, intent) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
+        reading?.cancel()
+        reading = viewModelScope.launch {
+            // PRERELEASE01_A_CANCELLED_SHARE_LEAVES_NO_COPIES_V1 (review before 1.0.10): the
+            // copy is blocking and finishes after a cancel; its files are removed then, since the
+            // prune runs once per process.
+            // withContext throws away its result once this read is cancelled, so the clean-up
+            // happens inside it.
+            val thisRead = coroutineContext[kotlinx.coroutines.Job]
+            val content = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                val read = try {
+                    readShare(appContext, intent)
+                } catch (_: Exception) {
+                    null
+                }
+                if (thisRead?.isCancelled == true) {
+                    read?.media?.forEach { media -> deleteSharedCopy(appContext, media.uri) }
+                    null
+                } else {
+                    read
+                }
             }
+            if (!isActive) return@launch
             launch = ShareIntoSubshellLaunch(requestId, content)
         }
     }
+}
+
+/** Deletes a copy this app made in its shared-media folder; anything else is left alone. */
+internal fun deleteSharedCopy(context: Context, uri: String) {
+    val parsed = runCatching { Uri.parse(uri) }.getOrNull() ?: return
+    if (parsed.authority != "${context.packageName}.files") return
+    val name = parsed.lastPathSegment?.takeIf { it.isNotBlank() && !it.contains('/') } ?: return
+    val directory = sharedMediaDirectory(context)
+    val file = java.io.File(directory, name)
+    if (file.parentFile?.canonicalPath == directory.canonicalPath) file.delete()
 }

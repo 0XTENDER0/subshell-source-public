@@ -282,7 +282,7 @@ class LowUi8dComposeTest {
                         state = state,
                         backupRepository = repository,
                         onBack = {},
-                        initialDestinationName = SettingsDestination.FEEDS.name,
+                        initialDestinationName = SettingsDestination.PRIVACY.name,
                     )
                 }
             }

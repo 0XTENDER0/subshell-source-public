@@ -981,8 +981,6 @@ fun SubshellApp(
             state = state,
             activeInboxContextualSelection = activeInboxContextualSelection,
         )
-        val topBarHiddenFraction by topBarHiddenFractionState
-        val bottomBarHiddenFraction by bottomBarHiddenFractionState
         // LONG01B_SCROLL_CAPTURE_BOTTOM_BOUND_V1
         // SUBS01B6_STABLE_MAIN_VIEWPORT_V1
         val stableMainContentBottomPadding =
@@ -1129,7 +1127,8 @@ fun SubshellApp(
         val drawerGesturesEnabled = drawerGesturesEnabled(
             inContext = inContext,
             swipeActionsEnabled = state.swipeActionsEnabled,
-            drawerOpen = drawerState.isOpen,
+            // The target, so a drawer opening from the menu button already takes a scrim tap.
+            drawerOpen = drawerState.targetValue == androidx.compose.material3.DrawerValue.Open || drawerState.isOpen,
         )
         LaunchedEffect(drawerState.currentValue, drawerState.targetValue, drawerGesturesEnabled) {
             uiDebugLog(
@@ -1154,7 +1153,8 @@ fun SubshellApp(
                                 state = state,
                                 redditFeed = redditFeed,
                                 customFeeds = customFeeds,
-                                activeCustomFeedPath = activeCustomFeedPath,
+                                activeCustomFeedPath = activeCustomFeed?.path, // NAVAUDIT01_THE_DRAWER_MARKS_THE_FEED_SHOWN_V1
+                                drawerOpen = drawerState.targetValue == androidx.compose.material3.DrawerValue.Open,
                                 onSelectFeedSource = { source ->
                                     pendingAuthenticatedLandingAccountId = null
                                     activeCustomFeedPath = null
@@ -1299,20 +1299,24 @@ fun SubshellApp(
                     state.currentNavigationRoute !is SubshellRoute.Main
                 // ISSUE274_LIST_ROUTES_KEEP_THE_NAVIGATION_BAR_V1: the route ends where
                 // the bar is now, so a hidden bar leaves no empty strip.
-                val routeBottomPadding = if (routeNavigationBarShown) {
-                    (
-                        scaffoldPadding.calculateBottomPadding() -
-                            navigationBarBaseHeightForFontScale(visibleFontScale()) * bottomBarHiddenFraction
-                        ).coerceAtLeast(0.dp)
-                } else {
-                    scaffoldPadding.calculateBottomPadding()
-                }
+                // CHROMEFRACTION01_CHROME_PADDING_IS_READ_IN_LAYOUT_V1: the bar's slide is
+                // read when a layout asks for the bottom padding, not while composing.
+                val navigationBarBaseHeight = navigationBarBaseHeightForFontScale(visibleFontScale())
+                val scaffoldBottom = scaffoldPadding.calculateBottomPadding()
                 val padding = if (routeDrawsStatusBar || routeNavigationBarShown) {
-                    PaddingValues(
+                    val scaffoldTop = scaffoldPadding.calculateTopPadding()
+                    ChromeFollowingPadding(
                         start = scaffoldPadding.calculateStartPadding(layoutDirection),
-                        top = if (routeDrawsStatusBar) 0.dp else scaffoldPadding.calculateTopPadding(),
                         end = scaffoldPadding.calculateEndPadding(layoutDirection),
-                        bottom = routeBottomPadding,
+                        top = { if (routeDrawsStatusBar) 0.dp else scaffoldTop },
+                        bottom = {
+                            if (routeNavigationBarShown) {
+                                (scaffoldBottom - navigationBarBaseHeight * bottomBarHiddenFractionState.value)
+                                    .coerceAtLeast(0.dp)
+                            } else {
+                                scaffoldBottom
+                            }
+                        },
                     )
                 } else {
                     scaffoldPadding
@@ -1470,8 +1474,8 @@ fun SubshellApp(
                             modmailWorkspaceListDetail = modmailWorkspaceListDetail,
                             expandedMainLayout = expandedMainLayout,
                             chromeScrollConnection = chromeScrollConnection,
-                            topBarHiddenFraction = topBarHiddenFraction,
-                            bottomBarHiddenFraction = bottomBarHiddenFraction,
+                            topBarHiddenFraction = { topBarHiddenFractionState.value },
+                            bottomBarHiddenFraction = { bottomBarHiddenFractionState.value },
                             stableMainContentBottomPadding = stableMainContentBottomPadding,
                             mainYouProfileContent = mainYouProfileContent,
                             inboxUnreadCount = inboxUnreadCount,
@@ -1509,7 +1513,7 @@ fun SubshellApp(
                                 // NEXT01A4C_DRAFT_EDITOR_TWO_PANE_V1
                                 ExpandedListDetailSurface(
                                     scaffoldPadding = padding,
-                                    listTitle = "You",
+                                    listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                                     listSubtitle = stringResource(R.string.all2_drafts),
                                     listContent = { listModifier ->
                                         mainYouProfileContent(

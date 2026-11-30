@@ -1636,6 +1636,20 @@ class SubshellState(
     // community), or the Home feed. A full-screen image counts for what is
     // under it. The visit key changes only when a new page is opened, so
     // coming back to a page is not counted as another open.
+    // YOUAUDIT01_A_COMMUNITY_VISIT_HAS_ITS_OWN_NUMBER_V1: route entry -> visit number, by
+    // identity; entries no longer referenced drop out.
+    private val communityVisitNumbers =
+        mutableListOf<Pair<java.lang.ref.WeakReference<SubshellRoute.Community>, Long>>()
+    private var lastCommunityVisitNumber = 0L
+
+    private fun communityVisitNumber(route: SubshellRoute.Community): Long {
+        communityVisitNumbers.removeAll { (ref, _) -> ref.get() == null }
+        communityVisitNumbers.firstOrNull { (ref, _) -> ref.get() === route }?.let { return it.second }
+        val number = ++lastCommunityVisitNumber
+        communityVisitNumbers += java.lang.ref.WeakReference(route) to number
+        return number
+    }
+
     internal val readingTarget: io.github.brealorg.subshell.ui.app.ReadingTarget?
         get() {
             val entries = routeStack.entries
@@ -1650,7 +1664,9 @@ class SubshellState(
                     kind = io.github.brealorg.subshell.ui.app.ReadingTargetKind.COMMUNITY,
                     // The route entry itself is the visit: the same entry is
                     // the page come back to, a new push a new open.
-                    visitKey = "community:${System.identityHashCode(surface)}:${surface.communityName.lowercase()}",
+                    // YOUAUDIT01_A_COMMUNITY_VISIT_HAS_ITS_OWN_NUMBER_V1 (code review 2026-11-29):
+                    // identity hashes are reused after GC, so a later visit could look counted.
+                    visitKey = "community:${communityVisitNumber(surface)}:${surface.communityName.lowercase()}",
                 )
                 is SubshellRoute.Post -> {
                     val route = surface.postRoute
@@ -2951,6 +2967,16 @@ class SubshellState(
         return true
     }
 
+    /**
+     * YOUAUDIT01_A_DRAFT_THAT_CANNOT_REOPEN_SAYS_WHY_V1 (code review 2026-11-29): a crosspost draft
+     * of another account (or from when signed out) opens nothing; the Drafts card says so.
+     */
+    internal fun postComposerDraftCanReopen(draftId: String): Boolean {
+        val draft = postComposerDrafts.firstOrNull { it.id == draftId } ?: return false
+        return (draft.type != ComposerPostType.CROSSPOST && draft.crosspostSource == null) ||
+            canReopenSourceBoundDraft(draft)
+    }
+
     private fun canReopenSourceBoundDraft(draft: PostComposerDraft): Boolean =
         draft.isValidSourceBoundCrosspostDraft() && activeAccountIsAuthenticated &&
             draft.accountStableId == activeAccountId
@@ -4152,6 +4178,7 @@ class SubshellState(
     fun openUser(
         username: String,
         activityEvidence: ProfileActivityEvidence? = null,
+        fromBlockedList: Boolean = false,
     ) {
         val normalizedUsername = username.trim()
         if (normalizedUsername.isEmpty()) return
@@ -4168,6 +4195,7 @@ class SubshellState(
             SubshellRoute.User(
                 destination = destination,
                 username = normalizedUsername,
+                fromBlockedList = fromBlockedList,
             ),
         )
         showChrome()
@@ -4190,12 +4218,7 @@ class SubshellState(
             return true
         }
 
-        replaceCurrentRoute(
-            SubshellRoute.User(
-                destination = current.destination,
-                username = normalizedUsername,
-            ),
-        )
+        replaceCurrentRoute(current.copy(username = normalizedUsername))
         showChrome()
         return true
     }
@@ -4318,6 +4341,15 @@ class SubshellState(
     fun closeSearch() {
         popExpectedRoute<SubshellRoute.Search>()
     }
+
+    /**
+     * NAVAUDIT01_A_BACK_THAT_STAYS_ON_SEARCH_IS_NOT_A_PAGE_LEAVING_V1 (code review 2026-11-29):
+     * true while Back on Search only restores the submitted query or clears to the hub, so the
+     * predictive "leave the page" animation is not shown for it.
+     */
+    val searchBackStaysOnSearch: Boolean
+        get() = routeStack.current is SubshellRoute.Search &&
+            resolveSearchBackAction(searchQuery, searchSubmittedQuery) != SearchBackAction.CLOSE_SEARCH
 
     fun handleSearchBack(): Boolean {
         if (routeStack.current !is SubshellRoute.Search) return false
@@ -4554,6 +4586,8 @@ class SubshellState(
         inboxItemId: String,
     ): ComposerMediaAttachment? = inboxActivity.messageConversationMedia(accountStableId, inboxItemId)
 
+    internal fun allMessageConversationMediaUris(): Set<String> = inboxActivity.allMessageConversationMediaUris()
+
     fun modmailDraft(
         accountStableId: String,
         conversationId: String,
@@ -4611,6 +4645,20 @@ class SubshellState(
     internal fun replaceCurrentNewMessageWithConversation(
         item: InboxItem,
     ): Boolean = inboxActivity.replaceCurrentNewMessageWithConversation(item)
+
+    // PRERELEASE01_DIAGNOSTICS_FROM_HELP_RETURNS_TO_HELP_V1: a Settings page opened on its own
+    // (Diagnostics from Help) that leaves Settings on Back.
+    internal var settingsPageLeavesOnBack by mutableStateOf<String?>(null)
+
+    internal fun openSecondaryOverCurrent(destination: SecondaryDestination) {
+        pushRoute(
+            SubshellRoute.Secondary(
+                destination = this.destination,
+                secondaryDestination = destination,
+            ),
+        )
+        showChrome()
+    }
 
     fun closeSecondary() {
         popExpectedRoute<SubshellRoute.Secondary>()

@@ -4,6 +4,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import io.github.brealorg.subshell.inbox.isCommunityActivityId
 import io.github.brealorg.subshell.inbox.toInboxItem
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.widget.widgetAge
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.pluralStringResource
@@ -218,6 +219,10 @@ fun InboxScreen(
     modmailNotificationTarget: ModmailNotificationTarget? = null,
     onModmailNotificationConsumed: () -> Unit = {},
     onContextualSelectionChanged: (InboxContextualSelection?) -> Unit = {},
+    // TABLETAUDIT01_NO_SELECTION_WITHOUT_ITS_ACTIONS_V1 (code review 2026-11-29): the list
+    // beside a post or conversation has no bar for the selection's actions; a long press
+    // there started a selection nobody could act on or leave except with Back.
+    activitySelectionEnabled: Boolean = true,
     // NEXT01A3A_CONTROLLED_INBOX_PRIMARY_TAB_V1
     selectedPrimaryTab: InboxPrimaryTab? = null,
     // NEXT01A3C_CONTROLLED_MOD_SECTION_V1
@@ -1335,7 +1340,7 @@ fun InboxScreen(
                                             selected = item.id in selectedActivityIds,
                                             onToggleSelected = { toggleActivitySelection(item.id) },
                                             onOpen = { openItem(item) },
-                                            onLongPress = { selectedActivityIds = selectedActivityIds + item.id },
+                                            onLongPress = { if (activitySelectionEnabled) selectedActivityIds = selectedActivityIds + item.id },
                                         )
                                     }
                                     return@items
@@ -1352,8 +1357,10 @@ fun InboxScreen(
                                         },
                                         onOpen = { openItem(item) },
                                         onLongPress = {
-                                            selectedActivityIds =
-                                                selectedActivityIds + item.id
+                                            if (activitySelectionEnabled) {
+                                                selectedActivityIds =
+                                                    selectedActivityIds + item.id
+                                            }
                                         },
                                     )
                                 }
@@ -2047,7 +2054,7 @@ private fun ActivityRow(
             },
             trailingContent = {
                 Text(
-                    item.age,
+                    shortAge(item.age),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2257,7 +2264,7 @@ private fun InboxMessageRow(
             },
             trailingContent = {
                 Text(
-                    item.age,
+                    shortAge(item.age),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

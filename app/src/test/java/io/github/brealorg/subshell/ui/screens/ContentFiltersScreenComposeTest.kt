@@ -53,6 +53,9 @@ class ContentFiltersScreenComposeTest {
         composeRule.onNodeWithText("Add word or phrase").performTextInput("giveaway")
         composeRule.onNodeWithContentDescription("Add filter").performClick()
         composeRule.onNodeWithText("Add word or phrase").performTextInput("Spoiler")
+        // CONTENTFILTERLOOK01_ONE_FIELD_AND_A_COMMUNITY_CHIP_V1: the field shows after the chip.
+        assertEquals(0, composeRule.onAllNodesWithText("Only in community (optional)").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Only in one community").performClick()
         composeRule.onNodeWithText("Only in community (optional)").performTextInput("r/Movies")
         composeRule.onNodeWithContentDescription("Add filter").performClick()
         composeRule.waitForIdle()
@@ -65,14 +68,14 @@ class ContentFiltersScreenComposeTest {
             state.contentFilters,
         )
         composeRule.onNodeWithText("giveaway").assertExists()
-        composeRule.onNodeWithText("Only in r/movies").assertExists()
+        composeRule.onNodeWithText("spoiler · r/movies").assertExists()
 
         composeRule.onNodeWithContentDescription("Remove spoiler in r/movies").performClick()
         composeRule.onNodeWithContentDescription("Remove giveaway").performClick()
         composeRule.waitForIdle()
 
         assertEquals(ContentFilters(), state.contentFilters)
-        assertEquals(0, composeRule.onAllNodesWithText("Only in r/movies").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("spoiler · r/movies").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -87,5 +90,24 @@ class ContentFiltersScreenComposeTest {
             0,
             composeRule.onAllNodesWithText("Only in community (optional)").fetchSemanticsNodes().size,
         )
+        assertEquals(0, composeRule.onAllNodesWithText("Only in one community").fetchSemanticsNodes().size)
+    }
+
+    // CONTENTFILTERLOOK01_ONE_FIELD_AND_A_COMMUNITY_CHIP_V1: turning the chip off clears the
+    // community, so the next filter is everywhere again.
+    @Test
+    fun turningTheCommunityChipOffAddsTheFilterEverywhere() {
+        val state = SubshellState(initialCommentActionPlacement = CommentActionPlacement.RIGHT)
+        render(state)
+
+        composeRule.onNodeWithText("Words").performClick()
+        composeRule.onNodeWithText("Only in one community").performClick()
+        composeRule.onNodeWithText("Only in community (optional)").performTextInput("r/Movies")
+        composeRule.onNodeWithText("Only in one community").performClick()
+        composeRule.onNodeWithText("Add word or phrase").performTextInput("spoiler")
+        composeRule.onNodeWithContentDescription("Add filter").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(ContentFilters(words = setOf("spoiler")), state.contentFilters)
     }
 }

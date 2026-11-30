@@ -410,6 +410,8 @@ internal fun ConversationRouteHost(
                     onAuthorizeRedditInbox =
                         onAuthorizeRedditInbox,
                     onCancelRedditInboxAuthorization = onCancelRedditInboxAuthorization,
+                    // TABLETAUDIT01_NO_SELECTION_WITHOUT_ITS_ACTIONS_V1
+                    activitySelectionEnabled = false,
                     redditModerationState = redditModerationState,
                     onLoadRedditModQueue = onLoadRedditModQueue,
                     onAppendRedditModQueue = onAppendRedditModQueue,

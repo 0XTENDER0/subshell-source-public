@@ -2,6 +2,22 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionCode": 269,
+      "versionName": "1.0.10",
+      "date": "2026-11-30",
+      "headline": "Subshell 1.0.10: a tidier Settings, better tablets, and sensitive pictures that stay covered",
+      "highlights": [
+        "Settings: every row is on the page you would look for it, with new Notifications and Privacy & security areas, and Content filters that look like the rest of Settings.",
+        "Sensitive media: NSFW and spoiler pictures stay covered in the Compact, List and Grid layouts on every Android version, crossposts included.",
+        "Tablets and foldables: Settings follows your one- or two-pane choice and keeps its page when you fold or rotate, and the two panes avoid the hinge.",
+        "Widgets: the Posts widget leaves out what Home leaves out, a widget for a muted community still shows its posts, and the Home header opens Home.",
+        "Languages: short times like \"5m\", labels like PINNED and the You header now follow the app's language.",
+        "Bug fixes: lots of them, all over the app.",
+        "If something does not work for you, tell us on r/subshell or GitHub."
+      ],
+      "releaseUrl": "https://github.com/brealorg/subshell/releases/tag/v1.0.10"
+    },
+    {
       "versionCode": 268,
       "versionName": "1.0.9",
       "date": "2026-11-28",

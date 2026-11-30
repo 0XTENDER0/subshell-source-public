@@ -57,6 +57,7 @@ import io.github.brealorg.subshell.inbox.isRead
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.components.CommunityAvatar
 import io.github.brealorg.subshell.ui.normalizedPostIdentity
+import io.github.brealorg.subshell.ui.shortAge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -214,7 +215,7 @@ internal fun CommunityActivityRow(
                 )
             },
             trailingContent = {
-                Text(age, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(shortAge(age), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             },
         )
     }

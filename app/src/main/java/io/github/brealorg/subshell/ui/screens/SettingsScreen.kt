@@ -201,11 +201,25 @@ fun SettingsScreen(
     paneRole: SettingsPaneRole = SettingsPaneRole.SINGLE,
     selectedDestinationName: String? = null,
     onOpenDestination: ((String) -> Unit)? = null,
+    // TABLETAUDIT01_A_FOLD_KEEPS_THE_SETTINGS_AREA_V1: the page shown, for the host that
+    // keeps it across a fold.
+    onDestinationShown: ((String) -> Unit)? = null,
+    // PRERELEASE01_A_KEPT_PAGE_ONLY_SEEDS_THE_SCREEN_V1 (review before 1.0.10): the page kept
+    // across a fold starts this screen once; it was an initial destination, so every later
+    // request into Settings and every recreation sent the reader back to it.
+    restoredDestinationName: String? = null,
 ) {
     var destinationName by rememberSaveable {
-        mutableStateOf(SettingsDestination.fromName(initialDestinationName).name)
+        mutableStateOf(SettingsDestination.fromName(restoredDestinationName ?: initialDestinationName).name)
     }
-    var returnDestinationName by rememberSaveable { mutableStateOf(SettingsDestination.ROOT.name) }
+    LaunchedEffect(destinationName) { onDestinationShown?.invoke(destinationName) }
+    var returnDestinationName by rememberSaveable {
+        mutableStateOf(
+            restoredDestinationName
+                ?.let { settingsDestinationParent(SettingsDestination.fromName(it)).name }
+                ?: SettingsDestination.ROOT.name,
+        )
+    }
     var choiceDialogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedSwipeActionsTargetName by rememberSaveable {
         mutableStateOf<String?>(null)
@@ -308,7 +322,7 @@ fun SettingsScreen(
         val requestedDestination = SettingsDestination.fromName(initialDestinationName)
         if (requestedDestination != SettingsDestination.ROOT) {
             state.settingsQuery = ""
-            returnDestinationName = SettingsDestination.ROOT.name
+            returnDestinationName = settingsDestinationParent(requestedDestination).name
             destinationName = requestedDestination.name
             onInitialDestinationConsumed()
         }
@@ -415,12 +429,20 @@ fun SettingsScreen(
 
     LaunchedEffect(paneRole, selectedDestinationName) {
         if (paneRole == SettingsPaneRole.DETAIL && selectedDestinationName != null) {
-            returnDestinationName = SettingsDestination.ROOT.name
-            destinationName = SettingsDestination.fromName(selectedDestinationName).name
+            val selected = SettingsDestination.fromName(selectedDestinationName)
+            returnDestinationName = settingsDestinationParent(selected).name
+            destinationName = selected.name
         }
     }
 
-    val returnToSettings = {
+    val returnToSettings = returnToSettings@{
+        // PRERELEASE01_DIAGNOSTICS_FROM_HELP_RETURNS_TO_HELP_V1: a page opened on its own from
+        // outside Settings (Help's Diagnostics) leaves Settings on Back.
+        if (state.settingsPageLeavesOnBack == destination.name) {
+            state.settingsPageLeavesOnBack = null
+            onBack()
+            return@returnToSettings
+        }
         val target = settingsDestinationBackTarget(
             destination = destination,
             returnDestination = returnDestination,
@@ -486,7 +508,19 @@ fun SettingsScreen(
     }
 
     if (destination == SettingsDestination.CONTENT_FILTERS) {
+        // SETTINGSMAP02_FILTER_CHOICES_ARE_ON_THE_FILTERS_PAGE_V1: Languages is one more way to
+        // filter; the filtered-post count says how filters behave.
+        var languagesDialogVisible by rememberSaveable { mutableStateOf(false) }
+        if (languagesDialogVisible) {
+            ShownLanguagesSettingDialog(state, onClose = { languagesDialogVisible = false })
+        }
         ContentFiltersScreen(
+            moreFilterRows = {
+                item("shown-languages") { ShownLanguagesRow(state, onClick = { languagesDialogVisible = true }) }
+            },
+            behaviourRows = {
+                item("filtered-posts-summary") { FilteredPostsSummaryRow(state) }
+            },
             filters = state.contentFilters,
             onAdd = state::addContentFilter,
             onRemove = state::removeContentFilter,
@@ -541,6 +575,13 @@ fun SettingsScreen(
         HelpScreen(
             onBack = returnToSettings,
             modifier = pageModifier,
+            // SETTINGSMAP01_DIAGNOSTICS_IS_UNDER_HELP_V1
+            onOpenDiagnostics = {
+                openSettingsDestination(
+                    target = SettingsDestination.DIAGNOSTICS,
+                    returnTo = SettingsDestination.ABOUT,
+                )
+            },
         )
         return
     }
@@ -964,14 +1005,7 @@ fun SettingsScreen(
             },
             onDismiss = { choiceDialogKey = null },
         )
-        "shown-languages" -> ShownLanguagesDialog(
-            selected = state.shownLanguages,
-            onDone = { languages ->
-                state.updateShownLanguages(languages)
-                choiceDialogKey = null
-            },
-            onDismiss = { choiceDialogKey = null },
-        )
+        "shown-languages" -> ShownLanguagesSettingDialog(state, onClose = { choiceDialogKey = null })
         "comment-actions" -> SettingsSingleChoiceDialog(
             title = stringResource(R.string.set_action_placement),
             options = CommentActionPreference.entries,
@@ -1623,6 +1657,18 @@ fun SettingsScreen(
                         )
                     }
                 }
+                if (searchResult.isItemVisible("reddit-favorite-sync")) item("reddit-favorite-sync") {
+                    // REDDITFAV01_SHOW_REDDIT_FAVORITES_V1: device-local, off by default.
+                    ToggleRow(
+                        icon = Symbols.Star,
+                        title = stringResource(R.string.set_sync_favorites_with_reddit),
+                        description = stringResource(R.string.set_show_your_reddit_favorites_and_star_joined),
+                        checked = redditFavoriteSyncEnabled,
+                        onCheckedChange = { enabled ->
+                            RedditFavoriteSyncSettingStore.write(appContext, enabled)
+                        },
+                    )
+                }
                 if (searchResult.isItemVisible("accounts")) {
                     if (activeProductAccount != null) {
                         item("account-logout") {
@@ -1775,15 +1821,6 @@ fun SettingsScreen(
                         onCheckedChange = state::updateShowUnreadMarker,
                     )
                 }
-                if (searchResult.isItemVisible("show-nsfw-posts")) item("show-nsfw-posts") {
-                    ToggleRow(
-                        icon = Symbols.Visibility,
-                        title = stringResource(R.string.set_show_nsfw_posts),
-                        description = stringResource(R.string.set_show_nsfw_posts_reddit_provides_also_available),
-                        checked = state.showNsfwPosts,
-                        onCheckedChange = state::updateShowNsfwPosts,
-                    )
-                }
                 // ISSUE230_PINNED_POSTS_FIRST_V1
                 if (searchResult.isItemVisible("pinned-posts")) item("pinned-posts") {
                     ValueSettingRow(
@@ -1840,26 +1877,6 @@ fun SettingsScreen(
                 ) {
                     item("feed-filtering-title") { SettingsSection(stringResource(R.string.all_filtering)) }
                 }
-                if (searchResult.isItemVisible("filtered-posts-summary")) item("filtered-posts-summary") {
-                    // CONTENTFILTER04_FILTERED_SUMMARY_V1
-                    ToggleRow(
-                        icon = Symbols.FilterAlt,
-                        title = stringResource(R.string.set_show_filtered_post_count),
-                        description = stringResource(R.string.set_a_row_at_the_top_of_a),
-                        checked = state.filteredPostsSummary,
-                        onCheckedChange = state::updateFilteredPostsSummary,
-                    )
-                }
-                // ISSUE205_PASSIVE_SCROLL_POSITION_INDICATOR_V1: off by default.
-                if (searchResult.isItemVisible("scroll-position-indicator")) item("scroll-position-indicator") {
-                    ToggleRow(
-                        icon = Symbols.UnfoldMore,
-                        title = stringResource(R.string.set_scroll_position_indicator),
-                        description = stringResource(R.string.set_a_thin_bar_on_the_edge_of),
-                        checked = state.scrollPositionIndicator,
-                        onCheckedChange = state::updateScrollPositionIndicator,
-                    )
-                }
                 if (searchResult.isItemVisible("content-filters")) item("content-filters") {
                     NavigationRow(
                         icon = Symbols.FilterAlt,
@@ -1876,6 +1893,84 @@ fun SettingsScreen(
                             mode = state.mutedCommunityDirectViewMode,
                             onModeChange =
                                 state::updateMutedCommunityDirectViewMode,
+                        )
+                    }
+                }
+            }
+
+            // SETTINGSMAP02_FILTER_CHOICES_ARE_ON_THE_FILTERS_PAGE_V1: Languages and the filtered-post
+            // count live on the Content filters page; a search shows them under that page's name.
+            // The muted-community choice stays on Feeds: the Feeds preview shows it.
+            if (
+                settingsSectionVisible(
+                    destination = destination,
+                    query = query,
+                    searchResult = searchResult,
+                    section = CONTENT_FILTERS_SECTION,
+                    debug = BuildConfig.DEBUG,
+                )
+            ) {
+                item("content-filters-title") { SettingsSection(stringResource(R.string.set_content_filters)) }
+                // ISSUE293_LANGUAGE_FILTER_V1: off by default.
+                if (searchResult.isItemVisible("shown-languages")) item("shown-languages") {
+                    ShownLanguagesRow(state, onClick = { choiceDialogKey = "shown-languages" })
+                }
+                if (searchResult.isItemVisible("filtered-posts-summary")) item("filtered-posts-summary") {
+                    FilteredPostsSummaryRow(state)
+                }
+            }
+
+            // SETTINGSMAP01_SENSITIVE_CONTENT_IS_ONE_SECTION_V1: NSFW posts, NSFW media and
+            // sensitive previews were on two pages.
+            if (
+                settingsSectionVisible(
+                    destination = destination,
+                    query = query,
+                    searchResult = searchResult,
+                    section = SENSITIVE_CONTENT_SECTION,
+                    debug = BuildConfig.DEBUG,
+                )
+            ) {
+                item("sensitive-content-title") { SettingsSection(stringResource(R.string.set_section_sensitive_content)) }
+                if (searchResult.isItemVisible("show-nsfw-posts")) item("show-nsfw-posts") {
+                    ToggleRow(
+                        icon = Symbols.Visibility,
+                        title = stringResource(R.string.set_show_nsfw_posts),
+                        description = stringResource(R.string.set_show_nsfw_posts_reddit_provides_also_available),
+                        checked = state.showNsfwPosts,
+                        onCheckedChange = state::updateShowNsfwPosts,
+                    )
+                }
+                if (searchResult.isItemVisible("sensitive-media-previews")) item("sensitive-media-previews") {
+                    ValueSettingRow(
+                        icon = Symbols.Visibility,
+                        title = stringResource(R.string.set_sensitive_media_previews),
+                        // SETTINGSREVIEW01_ROWS_USE_THE_DIALOG_WORDS_V1: Blurred
+                        // also loads the image, so the row says so.
+                        description = stringResource(R.string.set_blurred_loaded_in_the_background_load_on),
+                        value = stringResource(state.sensitiveMediaPreviewMode.labelRes),
+                        onClick = { choiceDialogKey = "media-sensitive-previews" },
+                    )
+                }
+                // NSFWMEDIA01_SHOW_NSFW_MEDIA_SETTING_V1: off by default.
+                if (searchResult.isItemVisible("show-nsfw-media")) item("show-nsfw-media") {
+                    ToggleRow(
+                        icon = Symbols.Visibility,
+                        title = stringResource(R.string.set_show_nsfw_media),
+                        description = stringResource(R.string.set_nsfw_images_gifs_and_videos_show_and),
+                        checked = state.showNsfwMedia,
+                        onCheckedChange = state::updateShowNsfwMedia,
+                    )
+                }
+                if (BuildConfig.DEBUG && BuildConfig.DEBUG_SLOT == "dev2") {
+                    if (searchResult.isItemVisible("sensitive-media-reddit-lab")) item("sensitive-media-reddit-lab") {
+                        NavigationRow(
+                            icon = Symbols.Visibility,
+                            title = stringResource(R.string.set_sensitive_media_reddit_lab),
+                            description = stringResource(R.string.set_dev2_only_raw_reddit_json_through_the),
+                            onClick = {
+                                openSettingsDestination(SettingsDestination.SENSITIVE_MEDIA_LAB)
+                            },
                         )
                     }
                 }
@@ -1905,14 +2000,16 @@ fun SettingsScreen(
                 // APPEARANCE01_THE_PREVIEW_SCROLLS_AWAY_V1: a compact preview that scrolls away with the page.
                 item(key = "appearance-live-preview") { appearancePreview() }
             }
-            if (destination == SettingsDestination.MEDIA && query.isBlank()) {
+            if ((destination == SettingsDestination.MEDIA || destination == SettingsDestination.VIDEO) && query.isBlank()) {
                 val mediaPreview: @Composable () -> Unit = {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.background,
                     ) {
                         MediaSettingsPreview(
-                            sensitiveMediaPreviewMode = state.sensitiveMediaPreviewMode,
+                            focus = if (destination == SettingsDestination.VIDEO) MediaPreviewFocus.VIDEO else MediaPreviewFocus.MEDIA,
+                            // The sensitive-preview choice is on Feeds & content, not here.
+                            sensitiveMediaPreviewMode = null,
                             videoAutoplay = state.videoAutoplay,
                             startVideosMuted = state.startVideosMuted,
                             videoTimelineSize = state.videoTimelineSize,
@@ -2017,7 +2114,7 @@ fun SettingsScreen(
                 }
                 // ISSUE317_APPEARANCE_IS_REGROUPED_V1 (#317): Size & text, Voting, then Theme &
                 // colours as its own page; the Colours & fonts section is gone.
-                if (listOf("ui-size", "text-size", "code-font").any(searchResult::isItemVisible)) {
+                if (listOf("ui-size", "text-size", "code-font", "subreddit-labels").any(searchResult::isItemVisible)) {
                     item("size-title") { SettingsSection(stringResource(R.string.set_section_size_text)) }
                 }
                 if (searchResult.isItemVisible("ui-size")) item("ui-size") {
@@ -2047,6 +2144,19 @@ fun SettingsScreen(
                         description = stringResource(R.string.set_used_by_inline_code_and_fenced_code),
                         value = state.codeFont.typefaceName,
                         onClick = { choiceDialogKey = "appearance-code-font" },
+                    )
+                }
+                if (searchResult.isItemVisible("subreddit-labels")) item("subreddit-labels") {
+                    ValueSettingRow(
+                        icon = Symbols.Label,
+                        title = stringResource(R.string.set_communities_labels),
+                        description = stringResource(R.string.set_how_community_names_are_written),
+                        value = state.subredditLabelStyle.example,
+                        onClick = {
+                            navigationPreviewContextName =
+                                NavigationPreviewContext.NAVIGATION.name
+                            choiceDialogKey = "subreddit-labels"
+                        },
                     )
                 }
                 if (searchResult.isItemVisible("vote-controls")) {
@@ -2129,7 +2239,7 @@ fun SettingsScreen(
                     destination = destination,
                     query = query,
                     searchResult = searchResult,
-                    section = "Home & feeds",
+                    section = NAVIGATION_BARS_SECTION,
                     debug = BuildConfig.DEBUG,
                 )
             ) {
@@ -2160,6 +2270,29 @@ fun SettingsScreen(
                         },
                     )
                 }
+                if (searchResult.isItemVisible("navigation-labels")) item("navigation-labels") {
+                    ValueSettingRow(
+                        icon = Symbols.Swipe,
+                        title = stringResource(R.string.set_navigation_labels),
+                        description = stringResource(R.string.set_all_labels_selected_only_or_icons_only),
+                        value = stringResource(state.navigationLabelMode.labelRes),
+                        onClick = {
+                            navigationPreviewContextName =
+                                NavigationPreviewContext.NAVIGATION.name
+                            choiceDialogKey = "navigation-labels"
+                        },
+                    )
+                }
+                // ISSUE205_PASSIVE_SCROLL_POSITION_INDICATOR_V1: off by default.
+                if (searchResult.isItemVisible("scroll-position-indicator")) item("scroll-position-indicator") {
+                    ToggleRow(
+                        icon = Symbols.UnfoldMore,
+                        title = stringResource(R.string.set_scroll_position_indicator),
+                        description = stringResource(R.string.set_a_thin_bar_on_the_edge_of),
+                        checked = state.scrollPositionIndicator,
+                        onCheckedChange = state::updateScrollPositionIndicator,
+                    )
+                }
             }
 
             if (
@@ -2172,55 +2305,6 @@ fun SettingsScreen(
                 )
             ) {
                 item("navigation-title") { SettingsSection(stringResource(settingsSectionTitle(destination, R.string.all_navigation))) }
-                if (query.isBlank() || searchResult.isItemVisible("tablet-layout-mode")) {
-                    item("tablet-layout-mode") {
-                        SettingsSegmentedChoice(
-                            icon = Symbols.Swipe,
-                            title = stringResource(R.string.set_tablet_mode),
-                            description = stringResource(R.string.set_choose_how_content_is_shown_on_wider),
-                            options = TabletLayoutMode.entries,
-                            selected = state.tabletLayoutMode,
-                            label = { stringResource(it.labelRes) },
-                            onSelect = { mode ->
-                                navigationPreviewContextName =
-                                    NavigationPreviewContext.TABLET_MODE.name
-                                state.updateTabletLayoutMode(mode)
-                            },
-                        )
-                    }
-                }
-                if (query.isBlank() || searchResult.isItemVisible("community-discovery-layout")) {
-                    item("community-discovery-layout") {
-                        SettingsSegmentedChoice(
-                            icon = Symbols.Groups,
-                            title = stringResource(R.string.set_community_discovery),
-                            description = stringResource(R.string.set_choose_how_popular_communities_are_shown),
-                            options = CommunityDiscoveryLayout.entries,
-                            selected = state.communityDiscoveryLayout,
-                            label = { stringResource(it.labelRes) },
-                            onSelect = { layout ->
-                                navigationPreviewContextName =
-                                    NavigationPreviewContext.COMMUNITY_DISCOVERY.name
-                                state.updateCommunityDiscoveryLayout(layout)
-                            },
-                        )
-                    }
-                }
-                if (searchResult.isItemVisible("interaction-side")) item("interaction-side") {
-                    SettingsSegmentedChoice(
-                        icon = Symbols.TouchApp,
-                        title = stringResource(R.string.set_interaction_side),
-                        description = stringResource(R.string.set_preferred_side_for_thumb_controls_and_floating),
-                        options = InteractionSide.entries,
-                        selected = state.interactionSide,
-                        label = { stringResource(it.labelRes) },
-                        onSelect = { side ->
-                            navigationPreviewContextName =
-                                NavigationPreviewContext.NAVIGATION.name
-                            state.updateInteractionSide(side)
-                        },
-                    )
-                }
                 // ISSUE16_CONFIGURABLE_SWIPE_ACTIONS_SETTINGS_V1
                 // ISSUE16_SINGLE_SHARED_NAVIGATION_PREVIEW_SETTINGS_V1
                 // ISSUE16_INLINE_EXPANDABLE_SWIPE_SETTINGS_V1
@@ -2278,6 +2362,31 @@ fun SettingsScreen(
                     }
                 }
 
+                if (searchResult.isItemVisible("interaction-side")) item("interaction-side") {
+                    SettingsSegmentedChoice(
+                        icon = Symbols.TouchApp,
+                        title = stringResource(R.string.set_interaction_side),
+                        description = stringResource(R.string.set_preferred_side_for_thumb_controls_and_floating),
+                        options = InteractionSide.entries,
+                        selected = state.interactionSide,
+                        label = { stringResource(it.labelRes) },
+                        onSelect = { side ->
+                            navigationPreviewContextName =
+                                NavigationPreviewContext.NAVIGATION.name
+                            state.updateInteractionSide(side)
+                        },
+                    )
+                }
+                if (searchResult.isItemVisible("back-twice-to-exit")) item("back-twice-to-exit") {
+                    ToggleRow(
+                        icon = Symbols.ExitToApp,
+                        title = stringResource(R.string.set_press_back_twice_to_exit),
+                        description = stringResource(R.string.set_ask_for_a_second_back_before_leaving),
+                        checked = state.backTwiceToExit,
+                        onCheckedChange = state::updateBackTwiceToExit,
+                    )
+                }
+
                 if (destination == SettingsDestination.NAVIGATION && query.isBlank()) {
                     item("side-menu-title") { SettingsSection(stringResource(R.string.all_side_menu)) }
                 }
@@ -2298,19 +2407,6 @@ fun SettingsScreen(
                     )
                 }
 
-                if (searchResult.isItemVisible("subreddit-labels")) item("subreddit-labels") {
-                    ValueSettingRow(
-                        icon = Symbols.Label,
-                        title = stringResource(R.string.set_communities_labels),
-                        description = stringResource(R.string.set_how_community_names_are_written),
-                        value = state.subredditLabelStyle.example,
-                        onClick = {
-                            navigationPreviewContextName =
-                                NavigationPreviewContext.NAVIGATION.name
-                            choiceDialogKey = "subreddit-labels"
-                        },
-                    )
-                }
                 if (searchResult.isItemVisible("drawer-communities")) item("drawer-communities") {
                     ValueSettingRow(
                         icon = Symbols.Groups,
@@ -2337,15 +2433,6 @@ fun SettingsScreen(
                         },
                     )
                 }
-                if (searchResult.isItemVisible("back-twice-to-exit")) item("back-twice-to-exit") {
-                    ToggleRow(
-                        icon = Symbols.ExitToApp,
-                        title = stringResource(R.string.set_press_back_twice_to_exit),
-                        description = stringResource(R.string.set_ask_for_a_second_back_before_leaving),
-                        checked = state.backTwiceToExit,
-                        onCheckedChange = state::updateBackTwiceToExit,
-                    )
-                }
                 if (searchResult.isItemVisible("launcher-shortcuts")) item("launcher-shortcuts") {
                     // ISSUE37_LAUNCHER_SHORTCUTS_V1: device-local, off by default.
                     ToggleRow(
@@ -2358,59 +2445,45 @@ fun SettingsScreen(
                         },
                     )
                 }
-                if (searchResult.isItemVisible("reddit-favorite-sync")) item("reddit-favorite-sync") {
-                    // REDDITFAV01_SHOW_REDDIT_FAVORITES_V1: device-local, off by default.
-                    ToggleRow(
-                        icon = Symbols.Star,
-                        title = stringResource(R.string.set_sync_favorites_with_reddit),
-                        description = stringResource(R.string.set_show_your_reddit_favorites_and_star_joined),
-                        checked = redditFavoriteSyncEnabled,
-                        onCheckedChange = { enabled ->
-                            RedditFavoriteSyncSettingStore.write(appContext, enabled)
-                        },
-                    )
+                // SETTINGSMAP01_THE_NAVIGATION_PAGE_IS_BARS_GESTURES_SIDE_MENU_LAYOUT_V1
+                if (destination == SettingsDestination.NAVIGATION && query.isBlank()) {
+                    item("layout-title") { SettingsSection(stringResource(R.string.set_section_layout)) }
                 }
-                if (searchResult.isItemVisible("share-into-subshell")) item("share-into-subshell") {
-                    // ISSUE33_SHARE_INTO_SUBSHELL_V1: device-local, off by default.
-                    // LOWUI2_SETTINGS_READS_OFF_MAIN_V1 (OCB-272): the component state
-                    // is a PackageManager call; it is read and written on IO.
-                    var shareIntoSubshellEnabled by remember { mutableStateOf<Boolean?>(null) }
-                    val shareScope = rememberCoroutineScope()
-                    LaunchedEffect(appContext) {
-                        shareIntoSubshellEnabled = withContext(Dispatchers.IO) {
-                            ShareIntoSubshellComponent.isEnabled(appContext)
-                        }
+                if (query.isBlank() || searchResult.isItemVisible("tablet-layout-mode")) {
+                    item("tablet-layout-mode") {
+                        SettingsSegmentedChoice(
+                            icon = Symbols.Swipe,
+                            title = stringResource(R.string.set_tablet_mode),
+                            description = stringResource(R.string.set_choose_how_content_is_shown_on_wider),
+                            options = TabletLayoutMode.entries,
+                            selected = state.tabletLayoutMode,
+                            label = { stringResource(it.labelRes) },
+                            onSelect = { mode ->
+                                navigationPreviewContextName =
+                                    NavigationPreviewContext.TABLET_MODE.name
+                                state.updateTabletLayoutMode(mode)
+                            },
+                        )
                     }
-                    ToggleRow(
-                        icon = Symbols.Share,
-                        title = stringResource(R.string.set_share_into_subshell),
-                        description = stringResource(R.string.set_show_subshell_in_android_s_share_menu),
-                        checked = shareIntoSubshellEnabled == true,
-                        onCheckedChange = { enabled ->
-                            shareIntoSubshellEnabled = null
-                            shareScope.launch {
-                                shareIntoSubshellEnabled = withContext(Dispatchers.IO) {
-                                    ShareIntoSubshellComponent.setEnabled(appContext, enabled)
-                                    ShareIntoSubshellComponent.isEnabled(appContext)
-                                }
-                            }
-                        },
-                        enabled = shareIntoSubshellEnabled != null,
-                    )
                 }
-                if (searchResult.isItemVisible("navigation-labels")) item("navigation-labels") {
-                    ValueSettingRow(
-                        icon = Symbols.Swipe,
-                        title = stringResource(R.string.set_navigation_labels),
-                        description = stringResource(R.string.set_all_labels_selected_only_or_icons_only),
-                        value = stringResource(state.navigationLabelMode.labelRes),
-                        onClick = {
-                            navigationPreviewContextName =
-                                NavigationPreviewContext.NAVIGATION.name
-                            choiceDialogKey = "navigation-labels"
-                        },
-                    )
-                }            }
+                if (query.isBlank() || searchResult.isItemVisible("community-discovery-layout")) {
+                    item("community-discovery-layout") {
+                        SettingsSegmentedChoice(
+                            icon = Symbols.Groups,
+                            title = stringResource(R.string.set_community_discovery),
+                            description = stringResource(R.string.set_choose_how_popular_communities_are_shown),
+                            options = CommunityDiscoveryLayout.entries,
+                            selected = state.communityDiscoveryLayout,
+                            label = { stringResource(it.labelRes) },
+                            onSelect = { layout ->
+                                navigationPreviewContextName =
+                                    NavigationPreviewContext.COMMUNITY_DISCOVERY.name
+                                state.updateCommunityDiscoveryLayout(layout)
+                            },
+                        )
+                    }
+                }
+            }
 
             if (
                 settingsSectionVisible(
@@ -2421,48 +2494,16 @@ fun SettingsScreen(
                     debug = BuildConfig.DEBUG,
                 )
             ) {
+                // SETTINGSMAP01_PRIVACY_AND_SECURITY_IS_ITS_OWN_AREA_V1: on its own page the app
+                // lock comes first, then what stays private on this device.
+                val privacyPage = destination == SettingsDestination.PRIVACY && query.isBlank()
                 item("privacy-title") {
                     SettingsSection(
-                        if (destination == SettingsDestination.FEEDS && query.isBlank()) {
-                            stringResource(R.string.all_privacy)
+                        if (privacyPage && appLock != null) {
+                            stringResource(R.string.set_section_app_lock)
                         } else {
                             stringResource(settingsSectionTitle(destination, R.string.all_privacy))
                         },
-                    )
-                }
-                if (searchResult.isItemVisible("hidden-subscriptions-device-unlock")) item("hidden-subscriptions-device-unlock") {
-                    ToggleRow(
-                        icon = Symbols.Lock,
-                        title = stringResource(R.string.set_require_device_unlock_to_view_hidden_communities),
-                        // LOWUI8_HIDDEN_UNLOCK_NEEDS_A_SCREEN_LOCK_V1 (OCB-273): like
-                        // Lock Subshell, it can be turned on only where there is a
-                        // device unlock to ask for (otherwise the list could not open).
-                        description = if (
-                            appLock == null ||
-                            appLock.deviceUnlockAvailable ||
-                            state.requireDeviceUnlockForHiddenSubscriptions
-                        ) {
-                            stringResource(R.string.all_ask_for_biometrics_or_your_device_screen)
-                        } else {
-                            stringResource(R.string.all_set_a_screen_lock_on_this_device)
-                        },
-                        checked = state.requireDeviceUnlockForHiddenSubscriptions,
-                        onCheckedChange = { required ->
-                            if (required) {
-                                state.updateRequireDeviceUnlockForHiddenSubscriptions(true)
-                            } else {
-                                turnOffAfterDeviceUnlock(
-                                    appLock = appLock,
-                                    title = showHiddenFreelyTitle,
-                                    subtitle = showHiddenFreelySubtitle,
-                                ) {
-                                    state.updateRequireDeviceUnlockForHiddenSubscriptions(false)
-                                }
-                            }
-                        },
-                        enabled = appLock == null ||
-                            appLock.deviceUnlockAvailable ||
-                            state.requireDeviceUnlockForHiddenSubscriptions,
                     )
                 }
                 // ISSUE38_APP_LOCK_V1: off by default; turning it on asks for the unlock once.
@@ -2522,6 +2563,44 @@ fun SettingsScreen(
                         },
                     )
                 }
+                if (privacyPage && appLock != null) {
+                    item("privacy-device-title") { SettingsSection(stringResource(R.string.all_privacy)) }
+                }
+                if (searchResult.isItemVisible("hidden-subscriptions-device-unlock")) item("hidden-subscriptions-device-unlock") {
+                    ToggleRow(
+                        icon = Symbols.Lock,
+                        title = stringResource(R.string.set_require_device_unlock_to_view_hidden_communities),
+                        // LOWUI8_HIDDEN_UNLOCK_NEEDS_A_SCREEN_LOCK_V1 (OCB-273): like
+                        // Lock Subshell, it can be turned on only where there is a
+                        // device unlock to ask for (otherwise the list could not open).
+                        description = if (
+                            appLock == null ||
+                            appLock.deviceUnlockAvailable ||
+                            state.requireDeviceUnlockForHiddenSubscriptions
+                        ) {
+                            stringResource(R.string.all_ask_for_biometrics_or_your_device_screen)
+                        } else {
+                            stringResource(R.string.all_set_a_screen_lock_on_this_device)
+                        },
+                        checked = state.requireDeviceUnlockForHiddenSubscriptions,
+                        onCheckedChange = { required ->
+                            if (required) {
+                                state.updateRequireDeviceUnlockForHiddenSubscriptions(true)
+                            } else {
+                                turnOffAfterDeviceUnlock(
+                                    appLock = appLock,
+                                    title = showHiddenFreelyTitle,
+                                    subtitle = showHiddenFreelySubtitle,
+                                ) {
+                                    state.updateRequireDeviceUnlockForHiddenSubscriptions(false)
+                                }
+                            }
+                        },
+                        enabled = appLock == null ||
+                            appLock.deviceUnlockAvailable ||
+                            state.requireDeviceUnlockForHiddenSubscriptions,
+                    )
+                }
                 // ISSUE268_YOUR_READING_IS_OFF_UNTIL_TURNED_ON_V1: device-local,
                 // not in backups; turning it off deletes what was counted.
                 if (searchResult.isItemVisible("your-reading")) item("your-reading") {
@@ -2564,22 +2643,6 @@ fun SettingsScreen(
                         onCheckedChange = state::updateSavedSearchesEnabled,
                     )
                 }
-                // ISSUE293_LANGUAGE_FILTER_V1: off by default.
-                if (searchResult.isItemVisible("shown-languages")) item("shown-languages") {
-                    ValueSettingRow(
-                        icon = Symbols.Public,
-                        title = stringResource(R.string.set_languages),
-                        description = stringResource(R.string.all2_hide_communities_and_search_results_in_other),
-                        value = shownLanguagesSummary(
-                            state.shownLanguages,
-                            off = stringResource(R.string.row_label_off),
-                            shownIn = LocalConfiguration.current.locales[0],
-                        ),
-                        onClick = {
-                            choiceDialogKey = "shown-languages"
-                        },
-                    )
-                }
             }
 
             if (
@@ -2593,46 +2656,10 @@ fun SettingsScreen(
                 && searchResult.isSectionVisible("Media & links")
             ) {
                 if (
-                    searchResult.isItemVisible("sensitive-media-previews") ||
-                    searchResult.isItemVisible("show-nsfw-media") ||
-                    searchResult.isItemVisible("sensitive-media-reddit-lab") ||
                     searchResult.isItemVisible("media-autoplay") ||
                     searchResult.isItemVisible("comment-picture-loading")
                 ) {
                     item("media-preview-playback-title") { SettingsSection(stringResource(R.string.all_preview_playback)) }
-                }
-                if (searchResult.isItemVisible("sensitive-media-previews")) item("sensitive-media-previews") {
-                    ValueSettingRow(
-                        icon = Symbols.Visibility,
-                        title = stringResource(R.string.set_sensitive_media_previews),
-                        // SETTINGSREVIEW01_ROWS_USE_THE_DIALOG_WORDS_V1: Blurred
-                        // also loads the image, so the row says so.
-                        description = stringResource(R.string.set_blurred_loaded_in_the_background_load_on),
-                        value = stringResource(state.sensitiveMediaPreviewMode.labelRes),
-                        onClick = { choiceDialogKey = "media-sensitive-previews" },
-                    )
-                }
-                // NSFWMEDIA01_SHOW_NSFW_MEDIA_SETTING_V1: off by default.
-                if (searchResult.isItemVisible("show-nsfw-media")) item("show-nsfw-media") {
-                    ToggleRow(
-                        icon = Symbols.Visibility,
-                        title = stringResource(R.string.set_show_nsfw_media),
-                        description = stringResource(R.string.set_nsfw_images_gifs_and_videos_show_and),
-                        checked = state.showNsfwMedia,
-                        onCheckedChange = state::updateShowNsfwMedia,
-                    )
-                }
-                if (BuildConfig.DEBUG && BuildConfig.DEBUG_SLOT == "dev2") {
-                    if (searchResult.isItemVisible("sensitive-media-reddit-lab")) item("sensitive-media-reddit-lab") {
-                        NavigationRow(
-                            icon = Symbols.Visibility,
-                            title = stringResource(R.string.set_sensitive_media_reddit_lab),
-                            description = stringResource(R.string.set_dev2_only_raw_reddit_json_through_the),
-                            onClick = {
-                                openSettingsDestination(SettingsDestination.SENSITIVE_MEDIA_LAB)
-                            },
-                        )
-                    }
                 }
                 if (searchResult.isItemVisible("media-autoplay")) item("media-autoplay") {
                     ValueSettingRow(
@@ -2653,195 +2680,15 @@ fun SettingsScreen(
                         onClick = { choiceDialogKey = "comment-picture-loading" },
                     )
                 }
-                // VIDEO05_VIDEO_SETTINGS_GROUP_V1 (#227): every video choice under one heading.
-                if (
-                    searchResult.isItemVisible("media-muted") ||
-                    searchResult.isItemVisible("media-loop") ||
-                    searchResult.isItemVisible("video-subtitle-default") ||
-                    searchResult.isItemVisible("video-audio-default") ||
-                    searchResult.isItemVisible("playback-options-placement") ||
-                    searchResult.isItemVisible("video-timeline-size") ||
-                    searchResult.isItemVisible("video-quality-wifi") ||
-                    searchResult.isItemVisible("video-quality-mobile") ||
-                    searchResult.isItemVisible("video-double-tap-seek") ||
-                    searchResult.isItemVisible("video-hold-double-speed") ||
-                    searchResult.isItemVisible("video-picture-in-picture") ||
-                    searchResult.isItemVisible("video-rotate-fullscreen") ||
-                    searchResult.isItemVisible("video-technical-details")
-                ) {
-                    item("media-video-title") { SettingsSection(stringResource(R.string.all_video)) }
-                }
-                if (searchResult.isItemVisible("media-muted")) item("media-muted") {
-                    ToggleRow(
-                        icon = Symbols.VolumeOff,
-                        title = stringResource(R.string.set_start_videos_muted),
-                        description = stringResource(R.string.set_begin_playback_without_audio),
-                        checked = state.startVideosMuted,
-                        onCheckedChange = state::updateStartVideosMuted,
-                    )
-                }
-                if (searchResult.isItemVisible("media-loop")) item("media-loop") {
-                    ToggleRow(
-                        icon = Symbols.History,
-                        title = stringResource(R.string.set_loop_videos),
-                        description = stringResource(R.string.set_restart_videos_automatically_after_they_finish),
-                        checked = state.loopVideos,
-                        onCheckedChange = state::updateLoopVideos,
-                    )
-                }
-                if (searchResult.isItemVisible("video-subtitle-default")) item("video-subtitle-default") {
-                    ValueSettingRow(
-                        icon = Symbols.ClosedCaption,
-                        title = stringResource(R.string.set_subtitles),
-                        description = stringResource(R.string.set_default_for_new_videos),
-                        value = stringResource(state.videoSubtitleDefault.rowLabelRes),
-                        onClick = { choiceDialogKey = "media-subtitle-default" },
-                    )
-                }
-                if (searchResult.isItemVisible("video-audio-default")) item("video-audio-default") {
-                    ValueSettingRow(
-                        icon = Symbols.VolumeUp,
-                        title = stringResource(R.string.set_audio_language),
-                        description = stringResource(R.string.set_when_a_video_has_several),
-                        value = stringResource(state.videoAudioDefault.rowLabelRes),
-                        onClick = { choiceDialogKey = "media-audio-default" },
-                    )
-                }
-                if (searchResult.isItemVisible("playback-options-placement")) item("playback-options-placement") {
-                    ValueSettingRow(
-                        icon = Symbols.Tune,
-                        title = stringResource(R.string.set_playback_options_button),
-                        description = stringResource(R.string.set_quality_audio_and_subtitles),
-                        value = stringResource(state.playbackOptionsPlacement.rowLabelRes),
-                        onClick = { choiceDialogKey = "media-playback-options" },
-                    )
-                }
-                if (searchResult.isItemVisible("video-timeline-size")) item("video-timeline-size") {
-                    ValueSettingRow(
-                        icon = Symbols.Tune,
-                        title = stringResource(R.string.set_video_timeline_size),
-                        description = stringResource(R.string.set_compact_standard_or_large),
-                        value = stringResource(state.videoTimelineSize.labelRes),
-                        onClick = { choiceDialogKey = "media-timeline-size" },
-                    )
-                }
-                if (searchResult.isItemVisible("video-quality-wifi")) item("video-quality-wifi") {
-                    ValueSettingRow(
-                        icon = Symbols.Wifi,
-                        title = stringResource(R.string.set_video_quality_on_wi_fi),
-                        description = stringResource(R.string.set_adaptive_quality_ceiling),
-                        value = stringResource(state.wifiVideoQuality.labelRes),
-                        onClick = { choiceDialogKey = "media-quality-wifi" },
-                    )
-                }
-                if (searchResult.isItemVisible("video-quality-mobile")) item("video-quality-mobile") {
-                    ValueSettingRow(
-                        icon = Symbols.SignalCellularAlt,
-                        title = stringResource(R.string.set_video_quality_on_mobile_data),
-                        description = stringResource(R.string.set_adaptive_quality_ceiling),
-                        value = stringResource(state.mobileVideoQuality.labelRes),
-                        onClick = { choiceDialogKey = "media-quality-mobile" },
-                    )
-                }
-                // VIDEO07 (#227, owner): each extra behind its own setting. Playback
-                // speed is no longer one of them (ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1).
-                if (searchResult.isItemVisible("video-double-tap-seek")) item("video-double-tap-seek") {
-                    ToggleRow(
-                        icon = Symbols.Forward10,
-                        title = stringResource(R.string.set_double_tap_to_skip),
-                        description = stringResource(R.string.set_full_screen_left_side_back_10_s),
-                        checked = state.videoDoubleTapSeek,
-                        onCheckedChange = state::updateVideoDoubleTapSeek,
-                    )
-                }
-                if (searchResult.isItemVisible("video-hold-double-speed")) item("video-hold-double-speed") {
-                    ToggleRow(
-                        icon = Symbols.FastForward,
-                        title = stringResource(R.string.set_hold_for_2_speed),
-                        description = stringResource(R.string.set_full_screen_press_and_hold_the_picture),
-                        checked = state.videoHoldForDoubleSpeed,
-                        onCheckedChange = state::updateVideoHoldForDoubleSpeed,
-                    )
-                }
-                // ISSUE231_PINCH_TO_ZOOM_VIDEOS_V1 (owner): off by default.
-                if (searchResult.isItemVisible("video-pinch-to-zoom")) item("video-pinch-to-zoom") {
-                    ToggleRow(
-                        icon = Symbols.ZoomIn,
-                        title = stringResource(R.string.set_pinch_to_zoom_videos),
-                        description = stringResource(R.string.set_full_screen_pinch_to_zoom_in_drag),
-                        checked = state.videoPinchToZoom,
-                        onCheckedChange = state::updateVideoPinchToZoom,
-                    )
-                }
-                if (searchResult.isItemVisible("video-picture-in-picture")) item("video-picture-in-picture") {
-                    ToggleRow(
-                        icon = Symbols.PictureInPicture,
-                        title = stringResource(R.string.set_picture_in_picture),
-                        description = stringResource(R.string.set_a_full_screen_video_keeps_playing_in),
-                        checked = state.videoPictureInPicture,
-                        onCheckedChange = state::updateVideoPictureInPicture,
-                    )
-                }
-                if (searchResult.isItemVisible("video-rotate-fullscreen")) item("video-rotate-fullscreen") {
-                    ToggleRow(
-                        icon = Symbols.ScreenRotation,
-                        title = stringResource(R.string.set_rotate_for_wide_videos),
-                        description = stringResource(R.string.set_full_screen_turns_a_wide_video_to),
-                        checked = state.videoRotateFullscreen,
-                        onCheckedChange = state::updateVideoRotateFullscreen,
-                    )
-                }
-                if (searchResult.isItemVisible("video-technical-details")) item("video-technical-details") {
-                    ToggleRow(
-                        icon = Symbols.Tune,
-                        title = stringResource(R.string.set_technical_details),
-                        description = stringResource(R.string.set_codecs_decoders_and_dropped_frames_in_playback),
-                        checked = state.videoTechnicalDetails,
-                        onCheckedChange = state::updateVideoTechnicalDetails,
-                    )
-                }
-
-                if (
-                    query.isBlank() ||
-                    searchResult.isItemVisible("landscape-video-gestures") ||
-                    searchResult.isItemVisible("landscape-brightness-gesture") ||
-                    searchResult.isItemVisible("landscape-volume-gesture")
-                ) {
-                    item("media-landscape-gestures-title") { SettingsSection(stringResource(R.string.all_fullscreen_gestures)) }
-                    if (query.isBlank() || searchResult.isItemVisible("landscape-video-gestures")) {
-                        item("landscape-video-gestures") {
-                            ToggleRow(
-                                icon = Symbols.Tune,
-                                title = stringResource(R.string.set_landscape_swipe_controls),
-                                description = stringResource(R.string.set_swipe_vertically_while_a_video_is_fullscreen),
-                                checked = state.landscapeVideoGesturesEnabled,
-                                onCheckedChange = state::updateLandscapeVideoGesturesEnabled,
-                            )
-                        }
-                    }
-                    if (query.isBlank() || searchResult.isItemVisible("landscape-brightness-gesture")) {
-                        item("landscape-brightness-gesture") {
-                            ToggleRow(
-                                icon = Symbols.Brightness6,
-                                title = stringResource(R.string.set_brightness_gesture),
-                                description = stringResource(R.string.set_left_side_changes_brightness_for_this_window),
-                                checked = state.landscapeBrightnessGestureEnabled,
-                                onCheckedChange = state::updateLandscapeBrightnessGestureEnabled,
-                                enabled = state.landscapeVideoGesturesEnabled,
-                            )
-                        }
-                    }
-                    if (query.isBlank() || searchResult.isItemVisible("landscape-volume-gesture")) {
-                        item("landscape-volume-gesture") {
-                            ToggleRow(
-                                icon = Symbols.VolumeUp,
-                                title = stringResource(R.string.set_volume_gesture),
-                                description = stringResource(R.string.set_right_side_changes_media_volume),
-                                checked = state.landscapeVolumeGestureEnabled,
-                                onCheckedChange = state::updateLandscapeVolumeGestureEnabled,
-                                enabled = state.landscapeVideoGesturesEnabled,
-                            )
-                        }
+                // SETTINGSMAP01_VIDEO_IS_A_PAGE_UNDER_MEDIA_V1: the player's 17 choices have their own page.
+                if (destination == SettingsDestination.MEDIA && query.isBlank()) {
+                    item("media-video-page") {
+                        NavigationRow(
+                            icon = Symbols.Movie,
+                            title = stringResource(R.string.all_video),
+                            description = stringResource(R.string.settings_destination_video_description),
+                            onClick = { openSettingsDestination(SettingsDestination.VIDEO) },
+                        )
                     }
                 }
 
@@ -2880,11 +2727,19 @@ fun SettingsScreen(
                     )
                 }
 
+                // SETTINGSMAP01_LINKS_AND_SHARING_SIT_TOGETHER_V1: the heading no longer
+                // depends on the Reddit links row, which Android may not offer.
+                if (
+                    (redditLinkHandlingState.supported && searchResult.isItemVisible("reddit-link-handling")) ||
+                    searchResult.isItemVisible("clean-links") ||
+                    searchResult.isItemVisible("share-into-subshell")
+                ) {
+                    item("media-links-title") { SettingsSection(stringResource(R.string.set_section_links_sharing)) }
+                }
                 if (
                     redditLinkHandlingState.supported &&
                     searchResult.isItemVisible("reddit-link-handling")
                 ) {
-                    item("media-links-title") { SettingsSection(stringResource(R.string.all_links)) }
                     item("reddit-link-handling") {
                         NavigationRow(
                             icon = Symbols.Link,
@@ -2911,6 +2766,34 @@ fun SettingsScreen(
                         description = stringResource(R.string.set_remove_tracking_parameters_utm_fbclid_and_similar),
                         checked = state.cleanLinks,
                         onCheckedChange = state::updateCleanLinks,
+                    )
+                }
+                if (searchResult.isItemVisible("share-into-subshell")) item("share-into-subshell") {
+                    // ISSUE33_SHARE_INTO_SUBSHELL_V1: device-local, off by default.
+                    // LOWUI2_SETTINGS_READS_OFF_MAIN_V1 (OCB-272): the component state
+                    // is a PackageManager call; it is read and written on IO.
+                    var shareIntoSubshellEnabled by remember { mutableStateOf<Boolean?>(null) }
+                    val shareScope = rememberCoroutineScope()
+                    LaunchedEffect(appContext) {
+                        shareIntoSubshellEnabled = withContext(Dispatchers.IO) {
+                            ShareIntoSubshellComponent.isEnabled(appContext)
+                        }
+                    }
+                    ToggleRow(
+                        icon = Symbols.Share,
+                        title = stringResource(R.string.set_share_into_subshell),
+                        description = stringResource(R.string.set_show_subshell_in_android_s_share_menu),
+                        checked = shareIntoSubshellEnabled == true,
+                        onCheckedChange = { enabled ->
+                            shareIntoSubshellEnabled = null
+                            shareScope.launch {
+                                shareIntoSubshellEnabled = withContext(Dispatchers.IO) {
+                                    ShareIntoSubshellComponent.setEnabled(appContext, enabled)
+                                    ShareIntoSubshellComponent.isEnabled(appContext)
+                                }
+                            }
+                        },
+                        enabled = shareIntoSubshellEnabled != null,
                     )
                 }
 
@@ -2989,6 +2872,207 @@ fun SettingsScreen(
                     }
                 }
 
+
+            }
+
+
+            if (
+                settingsSectionVisible(
+                    destination = destination,
+                    query = query,
+                    searchResult = searchResult,
+                    section = "Video",
+                    debug = BuildConfig.DEBUG,
+                )
+            ) {
+                // VIDEO05_VIDEO_SETTINGS_GROUP_V1 (#227): every video choice under one heading.
+                // SETTINGSMAP01_VIDEO_IS_A_PAGE_UNDER_MEDIA_V1: on the Video page itself the
+                // first group needs no heading; the full-screen choices have their own.
+                // SETTINGSREVIEW02_A_FULL_SCREEN_HIT_SAYS_IT_IS_VIDEO_V1: a search names the page
+                // above every video hit, also one only in the full-screen group ("pinch").
+                if (query.isNotBlank()) {
+                    item("media-video-title") { SettingsSection(stringResource(R.string.all_video)) }
+                }
+                if (searchResult.isItemVisible("media-muted")) item("media-muted") {
+                    ToggleRow(
+                        icon = Symbols.VolumeOff,
+                        title = stringResource(R.string.set_start_videos_muted),
+                        description = stringResource(R.string.set_begin_playback_without_audio),
+                        checked = state.startVideosMuted,
+                        onCheckedChange = state::updateStartVideosMuted,
+                    )
+                }
+                if (searchResult.isItemVisible("media-loop")) item("media-loop") {
+                    ToggleRow(
+                        icon = Symbols.History,
+                        title = stringResource(R.string.set_loop_videos),
+                        description = stringResource(R.string.set_restart_videos_automatically_after_they_finish),
+                        checked = state.loopVideos,
+                        onCheckedChange = state::updateLoopVideos,
+                    )
+                }
+                if (searchResult.isItemVisible("video-subtitle-default")) item("video-subtitle-default") {
+                    ValueSettingRow(
+                        icon = Symbols.ClosedCaption,
+                        title = stringResource(R.string.set_subtitles),
+                        description = stringResource(R.string.set_default_for_new_videos),
+                        value = stringResource(state.videoSubtitleDefault.rowLabelRes),
+                        onClick = { choiceDialogKey = "media-subtitle-default" },
+                    )
+                }
+                if (searchResult.isItemVisible("video-audio-default")) item("video-audio-default") {
+                    ValueSettingRow(
+                        icon = Symbols.VolumeUp,
+                        title = stringResource(R.string.set_audio_language),
+                        description = stringResource(R.string.set_when_a_video_has_several),
+                        value = stringResource(state.videoAudioDefault.rowLabelRes),
+                        onClick = { choiceDialogKey = "media-audio-default" },
+                    )
+                }
+                if (searchResult.isItemVisible("playback-options-placement")) item("playback-options-placement") {
+                    ValueSettingRow(
+                        icon = Symbols.Tune,
+                        title = stringResource(R.string.set_playback_options_button),
+                        description = stringResource(R.string.set_quality_audio_and_subtitles),
+                        value = stringResource(state.playbackOptionsPlacement.rowLabelRes),
+                        onClick = { choiceDialogKey = "media-playback-options" },
+                    )
+                }
+                if (searchResult.isItemVisible("video-timeline-size")) item("video-timeline-size") {
+                    ValueSettingRow(
+                        icon = Symbols.Tune,
+                        title = stringResource(R.string.set_video_timeline_size),
+                        description = stringResource(R.string.set_compact_standard_or_large),
+                        value = stringResource(state.videoTimelineSize.labelRes),
+                        onClick = { choiceDialogKey = "media-timeline-size" },
+                    )
+                }
+                if (searchResult.isItemVisible("video-quality-wifi")) item("video-quality-wifi") {
+                    ValueSettingRow(
+                        icon = Symbols.Wifi,
+                        title = stringResource(R.string.set_video_quality_on_wi_fi),
+                        description = stringResource(R.string.set_adaptive_quality_ceiling),
+                        value = stringResource(state.wifiVideoQuality.labelRes),
+                        onClick = { choiceDialogKey = "media-quality-wifi" },
+                    )
+                }
+                if (searchResult.isItemVisible("video-quality-mobile")) item("video-quality-mobile") {
+                    ValueSettingRow(
+                        icon = Symbols.SignalCellularAlt,
+                        title = stringResource(R.string.set_video_quality_on_mobile_data),
+                        description = stringResource(R.string.set_adaptive_quality_ceiling),
+                        value = stringResource(state.mobileVideoQuality.labelRes),
+                        onClick = { choiceDialogKey = "media-quality-mobile" },
+                    )
+                }
+                if (searchResult.isItemVisible("video-technical-details")) item("video-technical-details") {
+                    ToggleRow(
+                        icon = Symbols.Tune,
+                        title = stringResource(R.string.set_technical_details),
+                        description = stringResource(R.string.set_codecs_decoders_and_dropped_frames_in_playback),
+                        checked = state.videoTechnicalDetails,
+                        onCheckedChange = state::updateVideoTechnicalDetails,
+                    )
+                }
+
+                if (
+                    query.isBlank() ||
+                    searchResult.isItemVisible("video-double-tap-seek") ||
+                    searchResult.isItemVisible("video-hold-double-speed") ||
+                    searchResult.isItemVisible("video-pinch-to-zoom") ||
+                    searchResult.isItemVisible("video-rotate-fullscreen") ||
+                    searchResult.isItemVisible("video-picture-in-picture") ||
+                    searchResult.isItemVisible("landscape-video-gestures") ||
+                    searchResult.isItemVisible("landscape-brightness-gesture") ||
+                    searchResult.isItemVisible("landscape-volume-gesture")
+                ) {
+                    // SETTINGSMAP01_FULL_SCREEN_CHOICES_SIT_TOGETHER_V1: the extras that work only in
+                    // full screen were in the Video group above the full-screen gestures.
+                    item("media-landscape-gestures-title") { SettingsSection(stringResource(R.string.set_section_full_screen)) }
+                    // VIDEO07 (#227, owner): each extra behind its own setting. Playback
+                    // speed is no longer one of them (ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1).
+                    if (searchResult.isItemVisible("video-double-tap-seek")) item("video-double-tap-seek") {
+                        ToggleRow(
+                            icon = Symbols.Forward10,
+                            title = stringResource(R.string.set_double_tap_to_skip),
+                            description = stringResource(R.string.set_full_screen_left_side_back_10_s),
+                            checked = state.videoDoubleTapSeek,
+                            onCheckedChange = state::updateVideoDoubleTapSeek,
+                        )
+                    }
+                    if (searchResult.isItemVisible("video-hold-double-speed")) item("video-hold-double-speed") {
+                        ToggleRow(
+                            icon = Symbols.FastForward,
+                            title = stringResource(R.string.set_hold_for_2_speed),
+                            description = stringResource(R.string.set_full_screen_press_and_hold_the_picture),
+                            checked = state.videoHoldForDoubleSpeed,
+                            onCheckedChange = state::updateVideoHoldForDoubleSpeed,
+                        )
+                    }
+                    // ISSUE231_PINCH_TO_ZOOM_VIDEOS_V1 (owner): off by default.
+                    if (searchResult.isItemVisible("video-pinch-to-zoom")) item("video-pinch-to-zoom") {
+                        ToggleRow(
+                            icon = Symbols.ZoomIn,
+                            title = stringResource(R.string.set_pinch_to_zoom_videos),
+                            description = stringResource(R.string.set_full_screen_pinch_to_zoom_in_drag),
+                            checked = state.videoPinchToZoom,
+                            onCheckedChange = state::updateVideoPinchToZoom,
+                        )
+                    }
+                    if (searchResult.isItemVisible("video-rotate-fullscreen")) item("video-rotate-fullscreen") {
+                        ToggleRow(
+                            icon = Symbols.ScreenRotation,
+                            title = stringResource(R.string.set_rotate_for_wide_videos),
+                            description = stringResource(R.string.set_full_screen_turns_a_wide_video_to),
+                            checked = state.videoRotateFullscreen,
+                            onCheckedChange = state::updateVideoRotateFullscreen,
+                        )
+                    }
+                    if (searchResult.isItemVisible("video-picture-in-picture")) item("video-picture-in-picture") {
+                        ToggleRow(
+                            icon = Symbols.PictureInPicture,
+                            title = stringResource(R.string.set_picture_in_picture),
+                            description = stringResource(R.string.set_a_full_screen_video_keeps_playing_in),
+                            checked = state.videoPictureInPicture,
+                            onCheckedChange = state::updateVideoPictureInPicture,
+                        )
+                    }
+                    if (query.isBlank() || searchResult.isItemVisible("landscape-video-gestures")) {
+                        item("landscape-video-gestures") {
+                            ToggleRow(
+                                icon = Symbols.Tune,
+                                title = stringResource(R.string.set_landscape_swipe_controls),
+                                description = stringResource(R.string.set_swipe_vertically_while_a_video_is_fullscreen),
+                                checked = state.landscapeVideoGesturesEnabled,
+                                onCheckedChange = state::updateLandscapeVideoGesturesEnabled,
+                            )
+                        }
+                    }
+                    if (query.isBlank() || searchResult.isItemVisible("landscape-brightness-gesture")) {
+                        item("landscape-brightness-gesture") {
+                            ToggleRow(
+                                icon = Symbols.Brightness6,
+                                title = stringResource(R.string.set_brightness_gesture),
+                                description = stringResource(R.string.set_left_side_changes_brightness_for_this_window),
+                                checked = state.landscapeBrightnessGestureEnabled,
+                                onCheckedChange = state::updateLandscapeBrightnessGestureEnabled,
+                                enabled = state.landscapeVideoGesturesEnabled,
+                            )
+                        }
+                    }
+                    if (query.isBlank() || searchResult.isItemVisible("landscape-volume-gesture")) {
+                        item("landscape-volume-gesture") {
+                            ToggleRow(
+                                icon = Symbols.VolumeUp,
+                                title = stringResource(R.string.set_volume_gesture),
+                                description = stringResource(R.string.set_right_side_changes_media_volume),
+                                checked = state.landscapeVolumeGestureEnabled,
+                                onCheckedChange = state::updateLandscapeVolumeGestureEnabled,
+                                enabled = state.landscapeVideoGesturesEnabled,
+                            )
+                        }
+                    }
+                }
 
             }
 
@@ -3150,6 +3234,20 @@ fun SettingsScreen(
                         onCheckedChange = state::updateShowCommentAvatars,
                     )
                 }
+                if (searchResult.isItemVisible("comment-time-format")) item("comment-time-format") {
+                    ValueSettingRow(
+                        icon = Symbols.Schedule,
+                        title = stringResource(R.string.set_comment_time),
+                        description = stringResource(R.string.set_relative_age_or_a_compact_local_timestamp),
+                        value = stringResource(state.commentTimeFormat.labelRes),
+                        onClick = { choiceDialogKey = "comment-time-format" },
+                    )
+                }
+                // SETTINGSMAP01_COMMENTS_LOOK_THEN_BEHAVIOUR_V1: collapsing, jumping and action
+                // placement are what comments do, not how they look.
+                if (destination == SettingsDestination.COMMENTS && query.isBlank()) {
+                    item("comment-behaviour-title") { SettingsSection(stringResource(R.string.all_behaviour)) }
+                }
                 if (searchResult.isItemVisible("top-level-comment-jump")) item("top-level-comment-jump") {
                     ToggleRow(
                         icon = Symbols.KeyboardArrowDown,
@@ -3170,15 +3268,6 @@ fun SettingsScreen(
                             stringResource(state.commentActionPreference.labelRes)
                         },
                         onClick = { choiceDialogKey = "comment-actions" },
-                    )
-                }
-                if (searchResult.isItemVisible("comment-time-format")) item("comment-time-format") {
-                    ValueSettingRow(
-                        icon = Symbols.Schedule,
-                        title = stringResource(R.string.set_comment_time),
-                        description = stringResource(R.string.set_relative_age_or_a_compact_local_timestamp),
-                        value = stringResource(state.commentTimeFormat.labelRes),
-                        onClick = { choiceDialogKey = "comment-time-format" },
                     )
                 }
                 if (searchResult.isItemVisible("comment-collapse-mode")) {
@@ -3203,13 +3292,6 @@ fun SettingsScreen(
                         checked = state.collapsiblePostText,
                         onCheckedChange = state::updateCollapsiblePostText,
                     )
-                }
-                if (
-                    destination == SettingsDestination.COMMENTS &&
-                    query.isBlank() &&
-                    searchResult.isItemVisible("use-suggested-comment-sort")
-                ) {
-                    item("comment-behaviour-title") { SettingsSection(stringResource(R.string.all_behaviour)) }
                 }
                 if (searchResult.isItemVisible("use-suggested-comment-sort")) item("use-suggested-comment-sort") {
                     ToggleRow(
@@ -3264,10 +3346,13 @@ fun SettingsScreen(
                         UiText.Plural(R.plurals.set_notification_types_enabled, notificationTypeCount, notificationTypeCount)
                 }
 
-                item("notifications-title") {
-                    SettingsSection(
-                        stringResource(settingsSectionTitle(destination, R.string.all_notifications)),
-                    )
+                // SETTINGSMAP01_NOTIFICATIONS_ARE_THEIR_OWN_AREA_V1: the page is titled Notifications.
+                if (!(destination == SettingsDestination.NOTIFICATIONS && query.isBlank())) {
+                    item("notifications-title") {
+                        SettingsSection(
+                            stringResource(settingsSectionTitle(destination, R.string.all_notifications)),
+                        )
+                    }
                 }
 
                 if (notificationMasterVisible) {
@@ -3449,6 +3534,9 @@ private fun settingsDestinationIcon(destination: SettingsDestination): ImageVect
         SettingsDestination.FEEDS -> Symbols.Home
         SettingsDestination.MEDIA -> Symbols.Image
         SettingsDestination.COMMENTS -> Symbols.Forum
+        SettingsDestination.NOTIFICATIONS -> Symbols.Notifications
+        SettingsDestination.PRIVACY -> Symbols.Security
+        SettingsDestination.VIDEO -> Symbols.Movie
         SettingsDestination.BACKUP -> Symbols.Backup
         SettingsDestination.ADVANCED -> Symbols.Tune
         SettingsDestination.UPDATES -> Symbols.Download
@@ -3980,4 +4068,46 @@ private suspend inline fun <T> catchingFailures(crossinline block: suspend () ->
     throw cancelled
 } catch (failure: Exception) {
     Result.failure(failure)
+}
+
+// SETTINGSREVIEW02_ONE_ROW_FOR_A_PAGE_AND_ITS_SEARCH_HIT_V1: the Content filters page and a
+// settings search draw these rows; one definition keeps them the same.
+// ISSUE293_LANGUAGE_FILTER_V1: off by default.
+@Composable
+private fun ShownLanguagesRow(state: SubshellState, onClick: () -> Unit) {
+    ValueSettingRow(
+        icon = Symbols.Public,
+        title = stringResource(R.string.set_languages),
+        description = stringResource(R.string.all2_hide_communities_and_search_results_in_other),
+        value = shownLanguagesSummary(
+            state.shownLanguages,
+            off = stringResource(R.string.row_label_off),
+            shownIn = LocalConfiguration.current.locales[0],
+        ),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun ShownLanguagesSettingDialog(state: SubshellState, onClose: () -> Unit) {
+    ShownLanguagesDialog(
+        selected = state.shownLanguages,
+        onDone = { languages ->
+            state.updateShownLanguages(languages)
+            onClose()
+        },
+        onDismiss = onClose,
+    )
+}
+
+// CONTENTFILTER04_FILTERED_SUMMARY_V1
+@Composable
+private fun FilteredPostsSummaryRow(state: SubshellState) {
+    ToggleRow(
+        icon = Symbols.FilterAlt,
+        title = stringResource(R.string.set_show_filtered_post_count),
+        description = stringResource(R.string.set_a_row_at_the_top_of_a),
+        checked = state.filteredPostsSummary,
+        onCheckedChange = state::updateFilteredPostsSummary,
+    )
 }

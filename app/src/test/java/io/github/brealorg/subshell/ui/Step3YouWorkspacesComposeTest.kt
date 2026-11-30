@@ -223,11 +223,11 @@ class Step3YouWorkspacesComposeTest {
 
         click(hasText("u/alice") and hasClickAction())
         val depth = state.navigationRouteDepth
-        assertEquals(SubshellRoute.User(MainDestination.YOU, "alice"), state.currentNavigationRoute)
+        assertEquals(SubshellRoute.User(MainDestination.YOU, "alice", fromBlockedList = true), state.currentNavigationRoute)
         assertTrue("the blocked list stays beside the account", shown("u/bob") >= 1)
 
         click(hasText("u/bob") and hasClickAction())
-        assertEquals(SubshellRoute.User(MainDestination.YOU, "bob"), state.currentNavigationRoute)
+        assertEquals(SubshellRoute.User(MainDestination.YOU, "bob", fromBlockedList = true), state.currentNavigationRoute)
         assertEquals(depth, state.navigationRouteDepth)
 
         click(tab("Posts"))

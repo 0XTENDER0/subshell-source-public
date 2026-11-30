@@ -119,35 +119,25 @@ internal fun TopicFilterEditor(
             }
         }
         item("topic-list-title") {
-            Text(
+            // CONTENTFILTERLOOK01_FILTERS_ARE_INPUT_CHIPS_V1: topics look like the other filters.
+            ContentFilterSectionTitle(
                 if (filters.topics.isEmpty()) {
                     stringResource(R.string.topic_filter_no_topics)
                 } else {
                     stringResource(R.string.topic_filter_topics_title, filters.topics.size)
                 },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-            )
-        }
-        items(filters.topics.sorted(), key = { "topic:$it" }) { topic ->
-            SettingsListItem(
-                title = topic,
-                description = null,
-                modifier = Modifier.settingsRowBleed(),
-                trailing = {
-                    IconButton(onClick = { actions.onRemove(topic) }) {
-                        Icon(Symbols.Delete, contentDescription = stringResource(R.string.scr_remove, topic))
-                    }
-                },
             )
         }
         if (filters.topics.isNotEmpty()) {
+            item("topics") {
+                ContentFilterEntryChips(filters.topics.sorted().map(::ContentFilterEntryView)) { entry ->
+                    actions.onRemove(entry.value)
+                }
+            }
+        }
+        if (filters.topics.isNotEmpty()) {
             item("topic-matches-title") {
-                Text(
-                    stringResource(R.string.topic_filter_matches_title, matches.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                )
+                ContentFilterSectionTitle(stringResource(R.string.topic_filter_matches_title, matches.size))
             }
             if (matches.isEmpty()) {
                 item("topic-matches-empty") {

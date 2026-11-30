@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
+import io.github.brealorg.subshell.ui.shortAgeText
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
@@ -192,7 +193,9 @@ internal class PostsWidgetActions(private val context: Context) {
     fun openApp(): Intent = mainActivityIntent(context)
 
     fun openSource(source: PostsWidgetSource): Intent = when (val community = source.community) {
-        null -> mainActivityIntent(context)
+        // WIDGETAUDIT01_REDDITS_FRONT_PAGE_IS_HOME_V1: the launcher intent opened whatever page
+        // the app was last on; Home opens Home, as a community opens its feed.
+        null -> openLink("https://www.reddit.com/")
         else -> openLink("https://www.reddit.com/r/$community/")
     }
 
@@ -242,7 +245,7 @@ internal fun InboxWidgetBody(
                     items(content.rows, itemId = { row -> row.id.hashCode().toLong() }) { row ->
                         InboxWidgetRowView(
                             row = row,
-                            age = widgetAge(row.createdEpochSeconds, nowEpochSeconds),
+                            age = widgetAge(row.createdEpochSeconds, nowEpochSeconds)?.let { age -> shortAgeText(age, context.resources) },
                             onClick = actionStartActivity(actions.openItem(content.accountStableId, row.id)),
                         )
                     }

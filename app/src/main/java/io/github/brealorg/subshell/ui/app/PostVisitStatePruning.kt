@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 
 /**
@@ -15,8 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
  */
 internal class PostVisitPruningStateHolder(
     private val delegate: SaveableStateHolder,
+    // YOUAUDIT01_RESTORED_VISIT_STATE_IS_PRUNED_TOO_V1 (code review 2026-11-29): the keys outlive
+    // a recreation with the states they name, so a visit restored but never composed again is
+    // still removed once it leaves the stack.
+    private val usedPostVisitKeys: MutableSet<String> = mutableSetOf(),
 ) : SaveableStateHolder {
-    private val usedPostVisitKeys = mutableSetOf<String>()
 
     @Composable
     override fun SaveableStateProvider(key: Any, content: @Composable () -> Unit) {
@@ -43,7 +47,13 @@ internal fun postVisitIdOfStateKey(key: String): Int? =
 @Composable
 internal fun rememberPostVisitPruningStateHolder(liveVisitIds: Set<Int>): SaveableStateHolder {
     val delegate = rememberSaveableStateHolder()
-    val holder = remember(delegate) { PostVisitPruningStateHolder(delegate) }
+    val usedKeys = rememberSaveable(
+        saver = androidx.compose.runtime.saveable.Saver<MutableSet<String>, ArrayList<String>>(
+            save = { ArrayList(it) },
+            restore = { it.toMutableSet() },
+        ),
+    ) { mutableSetOf() }
+    val holder = remember(delegate) { PostVisitPruningStateHolder(delegate, usedKeys) }
     // Runs after the composition that left the popped visit, so its state is
     // already saved and no longer composed when it is removed.
     LaunchedEffect(holder, liveVisitIds) { holder.pruneVisitsNotIn(liveVisitIds) }

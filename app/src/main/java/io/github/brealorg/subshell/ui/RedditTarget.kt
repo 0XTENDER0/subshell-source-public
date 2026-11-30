@@ -176,7 +176,9 @@ internal fun resolveRedditTarget(raw: String?): RedditTarget? {
         return null
     }
 
-    if (pathSegments.isEmpty()) return null
+    // WIDGETAUDIT01_REDDITS_FRONT_PAGE_IS_HOME_V1 (code review 2026-11-29): reddit.com itself is
+    // the reader's Home (a Home Posts widget's header opens it); a bare relative "/" stays nothing.
+    if (pathSegments.isEmpty()) return if (host != null) RedditTarget.Feed(FeedSource.HOME) else null
 
     if (pathSegments.first().equals("link", ignoreCase = true)) {
         return inlineVideoTargetOrNull(pathSegments)

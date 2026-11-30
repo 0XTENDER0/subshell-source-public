@@ -480,7 +480,6 @@
     <string name="feed_sensitive_media_hidden">Contenido sensible oculto</string>
     <string name="feed_sensitive_media_tap_to_load">Contenido sensible, toca para cargar</string>
     <string name="feed_post_layout">Diseño de publicación: %1$s</string>
-    <string name="feed_thumbnail">Miniatura %1$s</string>
     <string name="feed_open_external_link">Abrir enlace externo</string>
     <string name="feed_share_media">Compartir multimedia</string>
     <string name="feed_share_post_link">Compartir enlace de la publicación</string>
@@ -1370,25 +1369,29 @@
     <string name="sw_remove_inline_media">Quitar multimedia insertado</string>
     <string name="settings_destination_settings_title">Configuración</string>
     <string name="settings_destination_accounts_title">Cuentas</string>
-    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Cuentas de Reddit, privacidad y conexión</string>
+    <string name="settings_destination_reddit_accounts_privacy_and_connection_description">Cuentas de Reddit, estado en línea, favoritos y conexión</string>
     <string name="settings_destination_appearance_title">Apariencia</string>
-    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Tema, colores, votos, fuentes y movimiento</string>
+    <string name="settings_destination_theme_colours_voting_fonts_and_motion_description">Tema, colores, tamaño, texto y votos</string>
     <string name="settings_destination_navigation_gestures_title">Navegación y gestos</string>
-    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Controles, menú lateral, barras de navegación y búsqueda</string>
+    <string name="settings_destination_controls_side_menu_navigation_bars_and_description">Barras de navegación, gestos, menú lateral, diseño y búsqueda</string>
     <string name="settings_destination_feeds_content_title">Feeds y contenido</string>
     <string name="settings_destination_start_feed_sorting_unread_state_sensitive_description">Feed de inicio, orden, no leídos, contenido sensible y filtros</string>
     <string name="settings_destination_media_links_title">Multimedia y enlaces</string>
-    <string name="settings_destination_playback_quality_storage_and_captions_description">Reproducción, calidad, almacenamiento y subtítulos</string>
-    <string name="settings_destination_comments_notifications_title">Comentarios y notificaciones</string>
-    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">Comportamiento y acciones de comentarios, y alertas de la bandeja</string>
+    <string name="settings_destination_playback_quality_storage_and_captions_description">Vistas previas, video, subtítulos, enlaces y almacenamiento</string>
+    <string name="settings_destination_video_description">Reproducción, calidad y gestos en pantalla completa</string>
+    <string name="settings_destination_comments_notifications_title">Comentarios</string>
+    <string name="settings_destination_comment_behaviour_actions_and_inbox_alerts_description">Cómo se ven y se comportan los comentarios</string>
+    <string name="settings_destination_notifications_description">Bandeja de entrada, publicaciones nuevas y tipos de notificación</string>
+    <string name="settings_destination_privacy_security_title">Privacidad y seguridad</string>
+    <string name="settings_destination_privacy_security_description">Bloqueo de la app, comunidades ocultas y tu lectura</string>
     <string name="settings_destination_backup_restore_title">Copia de seguridad y restauración</string>
     <string name="settings_destination_what_s_backed_up_your_backups_description">Qué se respalda, tus copias de seguridad y la carpeta de copias</string>
     <string name="settings_destination_advanced_title">Avanzado</string>
-    <string name="settings_destination_developer_tools_and_diagnostics_description">Herramientas para desarrolladores y diagnóstico</string>
+    <string name="settings_destination_developer_tools_and_diagnostics_description">Herramientas para desarrolladores</string>
     <string name="settings_destination_updates_title">Actualizaciones</string>
     <string name="settings_destination_your_version_the_latest_one_and_description">Tu versión, la más reciente y cómo actualizar</string>
     <string name="settings_destination_help_about_title">Ayuda e información</string>
-    <string name="settings_destination_version_help_and_application_information_description">Versión, ayuda e información de la aplicación</string>
+    <string name="settings_destination_version_help_and_application_information_description">Versión, ayuda, diagnóstico e información de la aplicación</string>
     <string name="settings_destination_notification_types_title">Tipos de notificación</string>
     <string name="settings_destination_choose_which_reddit_activity_can_notify_description">Elige qué actividad de Reddit puede notificarte</string>
     <string name="settings_destination_new_posts_title">Publicaciones nuevas</string>
@@ -1416,7 +1419,7 @@
     <string name="notice_randomnsfwco_reddit_offered_no_nsfw_communities">Reddit no ofreció comunidades NSFW</string>
     <string name="notice_randomnsfwco_reddit_returned_none_for_this_account_trying">Reddit respondió sin comunidades para esta cuenta; volver a intentarlo no cambiará eso. Comprueba que \"Incluir contenido para adultos en los resultados de búsqueda\" esté activado en old.reddit.com/prefs.</string>
     <string name="notice_randomnsfwco_no_nsfw_community_in_your_languages">No hay comunidades NSFW en tus idiomas</string>
-    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Todas las comunidades NSFW que ofreció Reddit están en un idioma excluido en Configuración › Navegación y gestos › Idiomas.</string>
+    <string name="notice_randomnsfwco_every_nsfw_community_reddit_offered_is_in">Todas las comunidades NSFW que ofreció Reddit están en un idioma excluido en Configuración › Feeds y contenido › Filtros de contenido › Idiomas.</string>
     <string name="notice_randomnsfwco_couldn_t_find_an_nsfw_community">No se encontró ninguna comunidad NSFW</string>
     <string name="notice_randomnsfwco_couldn_t_reach_reddit_try_again_in">No se pudo conectar con Reddit. Vuelve a intentarlo en un momento.</string>
     <string name="notice_randomnsfwco_finding_a_community">Buscando una comunidad…</string>
@@ -1435,7 +1438,7 @@
     <string name="notice_settingsrevi_open_settings">Abrir Configuración</string>
     <string name="notice_settingsrevi_dismiss">Descartar</string>
     <string name="notice_redditaccess_reddit_has_shut_out_this_app_s">Reddit bloqueó el Client ID de esta app</string>
-    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit rechaza el Client ID con el que subshell inicia sesión, así que no se carga nada nuevo. Esto pasa cuando Reddit deja de aceptar un Client ID, como hará desde enero de 2027 con las apps que no ha registrado. Lo que está guardado en este dispositivo sigue disponible: feeds, hilos que abriste y tu bandeja de entrada. Tu sesión se conserva. Si tienes otro Client ID, configúralo en Configuración › Conexión con Reddit. Reintentar vuelve a preguntarle a Reddit.</string>
+    <string name="notice_redditaccess_reddit_refuses_the_client_id_subshell_signs">Reddit rechaza el Client ID con el que subshell inicia sesión, así que no se carga nada nuevo. Esto pasa cuando Reddit deja de aceptar un Client ID, como hará desde enero de 2027 con las apps que no ha registrado. Lo que está guardado en este dispositivo sigue disponible: feeds, hilos que abriste y tu bandeja de entrada. Tu sesión se conserva. Si tienes otro Client ID, configúralo en Configuración › Cuentas › Conexión. Reintentar vuelve a preguntarle a Reddit.</string>
     <string name="notice_redditaccess_try_again">Reintentar</string>
     <string name="notice_crashreportp_subshell_stopped_responding_last_time">subshell dejó de responder la última vez</string>
     <string name="notice_crashreportp_subshell_closed_unexpectedly_last_time">subshell se cerró inesperadamente la última vez</string>
@@ -2378,7 +2381,6 @@
     <string name="all_feed_and_community_behaviour">Comportamiento del feed y las comunidades.</string>
     <string name="all_unread_marker">Marcador de no leídos</string>
     <string name="all_hidden_posts_are_removed_from_the_feed">Las publicaciones ocultas se quitan del feed.</string>
-    <string name="all_media_fullscreen_playback_and_gestures_tap_to">Multimedia, reproducción en pantalla completa y gestos. Toca para mostrar u ocultar los controles.</string>
     <string name="all_controls_on">Controles · Activados</string>
     <string name="all_controls_off">Controles · Desactivados</string>
     <string name="all_tap_to_load">Toca para cargar</string>
@@ -2428,9 +2430,7 @@
     <string name="all_set_a_screen_lock_on_this_device">Primero configura un bloqueo de pantalla en este dispositivo</string>
     <string name="all_ask_for_biometrics_or_your_device_screen_2">Pedir biometría o el bloqueo de pantalla al abrir subshell</string>
     <string name="all_preview_playback">Vista previa y reproducción</string>
-    <string name="all_fullscreen_gestures">Gestos en pantalla completa</string>
     <string name="all_gallery_captions_labels">Leyendas y etiquetas de galería</string>
-    <string name="all_links">Enlaces</string>
     <string name="all_enabled_supported_reddit_links_open_in_subshell">Activado · los enlaces de Reddit compatibles se abren en subshell</string>
     <string name="all_off_choose_subshell_for_supported_reddit_links">Desactivado · elige subshell para los enlaces de Reddit compatibles en Android</string>
     <string name="all_managed_by_android">Lo administra Android</string>
@@ -3618,8 +3618,13 @@
     <string name="set_section_theme_style">Tema y estilo</string>
     <string name="set_section_motion">Movimiento</string>
     <string name="set_section_navigation_bars">Barras de navegación</string>
-    <string name="set_section_controls_side_menu">Controles y menú lateral</string>
-    <string name="set_section_hidden_communities">Comunidades ocultas</string>
+    <string name="set_section_gestures">Gestos</string>
+    <string name="set_section_layout">Diseño</string>
+    <string name="set_section_full_screen">Pantalla completa</string>
+    <string name="set_section_sensitive_content">Contenido sensible</string>
+    <string name="set_section_links_sharing">Enlaces y compartir</string>
+    <string name="set_section_app_lock">Bloqueo de la app</string>
+    <string name="scr_open_diagnostics">Abrir diagnóstico</string>
     <string name="set_section_feed_content">Feed y contenido</string>
     <string name="set_section_connection">Conexión</string>
     <string name="set_section_developer">Desarrollador</string>
@@ -4140,7 +4145,7 @@
     <string name="notice_random_reddit_offered_no_community">Reddit no ofreció ninguna comunidad para abrir</string>
     <string name="notice_random_none_could_be_opened">No se pudo abrir ninguna de las comunidades que ofreció Reddit. Vuelve a intentarlo.</string>
     <string name="notice_random_no_community_in_your_languages">Ninguna comunidad en tus idiomas</string>
-    <string name="notice_random_every_community_reddit_offered_is_in">Todas las comunidades que ofreció Reddit están en un idioma excluido en Configuración › Navegación y gestos › Idiomas.</string>
+    <string name="notice_random_every_community_reddit_offered_is_in">Todas las comunidades que ofreció Reddit están en un idioma excluido en Configuración › Feeds y contenido › Filtros de contenido › Idiomas.</string>
     <string name="notice_random_couldn_t_find_a_community">No se encontró ninguna comunidad</string>
     <string name="topic_filter_title">Temas</string>
     <string name="topic_filter_row_description">Oculta comunidades en Popular y Todo según el tema que dicen tener</string>
@@ -4247,4 +4252,47 @@
     <string name="feed_comments_need_a_reddit_account">Los comentarios se publican en Reddit, así que necesitan una cuenta de Reddit.</string>
     <string name="feed_sign_in">Iniciar sesión</string>
     <string name="content_filter_entry_in_community">%1$s en r/%2$s</string>
+    <string name="reading_counts_could_not_be_read">Tus conteos de lectura no se pueden leer ahora. Vuelve a intentarlo después de desbloquear el teléfono; mientras tanto no se sugiere nada.</string>
+    <string name="you_draft_cannot_reopen_title">No se puede abrir este borrador de crosspost</string>
+    <string name="you_draft_cannot_reopen_message">Pertenece a la cuenta que lo escribió. Inicia sesión con esa cuenta para continuarlo, o elimínalo.</string>
+    <string name="short_age_now">ahora</string>
+    <plurals name="short_age_minutes">
+        <item quantity="one">%1$d min</item>
+        <item quantity="many">%1$d min</item>
+        <item quantity="other">%1$d min</item>
+    </plurals>
+    <plurals name="short_age_hours">
+        <item quantity="one">%1$d h</item>
+        <item quantity="many">%1$d h</item>
+        <item quantity="other">%1$d h</item>
+    </plurals>
+    <plurals name="short_age_days">
+        <item quantity="one">%1$d d</item>
+        <item quantity="many">%1$d d</item>
+        <item quantity="other">%1$d d</item>
+    </plurals>
+    <plurals name="short_age_weeks">
+        <item quantity="one">%1$d sem</item>
+        <item quantity="many">%1$d sem</item>
+        <item quantity="other">%1$d sem</item>
+    </plurals>
+    <plurals name="short_age_months">
+        <item quantity="one">%1$d mes</item>
+        <item quantity="many">%1$d meses</item>
+        <item quantity="other">%1$d meses</item>
+    </plurals>
+    <plurals name="short_age_years">
+        <item quantity="one">%1$d a</item>
+        <item quantity="many">%1$d a</item>
+        <item quantity="other">%1$d a</item>
+    </plurals>
+    <string name="content_filter_only_in_one_community">Solo en una comunidad</string>
+    <string name="content_filter_chip_in_community">%1$s · r/%2$s</string>
+    <string name="feed_label_removed">ELIMINADO</string>
+    <string name="feed_label_pinned">FIJADO</string>
+    <string name="feed_label_mod">MOD</string>
+    <string name="feed_thumbnail_left">Miniatura a la izquierda</string>
+    <string name="feed_thumbnail_right">Miniatura a la derecha</string>
+    <string name="all_media_preview_media_description">Subtítulos, etiquetas y reproducción automática. Toca para mostrar u ocultar los controles.</string>
+    <string name="all_media_preview_video_description">Silencio, línea de tiempo y gestos en pantalla completa. Toca para mostrar u ocultar los controles.</string>
 </resources>

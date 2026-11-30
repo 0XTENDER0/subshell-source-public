@@ -84,7 +84,8 @@ internal fun UserRouteHost(
                     expandedWindowLayout,
                 supportedOrigin =
                     route.destination ==
-                        MainDestination.YOU,
+                        MainDestination.YOU &&
+                        route.fromBlockedList,
                 selectedTab =
                     selectedBlockedTab,
                 tabletLayoutMode =
@@ -182,7 +183,7 @@ internal fun UserRouteHost(
             // NEXT01A4B_BLOCKED_USER_TWO_PANE_V1
             ExpandedListDetailSurface(
                 scaffoldPadding = padding,
-                listTitle = "You",
+                listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                 listSubtitle = stringResource(R.string.all_blocked),
                 listContent = { listModifier ->
                     mainYouProfileContent(

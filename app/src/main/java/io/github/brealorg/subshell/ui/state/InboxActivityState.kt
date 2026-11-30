@@ -137,6 +137,10 @@ internal class InboxActivityState(
         }
     }
 
+    /** SHAREAUDIT01_A_COPY_A_MESSAGE_USES_IS_KEPT_V1: every reply attachment kept, any account. */
+    fun allMessageConversationMediaUris(): Set<String> =
+        messageConversationMedia.values.mapTo(HashSet()) { media -> media.uri }
+
     fun messageConversationMedia(
         accountStableId: String,
         inboxItemId: String,

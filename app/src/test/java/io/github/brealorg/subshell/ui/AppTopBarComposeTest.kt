@@ -67,6 +67,25 @@ class AppTopBarComposeTest {
     }
 
     @Test
+    fun aCustomFeedTitlesOnlyHome() {
+        // NAVAUDIT01_A_CUSTOM_FEED_NAMES_ONLY_HOME_V1: the feed stays chosen for Home while
+        // another tab is open; that tab keeps its own name.
+        val state = host(
+            customFeed = CustomFeedSummary(
+                path = "/user/alice/m/cats",
+                displayName = "Cats",
+                description = "",
+                visibility = "private",
+                subredditNames = listOf("cats"),
+            ),
+        )
+        composeRule.onNodeWithText("Feed: Cats").assertIsDisplayed()
+        state.navigate(MainDestination.INBOX)
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("Feed: Cats").fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun anActiveCustomFeedTitlesTheHeaderAndHidesTheSort() {
         host(
             customFeed = CustomFeedSummary(

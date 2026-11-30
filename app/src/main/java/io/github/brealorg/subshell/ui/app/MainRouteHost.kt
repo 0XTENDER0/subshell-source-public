@@ -87,6 +87,7 @@ import io.github.brealorg.subshell.ui.useExpandedSubscriptionsCommunityListDetai
 import io.github.brealorg.subshell.ui.useExpandedYouBlockedWorkspaceListDetail
 import io.github.brealorg.subshell.ui.useExpandedYouContentWorkspaceListDetail
 import io.github.brealorg.subshell.ui.useExpandedYouDraftsWorkspaceListDetail
+import io.github.brealorg.subshell.ui.ChromeFollowingPadding
 import io.github.brealorg.subshell.ui.visibleChromePadding
 import io.github.brealorg.subshell.ui.youContentWorkspaceLabel
 import io.github.brealorg.subshell.ui.youContentWorkspacePlaceholder
@@ -118,8 +119,9 @@ internal fun MainRouteHost(
     modmailWorkspaceListDetail: Boolean,
     expandedMainLayout: Boolean,
     chromeScrollConnection: NestedScrollConnection,
-    topBarHiddenFraction: Float,
-    bottomBarHiddenFraction: Float,
+    // CHROMEFRACTION01_CHROME_PADDING_IS_READ_IN_LAYOUT_V1: read only inside padding.
+    topBarHiddenFraction: () -> Float,
+    bottomBarHiddenFraction: () -> Float,
     stableMainContentBottomPadding: Dp,
     mainYouProfileContent: @Composable (String, Modifier, PaddingValues, ((io.github.brealorg.subshell.model.Post, String?) -> Unit)?, ((Int) -> Unit)?, ((String) -> Unit)?) -> Unit,
     inboxUnreadCount: Int,
@@ -228,19 +230,24 @@ Box(
                     topExtra = 8.dp,
                     bottomExtra = stableMainContentBottomPadding,
                 )
-                val homeVideoViewportPadding = PaddingValues(
-                    top = visibleChromePadding(
-                        totalPadding = padding.calculateTopPadding(),
-                        hiddenFraction = topBarHiddenFraction,
-                        minimumPadding = with(density) {
-                            WindowInsets.statusBars.getTop(this).toDp()
-                        },
-                    ),
-                    bottom = visibleChromePadding(
-                        totalPadding = padding.calculateBottomPadding(),
-                        hiddenFraction = bottomBarHiddenFraction,
-                        minimumPadding = navigationBarInsetHeight,
-                    ),
+                val statusBarTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+                val homeVideoViewportPadding = ChromeFollowingPadding(
+                    start = 0.dp,
+                    end = 0.dp,
+                    top = {
+                        visibleChromePadding(
+                            totalPadding = padding.calculateTopPadding(),
+                            hiddenFraction = topBarHiddenFraction(),
+                            minimumPadding = statusBarTop,
+                        )
+                    },
+                    bottom = {
+                        visibleChromePadding(
+                            totalPadding = padding.calculateBottomPadding(),
+                            hiddenFraction = bottomBarHiddenFraction(),
+                            minimumPadding = navigationBarInsetHeight,
+                        )
+                    },
                 )
                 if (activeCustomFeed != null) {
                     CustomFeedBrowser(
@@ -429,24 +436,21 @@ scaffoldPadding = padding,
                         // tabs sit above four lists, so they stayed put under an empty
                         // band when the top bar hid. They follow the bar up to the
                         // status bar, as tabs under a scrolling app bar do.
-                        contentPadding = mainContentPadding(
-                            scaffoldPadding = PaddingValues(
-                                start = padding.calculateStartPadding(layoutDirection),
-                                top = visibleChromePadding(
-                                    totalPadding = padding.calculateTopPadding(),
-                                    hiddenFraction = topBarHiddenFraction,
-                                    minimumPadding = with(density) {
-                                        WindowInsets.statusBars.getTop(this).toDp()
-                                    },
-                                ),
-                                end = padding.calculateEndPadding(layoutDirection),
-                                bottom = padding.calculateBottomPadding(),
-                            ),
-                            layoutDirection = layoutDirection,
-                            horizontal = ScreenMargin,
-                            topExtra = 4.dp,
-                            bottomExtra = stableMainContentBottomPadding,
-                        ),
+                        contentPadding = run {
+                            val statusBarTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+                            ChromeFollowingPadding(
+                                start = padding.calculateStartPadding(layoutDirection) + ScreenMargin,
+                                end = padding.calculateEndPadding(layoutDirection) + ScreenMargin,
+                                top = {
+                                    visibleChromePadding(
+                                        totalPadding = padding.calculateTopPadding(),
+                                        hiddenFraction = topBarHiddenFraction(),
+                                        minimumPadding = statusBarTop,
+                                    ) + 4.dp
+                                },
+                                bottom = { stableMainContentBottomPadding },
+                            )
+                        },
                     )
                 }
             }
@@ -655,9 +659,15 @@ scaffoldPadding = padding,
 
                             when {
                                 selectedModmailThread != null -> {
+                                    // NAVAUDIT01_EACH_MODMAIL_CONVERSATION_KEEPS_ITS_OWN_PLACE_V1 (code
+                                    // review 2026-11-29): per account and conversation, saved across a
+                                    // rotation; one shared state opened B at A's scroll position.
                                     val detailListState =
-                                        androidx.compose.foundation.lazy
-                                            .rememberLazyListState()
+                                        androidx.compose.runtime.saveable.rememberSaveable(
+                                            state.activeAccountId,
+                                            selectedModmailThread.conversation.id,
+                                            saver = androidx.compose.foundation.lazy.LazyListState.Saver,
+                                        ) { androidx.compose.foundation.lazy.LazyListState() }
 
                                     io.github.brealorg.subshell.ui.screens
                                         .InboxModmailThreadSurface(
@@ -747,7 +757,8 @@ scaffoldPadding = padding,
 
                                 redditModmailState
                                     .selectedConversationId != null &&
-                                    redditModmailState.threadLoading -> {
+                                    redditModmailState.threadLoading &&
+                                    redditModmailState.matches(state.activeAccountId) -> {
                                     Box(
                                         modifier =
                                             detailModifier.fillMaxSize(),
@@ -848,7 +859,7 @@ scaffoldPadding = padding,
                         // M3224_ONE_TITLE_PER_PANE_V1 (#224): the top bar already names the destination.
                         showListHeader = false,
 scaffoldPadding = padding,
-                        listTitle = "You",
+                        listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                         listSubtitle =
                             youContentWorkspaceLabel(
                                 selectedYouContentTab,
@@ -890,7 +901,7 @@ scaffoldPadding = padding,
                         // M3224_ONE_TITLE_PER_PANE_V1 (#224): the top bar already names the destination.
                         showListHeader = false,
 scaffoldPadding = padding,
-                        listTitle = "You",
+                        listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                         listSubtitle = stringResource(R.string.all_blocked),
                         listContent = { listModifier ->
                             mainYouProfileContent(
@@ -905,6 +916,7 @@ scaffoldPadding = padding,
                                 { selectedUsername ->
                                     state.openUser(
                                         selectedUsername,
+                                        fromBlockedList = true,
                                     )
                                 },
                             )
@@ -936,7 +948,7 @@ scaffoldPadding = padding,
                         // M3224_ONE_TITLE_PER_PANE_V1 (#224): the top bar already names the destination.
                         showListHeader = false,
 scaffoldPadding = padding,
-                        listTitle = "You",
+                        listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                         listSubtitle = stringResource(R.string.all_drafts),
                         listContent = { listModifier ->
                             mainYouProfileContent(

@@ -8,11 +8,22 @@ import io.github.brealorg.subshell.auth.AuthApplicationRuntimeFactory
 import io.github.brealorg.subshell.data.RedditMainFeed
 import io.github.brealorg.subshell.data.RepositoryQueryKey
 import io.github.brealorg.subshell.data.account.AccountSessionSource
+import io.github.brealorg.subshell.data.account.AccountSessionSummary
 import io.github.brealorg.subshell.data.cache.processRuntimeCacheStore
 import io.github.brealorg.subshell.data.normalizeRedditCommunityName
 import io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences
 import io.github.brealorg.subshell.data.scopedToAccount
 import io.github.brealorg.subshell.model.Community
+import io.github.brealorg.subshell.model.Post
+import io.github.brealorg.subshell.ui.ACCOUNT_ACTION_FIELD_HIDDEN
+import io.github.brealorg.subshell.ui.ACCOUNT_ACTION_FIELD_HIDE_READ
+import io.github.brealorg.subshell.ui.ACCOUNT_ACTION_FIELD_READ
+import io.github.brealorg.subshell.ui.CONTENT_FILTER_STORAGE_KEYS
+import io.github.brealorg.subshell.ui.ContentFilters
+import io.github.brealorg.subshell.ui.accountPostActionsPreferenceKey
+import io.github.brealorg.subshell.ui.freeTextPreference
+import io.github.brealorg.subshell.ui.hiddenPostIdentities
+import io.github.brealorg.subshell.ui.isHiddenBy
 import io.github.brealorg.subshell.ui.SubshellSettings
 import io.github.brealorg.subshell.ui.activeMutedCommunityNamesAt
 import io.github.brealorg.subshell.ui.communityMutesPreferenceKey
@@ -38,41 +49,53 @@ internal object SubshellWidgetData {
      * the answer is now kept for one refresh ([SubshellWidgets.revision]) and shared by every
      * widget drawn in it.
      */
-    suspend fun activeAccount(context: Context): String? =
+    suspend fun activeAccount(context: Context): String? = activeWidgetAccount(context)?.stableId
+
+    private suspend fun activeWidgetAccount(context: Context): AccountSessionSummary? =
         activeAccount(SubshellWidgets.revision.value) { readActiveAccount(context) }
 
-    private val accountLock = kotlinx.coroutines.sync.Mutex()
-    private var accountRead: Pair<Long, String?>? = null
+    // Replaced by [forgetAccountForTest]: under Robolectric a Glance session a widget test left
+    // running can hold it while it waits for the main thread, which the next test blocks.
+    @Volatile
+    private var accountLock = kotlinx.coroutines.sync.Mutex()
+    private var accountRead: Pair<Long, Any?>? = null
 
-    internal suspend fun activeAccount(revision: Long, read: suspend () -> String?): String? =
+    /**
+     * WIDGETAUDIT01_A_FAILED_ACCOUNT_READ_IS_NOT_KEPT_V1 (code review 2026-11-29): a read that
+     * failed (a Keystore or auth-file error) was kept as "signed out" for the whole refresh, and
+     * the launcher's own updates do not start a new one; only an answer is kept now, a failure
+     * is tried again at the next draw.
+     */
+    internal suspend fun <T> activeAccount(revision: Long, read: suspend () -> T?): T? =
         accountLock.withLock {
             val kept = accountRead
+            @Suppress("UNCHECKED_CAST")
             if (kept != null && kept.first == revision) {
-                kept.second
+                kept.second as T?
             } else {
-                read().also { account -> accountRead = revision to account }
+                try {
+                    read().also { account -> accountRead = revision to account }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
             }
         }
 
     internal fun forgetAccountForTest() {
+        accountLock = kotlinx.coroutines.sync.Mutex()
         accountRead = null
     }
 
-    private suspend fun readActiveAccount(context: Context): String? = withContext(Dispatchers.IO) {
-        try {
-            val directory = AuthApplicationRuntimeFactory.create(context).accountSessionDirectory
-                ?: return@withContext null
-            val snapshot = directory.hydratedSnapshot()
-            snapshot.accounts
-                .firstOrNull { account ->
-                    account.stableId == snapshot.activeAccountId &&
-                        account.source == AccountSessionSource.AUTHENTICATED
-                }
-                ?.stableId
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
+    /** Throws when the account cannot be read; [activeAccount] does not keep that. */
+    private suspend fun readActiveAccount(context: Context): AccountSessionSummary? = withContext(Dispatchers.IO) {
+        val directory = AuthApplicationRuntimeFactory.create(context).accountSessionDirectory
+            ?: return@withContext null
+        val snapshot = directory.hydratedSnapshot()
+        snapshot.accounts.firstOrNull { account ->
+            account.stableId == snapshot.activeAccountId &&
+                account.source == AccountSessionSource.AUTHENTICATED
         }
     }
 
@@ -97,27 +120,31 @@ internal object SubshellWidgetData {
 
     suspend fun posts(context: Context, source: PostsWidgetSource): PostsWidgetContent {
         if (hidesContent(context)) return PostsWidgetContent.Locked
-        val account = activeAccount(context)
+        val signedIn = activeWidgetAccount(context)
             ?: return postsWidgetContent(null, source, null, false, false, emptySet())
+        val account = signedIn.stableId
         val snapshot = withContext(Dispatchers.IO) {
             widgetReadOrNull {
                 processRuntimeCacheStore(context).newestPostFeedSnapshot(postsWidgetQueryPrefix(account, source))
             }
         }
-        val preferences = SealedKeysPreferences.of(context)
-        val hidden = preferences.getStringSet(hiddenCommunityNamesPreferenceKey(account), emptySet()).orEmpty()
-        val muted = activeMutedCommunityNamesAt(
-            decodeCommunityMutes(preferences.getStringSet(communityMutesPreferenceKey(account), emptySet()).orEmpty()),
-            System.currentTimeMillis(),
-        )
-        return postsWidgetContent(
-            accountStableId = account,
-            source = source,
-            posts = snapshot?.posts,
-            hidesContent = false,
-            showNsfwPosts = preferences.getBoolean(SubshellSettings.SHOW_NSFW_POSTS, false),
-            hiddenCommunities = hidden + muted,
-        )
+        return withContext(Dispatchers.IO) {
+            val preferences = SealedKeysPreferences.of(context)
+            val hidden = preferences.getStringSet(hiddenCommunityNamesPreferenceKey(account), emptySet()).orEmpty()
+            val muted = activeMutedCommunityNamesAt(
+                decodeCommunityMutes(preferences.getStringSet(communityMutesPreferenceKey(account), emptySet()).orEmpty()),
+                System.currentTimeMillis(),
+            )
+            postsWidgetContent(
+                accountStableId = account,
+                source = source,
+                posts = snapshot?.posts,
+                hidesContent = false,
+                showNsfwPosts = preferences.getBoolean(SubshellSettings.SHOW_NSFW_POSTS, false),
+                hiddenCommunities = postsWidgetLeftOutCommunities(source, hidden = hidden, muted = muted),
+                readerHides = widgetReaderHides(preferences, signedIn.username),
+            )
+        }
     }
 
     /** The signed-in account's joined communities, for the Posts widget's picker; hidden ones left out. */
@@ -140,6 +167,38 @@ internal object SubshellWidgetData {
                 .sortedBy { community -> community.name.lowercase() }
         }
     }
+}
+
+/**
+ * WIDGETAUDIT01_A_MUTED_COMMUNITY_CAN_BE_THE_WIDGETS_OWN_V1 (code review 2026-11-29): a widget
+ * set to one community left out every post of it while it was muted, and the picker offers
+ * muted communities. Home leaves out hidden and muted communities as before; a community's own
+ * widget leaves out only a hidden one (hidden communities are private, a mute is not).
+ */
+internal fun postsWidgetLeftOutCommunities(
+    source: PostsWidgetSource,
+    hidden: Set<String>,
+    muted: Set<String>,
+): Set<String> = if (source.community == null) hidden + muted else hidden
+
+/**
+ * WIDGETAUDIT01_THE_WIDGET_FILTERS_LIKE_HOME_V1 (code review 2026-11-29): the widget showed posts
+ * the reader had filtered out (words, users, domains, flairs, community-scoped rules), hidden or,
+ * with Hide read posts, read. It reads the same stored lists Home does.
+ */
+internal fun widgetReaderHides(
+    preferences: android.content.SharedPreferences,
+    username: String,
+): (Post) -> Boolean {
+    val filters = ContentFilters.fromStorageMap(
+        CONTENT_FILTER_STORAGE_KEYS.associateWith { key -> preferences.freeTextPreference(key) },
+    )
+    fun set(field: String): Set<String> =
+        preferences.getStringSet(accountPostActionsPreferenceKey(username, field), emptySet()).orEmpty()
+    val hiddenPosts = hiddenPostIdentities(set(ACCOUNT_ACTION_FIELD_HIDDEN))
+    val hideRead = preferences.getBoolean(accountPostActionsPreferenceKey(username, ACCOUNT_ACTION_FIELD_HIDE_READ), false)
+    val read = if (hideRead) set(ACCOUNT_ACTION_FIELD_READ) else emptySet()
+    return { post -> filters.hides(post) || post.isHiddenBy(hiddenPosts) || post.id in read }
 }
 
 /**

@@ -49,9 +49,18 @@ import io.github.brealorg.subshell.ui.VideoAutoplay
 import io.github.brealorg.subshell.ui.VideoTimelineSize
 import io.github.brealorg.subshell.ui.symbols.Symbols
 
+/**
+ * SETTINGSREVIEW02_EACH_PAGE_PREVIEWS_ITS_OWN_ROWS_V1 (owner 2026-11-29, review finding 7): Media &
+ * links and Video drew one preview with every input, so each page previewed rows it does not
+ * hold. Media shows captions, labels and autoplay; Video shows muting, the timeline and the
+ * full-screen gestures. Sensitive previews live on Feeds & content and are not drawn here.
+ */
+internal enum class MediaPreviewFocus { MEDIA, VIDEO }
+
 @Composable
 internal fun MediaSettingsPreview(
-    sensitiveMediaPreviewMode: SensitiveMediaPreviewMode,
+    focus: MediaPreviewFocus,
+    sensitiveMediaPreviewMode: SensitiveMediaPreviewMode?,
     videoAutoplay: VideoAutoplay,
     startVideosMuted: Boolean,
     videoTimelineSize: VideoTimelineSize,
@@ -93,7 +102,12 @@ internal fun MediaSettingsPreview(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        stringResource(R.string.all_media_fullscreen_playback_and_gestures_tap_to),
+                        stringResource(
+                            when (focus) {
+                                MediaPreviewFocus.MEDIA -> R.string.all_media_preview_media_description
+                                MediaPreviewFocus.VIDEO -> R.string.all_media_preview_video_description
+                            },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -112,6 +126,7 @@ internal fun MediaSettingsPreview(
             }
 
             UnifiedMediaPreviewSample(
+                focus = focus,
                 sensitiveMediaPreviewMode = sensitiveMediaPreviewMode,
                 videoAutoplay = videoAutoplay,
                 startVideosMuted = startVideosMuted,
@@ -131,7 +146,8 @@ internal fun MediaSettingsPreview(
 
 @Composable
 private fun UnifiedMediaPreviewSample(
-    sensitiveMediaPreviewMode: SensitiveMediaPreviewMode,
+    focus: MediaPreviewFocus,
+    sensitiveMediaPreviewMode: SensitiveMediaPreviewMode?,
     videoAutoplay: VideoAutoplay,
     startVideosMuted: Boolean,
     videoTimelineSize: VideoTimelineSize,
@@ -143,6 +159,7 @@ private fun UnifiedMediaPreviewSample(
     landscapeBrightnessGestureEnabled: Boolean,
     landscapeVolumeGestureEnabled: Boolean,
 ) {
+    val video = focus == MediaPreviewFocus.VIDEO
     val brightnessEnabled =
         landscapeVideoGesturesEnabled && landscapeBrightnessGestureEnabled
     val volumeEnabled =
@@ -163,13 +180,13 @@ private fun UnifiedMediaPreviewSample(
     // LOWUI8_MEDIA_PREVIEW_CAPTIONS_FOLLOW_THE_VIEWER_V1 (OCB-260): the
     // viewer's rule, so Hidden shows no caption and Below waits for the
     // controls like the viewer's metadata.
-    val captionOverlayVisible = mediaPreviewCaptionVisible(
+    val captionOverlayVisible = !video && mediaPreviewCaptionVisible(
         placement = MediaCaptionMode.OVERLAY,
         mode = mediaCaptionMode,
         fullscreenMode = fullscreenCaptionMode,
         controlsVisible = controlsVisible,
     )
-    val mediaCaptionBelow = mediaPreviewCaptionVisible(
+    val mediaCaptionBelow = !video && mediaPreviewCaptionVisible(
         placement = MediaCaptionMode.BELOW_MEDIA,
         mode = mediaCaptionMode,
         fullscreenMode = fullscreenCaptionMode,
@@ -199,7 +216,7 @@ private fun UnifiedMediaPreviewSample(
                 FjordPreviewBackdrop(backdropModifier)
 
                 when (sensitiveMediaPreviewMode) {
-                    SensitiveMediaPreviewMode.BLUR_AND_PRELOAD -> Unit
+                    null, SensitiveMediaPreviewMode.BLUR_AND_PRELOAD -> Unit
 
                     SensitiveMediaPreviewMode.LOAD_ON_TAP -> {
                         Box(
@@ -265,7 +282,7 @@ private fun UnifiedMediaPreviewSample(
                     }
                 }
 
-                Spacer(
+                if (video) Spacer(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .width(1.dp)
@@ -273,7 +290,7 @@ private fun UnifiedMediaPreviewSample(
                         .background(Color.White.copy(alpha = splitAlpha)),
                 )
 
-                Row(
+                if (video) Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
@@ -301,7 +318,7 @@ private fun UnifiedMediaPreviewSample(
                     )
                 }
 
-                if (mediaLabelsVisible) {
+                if (!video && mediaLabelsVisible) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -359,7 +376,7 @@ private fun UnifiedMediaPreviewSample(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
+                        if (video) Icon(
                             if (startVideosMuted) {
                                 Symbols.VolumeOff
                             } else {
@@ -375,13 +392,14 @@ private fun UnifiedMediaPreviewSample(
                             modifier = Modifier.size(18.dp),
                             tint = Color.White,
                         )
-                        Text(
+                        if (!video) Text(
                             autoplayLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                         )
 
-                        Box(
+                        if (!video) Spacer(Modifier.weight(1f))
+                        if (video) Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(timelineHeight)

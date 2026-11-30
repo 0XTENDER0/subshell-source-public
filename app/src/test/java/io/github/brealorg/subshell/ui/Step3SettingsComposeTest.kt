@@ -96,8 +96,10 @@ class Step3SettingsComposeTest {
     }
 
     @Test
-    fun theNavigationPageHasItsCommunitiesLabelsRowAndSearchFindsIt() {
-        show(SettingsDestination.NAVIGATION)
+    // SETTINGSMAP01 (2026-11-29): Communities labels writes names across the app, so it moved
+    // from Navigation & gestures to Appearance › Size & text.
+    fun theAppearancePageHasItsCommunitiesLabelsRowAndSearchFindsIt() {
+        show(SettingsDestination.APPEARANCE)
         scrollTo("Communities labels")
 
         assertTrue(count("Communities labels") > 0)

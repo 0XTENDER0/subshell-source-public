@@ -110,7 +110,9 @@ class Issue249PredictiveBackPagesTest {
             }
         }
         assertTheGestureShrinksThePage("Diagnostics")
-        assertTrue("back at the Settings list", shown(SettingsDestination.ACCOUNTS.title))
+        // SETTINGSREVIEW02_A_RESTORED_SUBPAGE_KNOWS_ITS_PARENT_V1: Diagnostics opened straight goes
+        // back to Help & about, which holds its row (it went to the list before).
+        assertTrue("back at Help & about", shown(SettingsDestination.ABOUT.title) && !shown(SettingsDestination.ACCOUNTS.title))
     }
 
     @Test

@@ -32,7 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Issue #38: the app lock rows in Settings > Feed & content > Privacy. */
+/** Issue #38: the app lock rows in Settings > Privacy & security (SETTINGSMAP01; was Feed & content > Privacy). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp")
 class AppLockSettingsComposeTest {
@@ -72,7 +72,7 @@ class AppLockSettingsComposeTest {
                         state = state,
                         backupRepository = repository,
                         onBack = {},
-                        initialDestinationName = SettingsDestination.FEEDS.name,
+                        initialDestinationName = SettingsDestination.PRIVACY.name,
                     )
                 }
             }

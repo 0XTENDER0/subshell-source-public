@@ -25,6 +25,7 @@ import io.github.brealorg.subshell.ui.components.RouteTopBar
 import io.github.brealorg.subshell.ui.components.rememberRouteTopBarScrollBehavior
 import io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState
 import io.github.brealorg.subshell.ui.noticeCopied
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.theme.isDarkScheme
 import io.github.brealorg.subshell.ui.theme.withMinContrast
@@ -3947,7 +3948,7 @@ private fun CommentRow(
     val vote = state.effectiveCommentVote(comment)
     val displayedUpvotes = state.effectiveCommentScore(comment)
     val displayedTime = commentTimeLabel(
-        relativeAge = comment.age,
+        relativeAge = shortAge(comment.age),
         createdEpochSeconds = comment.createdEpochSeconds,
         format = state.commentTimeFormat,
     )

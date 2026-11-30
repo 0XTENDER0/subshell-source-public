@@ -142,6 +142,7 @@ import io.github.brealorg.subshell.ui.error.RemoteMediaKind
 import io.github.brealorg.subshell.ui.error.mediaSourceHost
 import io.github.brealorg.subshell.ui.error.remoteMediaErrorPresentation
 import io.github.brealorg.subshell.ui.mediaActionsAtStart
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import java.net.URI
 import java.net.URLDecoder
@@ -2202,7 +2203,7 @@ private fun CrosspostPanel(post: Post, state: SubshellState) {
                             )
                             if (source.age.isNotBlank()) {
                                 Text(
-                                    text = " · ${source.age}",
+                                    text = " · ${shortAge(source.age)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

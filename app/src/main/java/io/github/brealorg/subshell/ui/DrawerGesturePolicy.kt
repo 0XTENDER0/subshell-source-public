@@ -15,4 +15,7 @@ internal fun drawerGesturesEnabled(
     inContext: Boolean,
     swipeActionsEnabled: Boolean,
     drawerOpen: Boolean,
-): Boolean = !inContext && (!swipeActionsEnabled || drawerOpen)
+): Boolean =
+    // NAVAUDIT01_AN_OPEN_DRAWER_CAN_ALWAYS_BE_CLOSED_V1 (code review 2026-11-29): a drawer still
+    // open when a link or notification pushes a page keeps its scrim tap and drag-to-close.
+    drawerOpen || (!inContext && !swipeActionsEnabled)

@@ -44,7 +44,7 @@ internal fun Modifier.predictiveMediaContent(
                 val scale = 1f - (1f - PredictiveMediaBackMinScale) * progress
                 scaleX = scale
                 scaleY = scale
-                val direction = if (state.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                val direction = io.github.brealorg.subshell.ui.app.predictiveBackShiftDirection(state.swipeEdge)
                 translationX = direction * 16.dp.toPx() * progress
                 shape = RoundedCornerShape(24.dp * progress)
                 clip = true

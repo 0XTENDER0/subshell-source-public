@@ -38,6 +38,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,6 +78,32 @@ internal fun Modifier.readingColumn(maxWidth: Dp = ReadingMaxWidth): Modifier =
         .widthIn(max = maxWidth)
         .fillMaxHeight()
 
+/**
+ * TABLETAUDIT01_THE_SPLIT_STEERS_CLEAR_OF_THE_HINGE_V1 (code review 2026-11-29): on a
+ * foldable in book posture the fixed 360 dp list put the pane edge and the detail's start
+ * in the fold. With a separating vertical hinge inside the row, the list ends where the
+ * hinge starts and the hinge is left empty, as Google's list-detail scaffold does; when
+ * that would leave either pane narrower than [minPanePx], the usual geometry stays.
+ * Returns the list width and the gap in pixels, or null for the usual geometry.
+ */
+internal fun hingeAlignedListPanePx(
+    rowLeftPx: Float,
+    rowWidthPx: Float,
+    separatingVerticalHinges: List<Rect>,
+    minPanePx: Float,
+): Pair<Float, Float>? {
+    val hinge = separatingVerticalHinges.firstOrNull { hinge ->
+        hinge.left > rowLeftPx && hinge.right < rowLeftPx + rowWidthPx
+    } ?: return null
+    val listWidth = hinge.left - rowLeftPx
+    val detailWidth = rowLeftPx + rowWidthPx - hinge.right
+    if (listWidth < minPanePx || detailWidth < minPanePx) return null
+    return listWidth to (hinge.right - hinge.left)
+}
+
+/** The narrowest pane a hinge-aligned split may leave. */
+internal val ExpandedHingePaneMinWidth = 240.dp
+
 // A11Y01A4_EXPANDED_LIST_DETAIL_SURFACE_V1
 @Composable
 internal fun ExpandedListDetailSurface(
@@ -93,14 +128,50 @@ internal fun ExpandedListDetailSurface(
         // M3224_ONE_LIST_DETAIL_GEOMETRY_V1 (#224): one geometry on every window
         // and route: a 360 dp list and the detail filling the rest, its content
         // centred at the reading width (the old 1200 dp cap never applied).
+        val hinges = currentWindowAdaptiveInfoV2()
+            .windowPosture.hingeList
+            .filter { hinge -> hinge.isSeparating && hinge.isVertical }
+            .map { hinge -> hinge.bounds }
+        var rowBounds by remember { mutableStateOf<Rect?>(null) }
+        val density = LocalDensity.current
+        val hingeSplit = rowBounds?.let { row ->
+            hingeAlignedListPanePx(
+                rowLeftPx = row.left,
+                rowWidthPx = row.width,
+                separatingVerticalHinges = hinges,
+                minPanePx = with(density) { ExpandedHingePaneMinWidth.toPx() },
+            )
+        }
+        val listPaneWidth = hingeSplit?.let { (list, _) -> with(density) { list.toDp() } } ?: ExpandedListPaneWidth
+        val dividerWidth = hingeSplit?.let { (_, gap) -> with(density) { gap.toDp() }.coerceAtLeast(1.dp) } ?: 1.dp
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                // PRERELEASE01_THE_SPLIT_FOLLOWS_ITS_ROW_ONLY_BESIDE_A_HINGE_V1 (review before
+                // 1.0.10): window bounds include the predictive Back scale, so writing them
+                // recomposed every two-pane screen on each frame of the gesture. Only a window
+                // with a hinge needs the row's place, and only a whole-pixel move counts.
+                .then(
+                    if (hinges.isEmpty()) {
+                        Modifier
+                    } else {
+                        Modifier.onGloballyPositioned { coordinates ->
+                            val bounds = coordinates.boundsInWindow()
+                            val rounded = Rect(
+                                bounds.left.roundToInt().toFloat(),
+                                bounds.top.roundToInt().toFloat(),
+                                bounds.right.roundToInt().toFloat(),
+                                bounds.bottom.roundToInt().toFloat(),
+                            )
+                            if (rounded != rowBounds) rowBounds = rounded
+                        }
+                    },
+                ),
         ) {
             Surface(
                 modifier = Modifier
-                    .width(ExpandedListPaneWidth)
+                    .width(listPaneWidth)
                     .fillMaxHeight(),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
@@ -134,7 +205,7 @@ internal fun ExpandedListDetailSurface(
 
             Surface(
                 modifier = Modifier
-                    .width(1.dp)
+                    .width(dividerWidth)
                     .fillMaxHeight(),
                 color = MaterialTheme.colorScheme.outlineVariant,
             ) {}

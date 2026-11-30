@@ -101,6 +101,7 @@ import io.github.brealorg.subshell.ui.VoteColorPalette
 import io.github.brealorg.subshell.ui.VoteControlMode
 import io.github.brealorg.subshell.ui.canonicalRedditPostUrl
 import io.github.brealorg.subshell.ui.sharePostLink
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.supportsTimePeriod
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.theme.SubshellOrange
@@ -1327,6 +1328,17 @@ fun PostCard(
                         }
                     },
                 )
+                // FEEDCARDAUDIT01_EVERY_LAYOUT_CAN_SHARE_A_POST_V1 (code review 2026-11-29):
+                // only Large had a Share button; the other layouts share from here.
+                if (layout != PostLayout.LARGE) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.feed_share)) },
+                        onClick = {
+                            overflowExpanded = false
+                            sharePostLink(context, post, notices)
+                        },
+                    )
+                }
                 // ISSUE300_ONE_COPY_ENTRY_OPENS_A_SHEET_V1: Copy text, Select text,
                 // the post's link and the links in it, in one sheet.
                 DropdownMenuItem(
@@ -1502,7 +1514,7 @@ fun PostCard(
                                 }
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "· ${post.age}",
+                                    text = "· ${shortAge(post.age)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1530,9 +1542,9 @@ fun PostCard(
                         modifier = Modifier.padding(top = 6.dp),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
                     ) {
-                        if (showRemoved) MetadataChip("REMOVED", tone = MetadataChipTone.SENSITIVE)
-                        if (post.pinned) MetadataChip("PINNED")
-                        if (post.moderatorPost) MetadataChip("MOD")
+                        if (showRemoved) MetadataChip(stringResource(R.string.feed_label_removed), tone = MetadataChipTone.SENSITIVE)
+                        if (post.pinned) MetadataChip(stringResource(R.string.feed_label_pinned))
+                        if (post.moderatorPost) MetadataChip(stringResource(R.string.feed_label_mod))
                         post.flair?.let { flair ->
                             val flairSearch = flairSearchTarget(post)
                             PostFlairChip(

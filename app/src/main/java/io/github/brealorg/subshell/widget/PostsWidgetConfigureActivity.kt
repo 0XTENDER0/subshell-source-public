@@ -62,9 +62,17 @@ class PostsWidgetConfigureActivity : FragmentActivity() {
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID,
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        setResult(RESULT_CANCELED, resultIntent(appWidgetId))
+        // WIDGETAUDIT01_A_CHOICE_SURVIVES_A_RECREATION_V1 (code review 2026-11-29): a recreation
+        // between the pick and the finish set the result back to cancelled and showed the picker
+        // again, so the launcher could drop a widget whose place was already stored.
+        chosen = savedInstanceState?.getBoolean(CHOSEN_STATE_KEY) == true
+        setResult(if (chosen) RESULT_OK else RESULT_CANCELED, resultIntent(appWidgetId))
         if (!isOwnPostsWidget(this, appWidgetId)) {
             finish()
+            return
+        }
+        if (chosen) {
+            updateWidgetAndFinish(appWidgetId)
             return
         }
         enableEdgeToEdge()
@@ -96,15 +104,37 @@ class PostsWidgetConfigureActivity : FragmentActivity() {
     }
 
     private var unlocked = false
+    private var chosen = false
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(UNLOCKED_STATE_KEY, unlocked)
+        outState.putBoolean(CHOSEN_STATE_KEY, chosen)
     }
 
     private fun showPicker(appWidgetId: Int) {
+        // WIDGETAUDIT01_THE_WIDGET_SETUP_WEARS_THE_READERS_THEME_V1 (code review 2026-11-29): it
+        // always used wallpaper colours, the system's light or dark and the default sizes.
         setContent {
-            SubshellTheme(dynamicColor = true) {
+            // PRERELEASE01_THE_WIDGET_SETUP_READS_ITS_THEME_OFF_THE_MAIN_THREAD_V1 (review before
+            // 1.0.10): the first settings read parsed the file before the first frame. Nothing
+            // is drawn until the theme is read (no flash of the wrong one).
+            val stored by androidx.compose.runtime.produceState<io.github.brealorg.subshell.ui.SubshellSettings?>(null) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    storedThemeSettings(
+                        io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.of(applicationContext),
+                    )
+                }
+            }
+            val theme = stored ?: return@setContent
+            SubshellTheme(
+                mode = theme.themeMode,
+                dynamicColor = theme.dynamicColor,
+                pureBlack = theme.pureBlackDarkTheme,
+                textScale = theme.appTextScale.factor,
+                uiScale = theme.appUiScale.factor,
+                palette = io.github.brealorg.subshell.ui.theme.ThemePalette(theme.themeColour, theme.themeStyle, theme.themeContrast),
+            ) {
                 var communities by remember { mutableStateOf<List<String>?>(null) }
                 LaunchedEffect(Unit) {
                     communities = SubshellWidgetData.joinedCommunities(applicationContext)
@@ -124,8 +154,13 @@ class PostsWidgetConfigureActivity : FragmentActivity() {
         // OFFLINEAUDIT01_A_WIDGET_READ_LETS_CANCELLATION_THROUGH_V1: the choice is stored, so the
         // result says so at once; a cancelled draw (the activity went) stays cancelled.
         setResult(RESULT_OK, resultIntent(appWidgetId))
+        chosen = true
         // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: a running session reads the new source.
         SubshellWidgets.markChanged()
+        updateWidgetAndFinish(appWidgetId)
+    }
+
+    private fun updateWidgetAndFinish(appWidgetId: Int) {
         lifecycleScope.launch {
             widgetReadOrNull {
                 val glanceId = GlanceAppWidgetManager(applicationContext).getGlanceIdBy(appWidgetId)
@@ -140,6 +175,30 @@ class PostsWidgetConfigureActivity : FragmentActivity() {
 }
 
 private const val UNLOCKED_STATE_KEY = "unlocked"
+private const val CHOSEN_STATE_KEY = "chosen"
+
+/** The reader's theme choices as stored (Appearance); defaults for what was never set. */
+internal fun storedThemeSettings(preferences: android.content.SharedPreferences): io.github.brealorg.subshell.ui.SubshellSettings {
+    val booleans = listOf(
+        io.github.brealorg.subshell.ui.SubshellSettings.DYNAMIC_COLOR,
+        io.github.brealorg.subshell.ui.SubshellSettings.PURE_BLACK_DARK_THEME,
+    )
+    val strings = listOf(
+        io.github.brealorg.subshell.ui.SubshellSettings.THEME_MODE,
+        io.github.brealorg.subshell.ui.SubshellSettings.THEME_COLOUR,
+        io.github.brealorg.subshell.ui.SubshellSettings.THEME_STYLE,
+        io.github.brealorg.subshell.ui.SubshellSettings.THEME_CONTRAST,
+        io.github.brealorg.subshell.ui.SubshellSettings.APP_TEXT_SCALE,
+        io.github.brealorg.subshell.ui.SubshellSettings.APP_UI_SCALE,
+    )
+    return widgetReadOrNull {
+        val stored = booleans.filter(preferences::contains).associateWith { key -> preferences.getBoolean(key, false).toString() } +
+            strings.mapNotNull { key -> preferences.getString(key, null)?.let { value -> key to value } }
+        io.github.brealorg.subshell.ui.SubshellSettings.fromStorageMap(
+            io.github.brealorg.subshell.ui.SubshellSettings().toStorageMap() + stored,
+        )
+    } ?: io.github.brealorg.subshell.ui.SubshellSettings()
+}
 
 /** APPLOCKAUDIT01_THE_WIDGET_SETUP_ASKS_FOR_THE_UNLOCK_V1 */
 internal fun postsWidgetSetupNeedsUnlock(context: Context): Boolean {
