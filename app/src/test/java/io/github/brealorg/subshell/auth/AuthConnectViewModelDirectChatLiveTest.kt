@@ -272,6 +272,7 @@ class AuthConnectViewModelDirectChatLiveTest {
         assertNull(state.reactingEventId)
         assertNull(state.reactionFailureKind)
         assertEquals(listOf(DirectChatReaction("\$r1", "\$m1", reactionKey, senderIsSelf = true)), state.reactions)
+        idleUntil { cache.load(account, item, peer) != null }
         val cached = cache.load(account, item, peer)
         assertEquals(listOf("\$r1"), cached?.reactions?.map { it.reactionEventId })
     }
@@ -369,7 +370,7 @@ class AuthConnectViewModelDirectChatLiveTest {
         val viewModel = reactionViewModel(reader, FakeReactionWriter(), probe)
 
         viewModel.inbox().startRedditDirectChatLive(account, item, peer)
-        idle()
+        idleUntil { reader.callbacks != null }
         assertEquals(listOf("\$cached"), viewModel.inbox().directChatLiveUiState.value.reactions.map { it.reactionEventId })
         assertEquals(0, probe.calls)
 
@@ -404,7 +405,7 @@ class AuthConnectViewModelDirectChatLiveTest {
 
     private fun goLive(viewModel: AuthConnectViewModel, reader: FakeReader) {
         viewModel.inbox().startRedditDirectChatLive(account, item, peer)
-        idle()
+        idleUntil { reader.callbacks != null }
         reader.callbacks!!.connected()
         reader.callbacks!!.messages(listOf(bubble("\$m1", outgoing = true), bubble("\$m2", outgoing = false)))
         idle()
@@ -487,6 +488,18 @@ class AuthConnectViewModelDirectChatLiveTest {
         )
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    // INBOXAUDIT01_THE_REACTION_CACHE_IS_READ_OFF_THE_MAIN_THREAD_V1: the reaction cache is read
+    // and written on Dispatchers.IO, so the main looper alone does not reach the stream or the save.
+    private fun idleUntil(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (true) {
+            idle()
+            if (condition()) return
+            check(System.nanoTime() < deadline) { "condition not met within 2 s" }
+            Thread.sleep(5)
+        }
+    }
     private fun idleFor(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     private fun bubble(id: String, outgoing: Boolean) = MessageBubble(

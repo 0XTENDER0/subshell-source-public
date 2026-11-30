@@ -5,12 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CustomFeedManagementPolicyTest {
-    @Test
-    fun countLabelUsesSingularAndPlural() {
-        assertEquals("0 feeds", customFeedCountLabel(0))
-        assertEquals("1 feed", customFeedCountLabel(1))
-        assertEquals("2 feeds", customFeedCountLabel(2))
-    }
+    // The feed count ("1 feed", "2 feeds") is a plural resource now
+    // (CUSTOMFEEDAUDIT01_CUSTOM_FEED_TEXTS_ARE_RESOURCES_V1); CustomFeedAudit01TextsTest checks it.
 
     @Test
     fun redditMultiPathIsParsedWithoutResluggingDisplayName() {

@@ -6,13 +6,10 @@ import io.github.brealorg.subshell.data.RepositoryPageRequest
 import io.github.brealorg.subshell.data.redditAccountHistoryQueryKey
 import io.github.brealorg.subshell.data.auth.AuthProfileHistoryCapability
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditAccountHistoryCommentLoader
-import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditProfileCommentsFailureKind
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditProfileCommentsLoader
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditProfileCommentsResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditProfileCommentsSnapshot
-import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.toFailureDetails
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.LocalFailureKind
@@ -189,49 +186,20 @@ internal class RedditProfileCommentsLoader(
             kind = kind,
         )
 
-        val authResult =
-            capability.ensureAuthorized(account)
-
         val session =
-            when (authResult) {
-                is AuthSessionResult.Authenticated ->
-                    authResult.session
-
-                AuthSessionResult.ReauthenticationRequired ->
-                    return AuthenticatedRedditProfileCommentsResult
-                        .AuthorizationRequired
-
-                is AuthSessionResult.EndpointFailure ->
+            when (val access = capability.ensureAuthorized(account).historyReadSession()) {
+                is HistoryReadSession.Ready -> access.session
+                HistoryReadSession.AuthorizationRequired ->
+                    return AuthenticatedRedditProfileCommentsResult.AuthorizationRequired
+                is HistoryReadSession.Failed ->
                     return failed(
-                        kind =
-                            AuthenticatedRedditProfileCommentsFailureKind
-                                .SESSION,
-                        retryable =
-                            authResult.result.profileHistoryRetryable(),
-                        details = authResult.result.toFailureDetails(),
-                    )
-
-                AuthSessionResult.StorageFailure ->
-                    return failed(
-                        kind =
-                            AuthenticatedRedditProfileCommentsFailureKind
-                                .STORAGE,
-                        retryable = true,
-                    )
-
-                AuthSessionResult.NoPendingCallback ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                    )
-
-                AuthSessionResult.ClientConfigurationMismatch ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                    )
-
-                is AuthSessionResult.AuthorizationDenied ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
+                        kind = if (access.storage) {
+                            AuthenticatedRedditProfileCommentsFailureKind.STORAGE
+                        } else {
+                            AuthenticatedRedditProfileCommentsFailureKind.SESSION
+                        },
+                        retryable = access.retryable,
+                        details = access.details,
                     )
             }
 
@@ -341,49 +309,20 @@ internal class RedditProfileCommentsLoader(
                     AuthenticatedRedditProfileCommentsFailureKind.PROTOCOL,
                 )
 
-        val authResult =
-            capability.ensureAuthorized(account)
-
         val session =
-            when (authResult) {
-                is AuthSessionResult.Authenticated ->
-                    authResult.session
-
-                AuthSessionResult.ReauthenticationRequired ->
-                    return AuthenticatedRedditProfileCommentsResult
-                        .AuthorizationRequired
-
-                is AuthSessionResult.EndpointFailure ->
+            when (val access = capability.ensureAuthorized(account).historyReadSession()) {
+                is HistoryReadSession.Ready -> access.session
+                HistoryReadSession.AuthorizationRequired ->
+                    return AuthenticatedRedditProfileCommentsResult.AuthorizationRequired
+                is HistoryReadSession.Failed ->
                     return failed(
-                        kind =
-                            AuthenticatedRedditProfileCommentsFailureKind
-                                .SESSION,
-                        retryable =
-                            authResult.result.profileHistoryRetryable(),
-                        details = authResult.result.toFailureDetails(),
-                    )
-
-                AuthSessionResult.StorageFailure ->
-                    return failed(
-                        kind =
-                            AuthenticatedRedditProfileCommentsFailureKind
-                                .STORAGE,
-                        retryable = true,
-                    )
-
-                AuthSessionResult.NoPendingCallback ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                    )
-
-                AuthSessionResult.ClientConfigurationMismatch ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                    )
-
-                is AuthSessionResult.AuthorizationDenied ->
-                    return failed(
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
+                        kind = if (access.storage) {
+                            AuthenticatedRedditProfileCommentsFailureKind.STORAGE
+                        } else {
+                            AuthenticatedRedditProfileCommentsFailureKind.SESSION
+                        },
+                        retryable = access.retryable,
+                        details = access.details,
                     )
             }
 
@@ -531,50 +470,20 @@ internal class RedditProfileCommentsLoader(
 
         // CACHE04_TARGET_POST_FROM_REDDIT_V1: see RedditInboxLoader.
 
-        val authorization =
-            capability.ensureAuthorized(account)
-
-        val session = when (authorization) {
-            is AuthSessionResult.Authenticated ->
-                authorization.session
-
-            AuthSessionResult.ReauthenticationRequired ->
-                return AuthenticatedRedditProfileCommentTargetResult
-                    .AuthorizationRequired
-
-            is AuthSessionResult.EndpointFailure ->
+        val session = when (val access = capability.ensureAuthorized(account).historyReadSession()) {
+            is HistoryReadSession.Ready -> access.session
+            HistoryReadSession.AuthorizationRequired ->
+                return AuthenticatedRedditProfileCommentTargetResult.AuthorizationRequired
+            // ISSUE32_REFUSED_READS_CARRY_THEIR_DETAILS_V1
+            is HistoryReadSession.Failed ->
                 return AuthenticatedRedditProfileCommentTargetResult.Failed(
-                    kind =
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                    retryable =
-                        authorization.result.profileHistoryTargetRetryable(),
-                    // ISSUE32_REFUSED_READS_CARRY_THEIR_DETAILS_V1
-                    details = authorization.result.toFailureDetails(),
-                )
-
-            AuthSessionResult.StorageFailure ->
-                return AuthenticatedRedditProfileCommentTargetResult.Failed(
-                    kind =
-                        AuthenticatedRedditProfileCommentsFailureKind.STORAGE,
-                    retryable = true,
-                )
-
-            AuthSessionResult.NoPendingCallback ->
-                return AuthenticatedRedditProfileCommentTargetResult.Failed(
-                    kind =
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                )
-
-            AuthSessionResult.ClientConfigurationMismatch ->
-                return AuthenticatedRedditProfileCommentTargetResult.Failed(
-                    kind =
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
-                )
-
-            is AuthSessionResult.AuthorizationDenied ->
-                return AuthenticatedRedditProfileCommentTargetResult.Failed(
-                    kind =
-                        AuthenticatedRedditProfileCommentsFailureKind.SESSION,
+                    kind = if (access.storage) {
+                        AuthenticatedRedditProfileCommentsFailureKind.STORAGE
+                    } else {
+                        AuthenticatedRedditProfileCommentsFailureKind.SESSION
+                    },
+                    retryable = access.retryable,
+                    details = access.details,
                 )
         }
 
@@ -632,15 +541,6 @@ internal class RedditProfileCommentsLoader(
                     capability.bearerTokenProvider(accessToken),
             ),
         )
-
-    private fun OAuthEndpointResult<*>.profileHistoryTargetRetryable():
-        Boolean =
-        when (this) {
-            is OAuthEndpointResult.HttpFailure -> retryable
-            is OAuthEndpointResult.TransportFailure -> retryable
-            is OAuthEndpointResult.ProtocolFailure -> false
-            is OAuthEndpointResult.Success -> false
-        }
 
     private fun historySource(
         accessToken: String,
@@ -701,18 +601,3 @@ private fun normalizedProfileCommentsAccount(
     value
         .trim()
         .takeIf(String::isNotEmpty)
-
-private fun OAuthEndpointResult<*>.profileHistoryRetryable(): Boolean =
-    when (this) {
-        is OAuthEndpointResult.HttpFailure ->
-            retryable
-
-        is OAuthEndpointResult.TransportFailure ->
-            retryable
-
-        is OAuthEndpointResult.ProtocolFailure ->
-            false
-
-        is OAuthEndpointResult.Success ->
-            false
-    }

@@ -1,5 +1,7 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.model.feedImageUri
+import io.github.brealorg.subshell.ui.components.rememberFeedImageTargetWidthPx
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
 import android.content.pm.ActivityInfo
@@ -797,6 +799,9 @@ private fun GalleryViewerMedia(
                     adaptToExactSourceAspectRatio = true,
                     containerColor = Color.Transparent,
                     onSourceAspectRatioChanged = { sourceAspectRatio = it },
+                    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: the
+                    // original first; offline, the feed copy that was saved.
+                    fallbackUri = item.feedImageUri(rememberFeedImageTargetWidthPx()),
                 )
             }
         }
@@ -887,6 +892,9 @@ private fun ZoomableImage(post: Post, onTap: () -> Unit, onZoomChanged: (Boolean
                 aspectRatio = null,
                 containerColor = Color.Transparent,
                 onSourceAspectRatioChanged = { sourceAspectRatio = it },
+                // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: the
+                // original first; offline, the feed copy that was saved.
+                fallbackUri = post.feedImageUri(rememberFeedImageTargetWidthPx()),
             )
         }
     } else {

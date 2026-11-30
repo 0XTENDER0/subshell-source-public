@@ -95,7 +95,7 @@ class Step3VoteComposeTest {
     }
 
     @Test
-    fun anUpvoteSendsOneRequestShowsTheNewScoreAndHoldsOnlyTheVoteButtons() {
+    fun anUpvoteSendsOneRequestShowsTheNewScoreAndAFurtherTapWaits() {
         val state = signedIn()
         val post = SampleData.posts.first().copy(id = "t3_abc123", score = 41, vote = 0)
         card(state, post)
@@ -105,7 +105,13 @@ class Step3VoteComposeTest {
 
         assertEquals(listOf(PostVoteRequest(account.stableId, "t3_abc123", 1)), requests)
         assertEquals(1, shown("42"))
-        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().assertIsNotEnabled()
+        // VOTEQUEUE01 (2026-11-21): the vote buttons stay live while the vote is sent (they
+        // used to be held); a further tap is shown at once and waits instead of being sent.
+        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().assertIsEnabled()
+        composeRule.onAllNodesWithContentDescription("Remove upvote").onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(1, requests.size)
+        assertEquals(1, shown("41"))
         composeRule.onAllNodesWithContentDescription("Save").onFirst().assertIsEnabled()
     }
 
@@ -181,6 +187,7 @@ class Step3VoteComposeTest {
 
         choose("Vote controls", "Arrows")
         assertEquals(VoteControlMode.COMPACT, state.voteControlMode)
+        // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1: vote colours sit under the vote buttons.
         choose("Vote colours", "Red & blue")
         assertEquals(VoteColorPalette.RED_BLUE, state.voteColorPalette)
     }

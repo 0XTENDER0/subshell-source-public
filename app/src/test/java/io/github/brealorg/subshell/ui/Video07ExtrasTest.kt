@@ -125,7 +125,6 @@ class Video07ExtrasTest {
     @Test
     fun everyExtraIsOffByDefault() {
         val state = SubshellState()
-        assertFalse(state.videoSpeedControls)
         assertFalse(state.videoDoubleTapSeek)
         assertFalse(state.videoHoldForDoubleSpeed)
         assertFalse(state.videoPictureInPicture)
@@ -151,25 +150,16 @@ class Video07ExtrasTest {
         } finally {
             coordinator.releaseWithoutHanging()
         }
-        assertEquals("Normal", videoSpeedLabel(1f))
-        assertEquals("1.5×", videoSpeedLabel(1.5f))
-        assertEquals("0.75×", videoSpeedLabel(0.75f))
+        assertEquals("Normal", videoSpeedLabel(1f, context.resources))
+        assertEquals("1.5×", videoSpeedLabel(1.5f, context.resources))
+        assertEquals("0.75×", videoSpeedLabel(0.75f, context.resources))
     }
 
+    // ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1 (owner 2026-11-22): speed is
+    // offered in every video; there is no setting any more.
     @Test
-    fun playbackOptionsOfferSpeedOnlyWithTheSetting() {
-        val off = SubshellState()
-        off.playVideo(video.id)
-        showFullscreen(off)
-        composeRule.onNodeWithContentDescription("Playback options").performClick()
-        frames()
-        composeRule.onNodeWithText("Choices apply to this video session").assertExists()
-        composeRule.onAllNodesWithText("Speed").assertCountEquals(0)
-    }
-
-    @Test
-    fun playbackOptionsShowSpeedWhenTheReaderTurnedItOn() {
-        val on = SubshellState(initialVideoSpeedControls = true)
+    fun playbackOptionsAlwaysOfferSpeed() {
+        val on = SubshellState()
         on.playVideo(video.id)
         showFullscreen(on)
         composeRule.onNodeWithContentDescription("Playback options").performClick()
@@ -181,8 +171,8 @@ class Video07ExtrasTest {
     }
 
     @Test
-    fun fullScreenHasASpeedButtonDownToAQuarterWithTheSetting() {
-        val on = SubshellState(initialVideoSpeedControls = true)
+    fun fullScreenAlwaysHasASpeedButtonDownToAQuarter() {
+        val on = SubshellState()
         on.playVideo(video.id)
         showFullscreen(on)
 
@@ -190,14 +180,6 @@ class Video07ExtrasTest {
         frames()
         composeRule.onNodeWithText("0.25×").assertExists()
         composeRule.onNodeWithText("0.5×").assertExists()
-    }
-
-    @Test
-    fun withoutTheSettingFullScreenHasNoSpeedButton() {
-        val off = SubshellState()
-        off.playVideo(video.id)
-        showFullscreen(off)
-        composeRule.onAllNodesWithContentDescription("Playback speed, 1×").assertCountEquals(0)
     }
 
     @Test

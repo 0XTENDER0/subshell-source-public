@@ -168,6 +168,8 @@ import io.github.brealorg.subshell.ui.screens.CommentMediaViewerScreen
 import io.github.brealorg.subshell.data.account.UserFlairMutationRequest
 import io.github.brealorg.subshell.data.account.UserFlairUiState
 import io.github.brealorg.subshell.ui.app.SettingsReviewNudge
+import io.github.brealorg.subshell.ui.app.BackupFolderNudge
+import io.github.brealorg.subshell.ui.app.DeviceSyncEffect
 import io.github.brealorg.subshell.ui.app.CrashReportPrompt
 import io.github.brealorg.subshell.ui.app.UpdateAvailableNotice
 
@@ -444,6 +446,9 @@ fun SubshellApp(
         }
     }
 
+    // STARTUP02_A_NEW_INSTALL_STARTS_THE_SETTINGS_NUDGE_CLOCK_V1
+    io.github.brealorg.subshell.ui.app.SettingsReviewNewInstallClock(state)
+
     var redditOnboardingConnectRequested by rememberSaveable {
         mutableStateOf(false)
     }
@@ -517,6 +522,12 @@ fun SubshellApp(
     ) {
         CompositionLocalProvider(
             io.github.brealorg.subshell.ui.components.LocalCleanLinks provides state.cleanLinks,
+            io.github.brealorg.subshell.ui.components.LocalSwipeDistance provides state.swipeDistance,
+            io.github.brealorg.subshell.ui.components.LocalCommentMediaPolicy provides
+                io.github.brealorg.subshell.ui.components.CommentMediaPolicy(
+                    loadAutomatically = state.commentPicturesLoadAutomatically,
+                    gifsPlay = state.videoAutoplayAllowed,
+                ),
             LocalModeratorToolsNavigation provides moderatorToolsNavigation,
             LocalModeratorToolsWorkspaceContent provides moderatorToolsWorkspaceContent,
             LocalModeratorReports provides moderatorReportsEntries,
@@ -531,6 +542,7 @@ fun SubshellApp(
                 pureBlack = state.pureBlackDarkTheme,
                 textScale = state.appTextScale.factor,
                 uiScale = state.appUiScale.factor,
+                palette = state.themePalette,
             )
             SideEffect { onThemeSettingsChanged(themeSettings) }
             SubshellTheme(
@@ -539,6 +551,7 @@ fun SubshellApp(
             pureBlack = state.pureBlackDarkTheme,
             textScale = state.appTextScale.factor,
             uiScale = state.appUiScale.factor,
+            palette = state.themePalette,
             codeFontFamily = state.codeFont.fontFamily,
             reduceMotion = state.motionReduced,
             manageSystemBarContrast =
@@ -680,10 +693,11 @@ fun SubshellApp(
             membership = redditCommunity.communityMembershipState,
             onChangeMembership = redditCommunity.onChangeCommunityMembership,
         )
-        // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: one pick action for every placement.
-        val randomNsfwCommunityAction = io.github.brealorg.subshell.ui.app.rememberRandomNsfwCommunityAction(
+        // ISSUE211/ISSUE319: one pick action for every placement and both kinds.
+        val randomCommunityAction = io.github.brealorg.subshell.ui.app.rememberRandomCommunityAction(
             state = state,
-            pick = redditCommunity.randomNsfwCommunity,
+            pick = redditCommunity.randomCommunity,
+            prefill = redditCommunity.prefillRandomCommunity,
             noticeHost = viewportErrorHostState,
         )
         val density = LocalDensity.current
@@ -763,6 +777,26 @@ fun SubshellApp(
             state = state,
             noticeHost = viewportErrorHostState,
         )
+        // SYNC01_DEVICES_KEEP_IN_STEP_THROUGH_THE_BACKUP_FOLDER_V1
+        DeviceSyncEffect(state = state, backupRepository = backupRepository)
+        // BACKUPPATH01_ONE_MORE_ASK_A_WEEK_AFTER_LATER_V1
+        BackupFolderNudge(
+            backupRepository = backupRepository,
+            noticeHost = viewportErrorHostState,
+            onOpenBackup = {
+                requestedSettingsDestinationName = SettingsDestination.BACKUP.name
+                state.openSecondary(SecondaryDestination.SETTINGS)
+            },
+        )
+        // BACKUPPATH03_A_FOUND_BACKUP_CAN_BE_RESTORED_AT_ONCE_V1: Review and restore, from the
+        // folder question or the setup flow, lands on Backup & restore with the preview open.
+        val pendingBackupRestoreId = state.pendingBackupRestoreId
+        LaunchedEffect(pendingBackupRestoreId) {
+            if (pendingBackupRestoreId != null) {
+                requestedSettingsDestinationName = SettingsDestination.BACKUP.name
+                state.openSecondary(SecondaryDestination.SETTINGS)
+            }
+        }
         // CRASH01_NEXT_START_OFFERS_A_REPORT_V1
         CrashReportPrompt(
             noticeHost = viewportErrorHostState,
@@ -947,8 +981,6 @@ fun SubshellApp(
             state = state,
             activeInboxContextualSelection = activeInboxContextualSelection,
         )
-        val topBarHiddenFraction by topBarHiddenFractionState
-        val bottomBarHiddenFraction by bottomBarHiddenFractionState
         // LONG01B_SCROLL_CAPTURE_BOTTOM_BOUND_V1
         // SUBS01B6_STABLE_MAIN_VIEWPORT_V1
         val stableMainContentBottomPadding =
@@ -981,6 +1013,13 @@ fun SubshellApp(
             onRefreshBlockedAccounts = onRefreshBlockedAccounts,
             onAppendBlockedAccounts = onAppendBlockedAccounts,
             onAuthorizeBlockedAccounts = onAuthorizeBlockedAccounts,
+            follows = io.github.brealorg.subshell.ui.screens.ProfileFollowEntryPoints(
+                subscriptions = redditSubscriptionsState,
+                membership = redditCommunity.communityMembershipState,
+                onChangeMembership = redditCommunity.onChangeCommunityMembership,
+                onAuthorize = redditCommunity.onAuthorizeCommunityMembership,
+                onRefresh = redditFeed.onLoadRedditSubscriptions,
+            ),
         )
 
         val createPostButtonVisible = when (val route = state.currentNavigationRoute) {
@@ -1006,9 +1045,17 @@ fun SubshellApp(
         } else {
             0
         }
+        // ISSUE322: what watched communities brought counts too, until read, dismissed or cleared.
+        val communityActivityGroups = io.github.brealorg.subshell.ui.screens.rememberCommunityActivityGroups(state)
+        val communityActivityUnreadCount = io.github.brealorg.subshell.inbox.communityActivityUnreadCount(
+            groups = communityActivityGroups,
+            dismissedIds = state.dismissedInboxActivityIds(state.activeAccountId),
+            clearBoundaryEpochSeconds = state.inboxActivityClearBoundary(state.activeAccountId),
+        )
         val inboxUnreadCount = (
             redditInboxUnreadCount.toLong() +
-                redditModmailUnreadCount.toLong()
+                redditModmailUnreadCount.toLong() +
+                communityActivityUnreadCount.toLong()
             )
             .coerceAtMost(Int.MAX_VALUE.toLong())
             .toInt()
@@ -1041,6 +1088,26 @@ fun SubshellApp(
                     activeCustomFeedPath = activeCustomFeedPath,
                 )
 
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: the topic filter's
+        // words and exceptions, and the communities it never hides (joined).
+        val joinedForTopics = redditSubscriptionsState
+            .takeIf { it.matches(state.activeAccountId) }
+            ?.communities?.map { it.name }
+            .orEmpty() + state.joinedCommunityIds
+        // CONTENTFILTERAUDIT01_THE_FIRST_FRAME_FILTERS_WITH_THE_READERS_TOPICS_V1: applied while
+        // composing, before the feed below reads it; a SideEffect ran after the first frame,
+        // which then showed the communities the topics hide (and hid joined ones).
+        val topicWords = state.contentFilters.topics
+        val topicExceptions = state.contentFilters.topicExceptions
+        val joinedTopicSet = joinedForTopics.toSet()
+        androidx.compose.runtime.remember(topicWords, topicExceptions, joinedTopicSet) {
+            io.github.brealorg.subshell.topics.CommunityTopics.configure(
+                topics = topicWords,
+                exceptions = topicExceptions,
+                joined = joinedTopicSet,
+            )
+        }
+
         val authenticatedHomeWithoutSubscriptions =
             state.activeAccountIsAuthenticated &&
                 authoritativeZeroSubscriptionHome(
@@ -1061,7 +1128,8 @@ fun SubshellApp(
         val drawerGesturesEnabled = drawerGesturesEnabled(
             inContext = inContext,
             swipeActionsEnabled = state.swipeActionsEnabled,
-            drawerOpen = rememberDrawerSettledOpen(drawerState),
+            // The target, so a drawer opening from the menu button already takes a scrim tap.
+            drawerOpen = drawerState.targetValue == androidx.compose.material3.DrawerValue.Open || drawerState.isOpen,
         )
         LaunchedEffect(drawerState.currentValue, drawerState.targetValue, drawerGesturesEnabled) {
             uiDebugLog(
@@ -1086,7 +1154,8 @@ fun SubshellApp(
                                 state = state,
                                 redditFeed = redditFeed,
                                 customFeeds = customFeeds,
-                                activeCustomFeedPath = activeCustomFeedPath,
+                                activeCustomFeedPath = activeCustomFeed?.path, // NAVAUDIT01_THE_DRAWER_MARKS_THE_FEED_SHOWN_V1
+                                drawerOpen = drawerState.targetValue == androidx.compose.material3.DrawerValue.Open,
                                 onSelectFeedSource = { source ->
                                     pendingAuthenticatedLandingAccountId = null
                                     activeCustomFeedPath = null
@@ -1103,8 +1172,8 @@ fun SubshellApp(
                                 onEditCommunityMute = { communityName ->
                                     communityMuteEditorName = communityName
                                 },
-                                // ISSUE211_RANDOM_NSFW_COMMUNITY_V1
-                                onRandomNsfwCommunity = randomNsfwCommunityAction?.let { action -> action::start },
+                                // ISSUE211/ISSUE319
+                                randomCommunityAction = randomCommunityAction,
                             ) { action ->
                                 action()
                                 drawerScope.launch { drawerState.close() }
@@ -1116,7 +1185,7 @@ fun SubshellApp(
                 CompositionLocalProvider(
                     LocalLayoutDirection provides layoutDirection,
                     LocalViewportErrorHostState provides viewportErrorHostState,
-                    io.github.brealorg.subshell.ui.app.LocalRandomNsfwCommunityAction provides randomNsfwCommunityAction,
+                    io.github.brealorg.subshell.ui.app.LocalRandomCommunityAction provides randomCommunityAction,
                     io.github.brealorg.subshell.ui.screens.LocalReadingStatsCommunities provides readingStatsCommunities,
                 ) {
                     RuntimeErrorReports(
@@ -1231,20 +1300,24 @@ fun SubshellApp(
                     state.currentNavigationRoute !is SubshellRoute.Main
                 // ISSUE274_LIST_ROUTES_KEEP_THE_NAVIGATION_BAR_V1: the route ends where
                 // the bar is now, so a hidden bar leaves no empty strip.
-                val routeBottomPadding = if (routeNavigationBarShown) {
-                    (
-                        scaffoldPadding.calculateBottomPadding() -
-                            navigationBarBaseHeightForFontScale(visibleFontScale()) * bottomBarHiddenFraction
-                        ).coerceAtLeast(0.dp)
-                } else {
-                    scaffoldPadding.calculateBottomPadding()
-                }
+                // CHROMEFRACTION01_CHROME_PADDING_IS_READ_IN_LAYOUT_V1: the bar's slide is
+                // read when a layout asks for the bottom padding, not while composing.
+                val navigationBarBaseHeight = navigationBarBaseHeightForFontScale(visibleFontScale())
+                val scaffoldBottom = scaffoldPadding.calculateBottomPadding()
                 val padding = if (routeDrawsStatusBar || routeNavigationBarShown) {
-                    PaddingValues(
+                    val scaffoldTop = scaffoldPadding.calculateTopPadding()
+                    ChromeFollowingPadding(
                         start = scaffoldPadding.calculateStartPadding(layoutDirection),
-                        top = if (routeDrawsStatusBar) 0.dp else scaffoldPadding.calculateTopPadding(),
                         end = scaffoldPadding.calculateEndPadding(layoutDirection),
-                        bottom = routeBottomPadding,
+                        top = { if (routeDrawsStatusBar) 0.dp else scaffoldTop },
+                        bottom = {
+                            if (routeNavigationBarShown) {
+                                (scaffoldBottom - navigationBarBaseHeight * bottomBarHiddenFractionState.value)
+                                    .coerceAtLeast(0.dp)
+                            } else {
+                                scaffoldBottom
+                            }
+                        },
                     )
                 } else {
                     scaffoldPadding
@@ -1310,6 +1383,7 @@ fun SubshellApp(
                             activeCustomFeedPathState = activeCustomFeedPathState,
                             inboxPrimaryTabState = inboxPrimaryTabState,
                             inboxModSectionState = inboxModSectionState,
+                            onConnectAccount = onConnectAccount,
                         )
                         is SubshellRoute.User -> UserRouteHost(
                             state = state,
@@ -1402,8 +1476,8 @@ fun SubshellApp(
                             modmailWorkspaceListDetail = modmailWorkspaceListDetail,
                             expandedMainLayout = expandedMainLayout,
                             chromeScrollConnection = chromeScrollConnection,
-                            topBarHiddenFraction = topBarHiddenFraction,
-                            bottomBarHiddenFraction = bottomBarHiddenFraction,
+                            topBarHiddenFraction = { topBarHiddenFractionState.value },
+                            bottomBarHiddenFraction = { bottomBarHiddenFractionState.value },
                             stableMainContentBottomPadding = stableMainContentBottomPadding,
                             mainYouProfileContent = mainYouProfileContent,
                             inboxUnreadCount = inboxUnreadCount,
@@ -1441,7 +1515,7 @@ fun SubshellApp(
                                 // NEXT01A4C_DRAFT_EDITOR_TWO_PANE_V1
                                 ExpandedListDetailSurface(
                                     scaffoldPadding = padding,
-                                    listTitle = "You",
+                                    listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                                     listSubtitle = stringResource(R.string.all2_drafts),
                                     listContent = { listModifier ->
                                         mainYouProfileContent(

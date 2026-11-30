@@ -53,22 +53,33 @@ internal class PostVoteCoordinator(
             return
         }
 
-        // VOTE02_ONE_PENDING_AUTHORIZATION_V1 (#60): while one vote waits for
-        // authorization, a vote on another target is refused (settled as
-        // failed) instead of replacing the waiting request.
-        val waiting = pendingRequest
-        if (
-            waiting != null &&
-            waiting.postFullname != normalized.postFullname &&
-            mutableUiState.value.phase in AUTHORIZATION_PHASES
-        ) {
-            mutableUiState.value = mutableUiState.value.copy(
-                settlements = settle(normalized, succeeded = false),
-            )
-            return
-        }
-
         mutationMutex.withLock {
+            // VOTE02_ONE_PENDING_AUTHORIZATION_V1 (#60): while one vote waits for
+            // authorization, a vote on another target is refused (settled as
+            // failed) instead of replacing the waiting request.
+            // VOTEAUDIT01_THE_ONE_WAITING_AUTHORIZATION_IS_CHECKED_UNDER_THE_LOCK_V1 (review
+            // 2026-11-23): checked under the lock; a vote that came while the first was still
+            // being sent got past the check, then replaced the first once it needed
+            // authorization, and the first never ended.
+            val waiting = pendingRequest
+            if (waiting != null && mutableUiState.value.phase in AUTHORIZATION_PHASES) {
+                if (waiting.accountStableId != normalized.accountStableId) {
+                    // VOTEAUDIT01_ANOTHER_ACCOUNTS_WAITING_AUTHORIZATION_DOES_NOT_BLOCK_V1: the
+                    // waiting vote belongs to an account no longer voting; it ends, and the
+                    // authorization this flow started for it is dropped.
+                    if (mutableUiState.value.phase != PostVotePhase.AUTHORIZATION_REQUIRED) {
+                        capability?.cancelPendingAuthorization()
+                    }
+                    pendingRequest = null
+                    settle(waiting, succeeded = false)
+                } else if (waiting.postFullname != normalized.postFullname) {
+                    mutableUiState.value = mutableUiState.value.copy(
+                        settlements = settle(normalized, succeeded = false),
+                    )
+                    return@withLock
+                }
+            }
+
             if (activeAccountStableId()?.trim() != normalized.accountStableId) {
                 pendingRequest = null
                 mutableUiState.value = failure(

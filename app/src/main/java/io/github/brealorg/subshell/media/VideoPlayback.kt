@@ -243,6 +243,12 @@ internal const val VIDEO_MAX_REGISTERED_MEDIA = 24
 // not ranked into the preload set, so it no longer evicts the feed's videos.
 internal const val VIDEO_UNRANKED = -1
 
+/**
+ * VIDEOAUDIT01_A_VIDEO_OUTSIDE_THE_FEED_IS_NOT_KEPT_FOREVER_V1 (code review 2026-11-24): videos
+ * played outside the feed (post screen, viewer) are kept for a re-attach, the newest few only.
+ */
+internal const val VIDEO_MAX_UNRANKED_MEDIA = 4
+
 // LOW_MEDIA_SAME_VIDEO_DESPITE_FRESH_SIGNATURES_V1 (OCB-651): Reddit signs
 // its video URLs per response, so the same video read again carries other
 // query strings. Two VideoMedia are the same video when their id and every
@@ -392,6 +398,10 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
         private set
 
     var networkSnapshot by mutableStateOf(VideoNetworkSnapshot())
+        private set
+
+    /** ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1: the monitor has reported at least once. */
+    var networkSnapshotKnown by mutableStateOf(false)
         private set
 
     var automaticVideoQuality by mutableStateOf(VideoQuality.HIGH)
@@ -805,6 +815,9 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
         if (playWhenReady || systemPause?.mediaId != media.mediaId) systemPause = null
         // Reattaching the same failed video must not silently replay its failed sources.
         if (sameVideoMedia(activeMedia, media) && terminalErrorCode != null) {
+            // VIDEOAUDIT01_A_RETRY_USES_THE_FRESHEST_LINKS_V1: remember the fresh signatures
+            // for the reader's retry.
+            activeMedia = media
             playRequested = false
             player.pause()
             publishUiState()
@@ -894,6 +907,7 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
                 compositeMediaSource = null,
                 rank = rank,
             )
+            trimUnrankedMedia()
             return
         }
         // MEDIA04_ONE_REGISTRATION_PER_PRELOAD_RANK_V1: preload status is
@@ -944,13 +958,30 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
         }
     }
 
-    /** Keeps at most [VIDEO_MAX_REGISTERED_MEDIA]; the farthest from [aroundRank] go first. */
+    /**
+     * Keeps at most [VIDEO_MAX_REGISTERED_MEDIA] feed videos; the farthest from [aroundRank] go
+     * first. VIDEOAUDIT01_A_VIDEO_OUTSIDE_THE_FEED_IS_NOT_KEPT_FOREVER_V1: videos outside the feed
+     * are not counted here (they were, and once 24 had been opened every feed registration
+     * evicted the feed's preloads, the new one included).
+     */
     private fun trimRegisteredMedia(aroundRank: Int) {
-        val excess = registeredMedia.size - VIDEO_MAX_REGISTERED_MEDIA
+        val excess = registeredMedia.values.count { it.rank != VIDEO_UNRANKED } - VIDEO_MAX_REGISTERED_MEDIA
         if (excess <= 0) return
         registeredMedia.values
             .filter { it.media.mediaId != activeMedia?.mediaId && it.rank != VIDEO_UNRANKED }
             .sortedByDescending { abs(it.rank - aroundRank) }
+            .take(excess)
+            .map { it.media.mediaId }
+            .forEach(::unregisterMedia)
+    }
+
+    /** Keeps the newest [VIDEO_MAX_UNRANKED_MEDIA] videos outside the feed, and the active one. */
+    private fun trimUnrankedMedia() {
+        val unranked = registeredMedia.values.filter { it.rank == VIDEO_UNRANKED }
+        val excess = unranked.size - VIDEO_MAX_UNRANKED_MEDIA
+        if (excess <= 0) return
+        unranked
+            .filter { it.media.mediaId != activeMedia?.mediaId }
             .take(excess)
             .map { it.media.mediaId }
             .forEach(::unregisterMedia)
@@ -1378,8 +1409,14 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
         // LOWUI4C_VIDEO_STREAMS_ONLY_V1: no download can change the source
         // after registration any more (LOW_MEDIA_DOWNLOAD_CHANGE_REREGISTERS_V1
         // retired with the download system).
+        // VIDEOAUDIT01_A_RETRY_USES_THE_FRESHEST_LINKS_V1 (code review 2026-11-24): the
+        // registered item (and its preload) is used only while it holds the same links as the
+        // media being loaded; Reddit's signed links expire (403), and a retry with fresh ones
+        // loaded the expired registered item again.
+        val registeredItem = registeredMedia[media.mediaId]?.mediaItem
+            ?.takeIf { item -> item.localConfiguration?.uri?.toString() == media.sources[0].uri }
         val mediaItem = if (sourceIndex == 0) {
-            registeredMedia[media.mediaId]?.mediaItem ?: mediaItemFor(media, sourceIndex)
+            registeredItem ?: mediaItemFor(media, sourceIndex)
         } else {
             mediaItemFor(media, sourceIndex)
         }
@@ -1489,6 +1526,7 @@ class VideoPlaybackCoordinator internal constructor(context: Context) {
     }
 
     private fun onNetworkSnapshotChanged(snapshot: VideoNetworkSnapshot) {
+        networkSnapshotKnown = true
         if (networkSnapshot == snapshot) return
         networkSnapshot = snapshot
         preloadStatusControl.networkSnapshot = snapshot
@@ -1700,8 +1738,10 @@ internal const val VIDEO_HOLD_SPEED = 2f
 
 internal fun videoSpeedButtonLabel(speed: Float): String = "${speed.toString().removeSuffix(".0")}×"
 
-internal fun videoSpeedLabel(speed: Float): String =
-    if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
+// VIDEOAUDIT01_PLAYBACK_LABELS_COME_FROM_RESOURCES_V1 (code review 2026-11-24): "Normal" and the
+// picture-in-picture Play/Pause were English literals in every language.
+internal fun videoSpeedLabel(speed: Float, resources: android.content.res.Resources): String =
+    if (speed == 1f) resources.getString(io.github.brealorg.subshell.R.string.comp_speed_normal) else "${speed.toString().removeSuffix(".0")}×"
 
 /** Known tracks with video and no audio: a GIF served as MP4. */
 internal fun videoTracksAreSilent(tracks: Tracks): Boolean =
@@ -1769,10 +1809,13 @@ private fun PictureInPictureEffect(state: SubshellState, activity: android.app.A
 
 internal const val PICTURE_IN_PICTURE_PLAY_PAUSE_ACTION = "io.github.brealorg.subshell.action.PICTURE_IN_PICTURE_PLAY_PAUSE"
 
-internal fun pictureInPicturePlayPauseLabel(playing: Boolean): String = if (playing) "Pause" else "Play"
+internal fun pictureInPicturePlayPauseLabel(playing: Boolean, resources: android.content.res.Resources): String =
+    resources.getString(
+        if (playing) io.github.brealorg.subshell.R.string.comp_pip_pause else io.github.brealorg.subshell.R.string.comp_pip_play,
+    )
 
 private fun pictureInPicturePlayPauseAction(context: android.content.Context, playing: Boolean): android.app.RemoteAction {
-    val label = pictureInPicturePlayPauseLabel(playing)
+    val label = pictureInPicturePlayPauseLabel(playing, context.resources)
     val intent = android.content.Intent(PICTURE_IN_PICTURE_PLAY_PAUSE_ACTION).setPackage(context.packageName)
     val pending = android.app.PendingIntent.getBroadcast(
         context,
@@ -1836,9 +1879,12 @@ fun ProvideVideoPlaybackCoordinator(
 
     // VIDEO02_AUTOPLAY_FOLLOWS_WIFI_ONLY_V1: the selection learns whether the
     // network is unmetered, so "Wi-Fi only" can hold autoplay on mobile data.
-    val unmetered = coordinator.networkSnapshot.networkClass == VideoNetworkClass.UNMETERED
-    LaunchedEffect(state, unmetered) {
-        state.updateVideoNetworkUnmetered(unmetered)
+    // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1 / ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1:
+    // comment pictures read the same report (MEDIANETWORK01: one report, two readings).
+    val networkSnapshot = coordinator.networkSnapshot
+    val networkKnown = coordinator.networkSnapshotKnown
+    LaunchedEffect(state, networkSnapshot, networkKnown) {
+        state.updateMediaNetwork(networkSnapshot, networkKnown)
     }
     LaunchedEffect(appLocked) {
         if (!appLocked && resumeAfterUnlock) {

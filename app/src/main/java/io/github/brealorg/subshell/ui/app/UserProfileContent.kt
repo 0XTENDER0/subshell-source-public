@@ -43,6 +43,9 @@ internal fun userProfileContents(
     onRefreshBlockedAccounts: (String) -> Unit,
     onAppendBlockedAccounts: (String) -> Unit,
     onAuthorizeBlockedAccounts: (String) -> Unit = {},
+    // ISSUE321: following people and the users followed.
+    follows: io.github.brealorg.subshell.ui.screens.ProfileFollowEntryPoints =
+        io.github.brealorg.subshell.ui.screens.ProfileFollowEntryPoints(),
 ): Pair<
     @Composable (
         String,
@@ -78,6 +81,7 @@ internal fun userProfileContents(
             UserProfileScreen(
                 username = profileUsername,
                 state = state,
+                follows = follows,
                 modifier = profileModifier,
                 redditFeedState = redditFeedState,
                 onRefreshRedditUserSubmitted =
@@ -134,6 +138,7 @@ internal fun userProfileContents(
             UserProfileScreen(
                 username = profileUsername,
                 state = state,
+                follows = follows,
                 modifier = profileModifier,
                 onBack = profileOnBack,
                 showBackButton = profileShowBackButton,

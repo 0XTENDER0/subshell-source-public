@@ -30,12 +30,44 @@ internal fun normalizeWatchedCommunityNames(names: Iterable<String>): List<Strin
         .sorted()
         .take(MAX_WATCHED_COMMUNITIES)
 
-internal fun readWatchedCommunityNames(context: Context, accountStableId: String): List<String> =
-    runCatching {
-        SealedKeysPreferences.of(context)
-            .getStringSet(communityPostWatchPreferenceKey(accountStableId), emptySet())
-            .orEmpty()
-    }.map(::normalizeWatchedCommunityNames).getOrDefault(emptyList())
+/**
+ * The watched communities of [accountStableId], or null when the stored list could not be read.
+ * NOTIFAUDIT01_AN_UNREADABLE_WATCH_LIST_IS_NOT_AN_EMPTY_ONE_V1 (code review 2026-11-24): a sealed
+ * value that would not open (Keystore, damage) or a failed read came back as "nothing watched",
+ * and the background check cancelled itself until the app was next opened.
+ */
+internal fun readWatchedCommunityNames(context: Context, accountStableId: String): List<String>? =
+    try {
+        val preferences = SealedKeysPreferences.of(context)
+        val key = communityPostWatchPreferenceKey(accountStableId)
+        val stored = preferences.getStringSet(key, null)
+        when {
+            stored != null -> normalizeWatchedCommunityNames(stored)
+            preferences.contains(key) -> null
+            else -> emptyList()
+        }
+    } catch (_: RuntimeException) {
+        null
+    }
+
+/**
+ * NOTIFAUDIT01_A_SYNC_KEEPS_THIS_DEVICES_WATCHES_FIRST_V1 (code review 2026-11-24): the lists of
+ * other devices are merged with this one's; when more than [MAX_WATCHED_COMMUNITIES] come
+ * together, this device's own communities stay and the rest fill up (the cut was alphabetical, so
+ * a device could lose all of its own and pass the loss on as removals).
+ */
+internal fun limitWatchedCommunityNamesKeepingCurrent(
+    merged: Map<String, Set<String>>,
+    current: Map<String, Set<String>>,
+): Map<String, Set<String>> = merged.mapValues { (account, names) ->
+    val all = names
+        .mapNotNull { name -> runCatching { normalizeRedditCommunityName(name) }.getOrNull() }
+        .distinct()
+        .sorted()
+    if (all.size <= MAX_WATCHED_COMMUNITIES) return@mapValues names
+    val own = normalizeWatchedCommunityNames(current[account].orEmpty()).filter { it in all }
+    (own + all.filterNot { it in own }).take(MAX_WATCHED_COMMUNITIES).toSet()
+}
 
 /**
  * Reddit post ids are base 36 and grow with every new post, so "newer than

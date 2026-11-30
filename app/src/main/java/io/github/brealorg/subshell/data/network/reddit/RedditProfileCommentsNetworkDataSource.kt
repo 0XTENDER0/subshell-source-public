@@ -82,6 +82,7 @@ internal data class RedditProfileCommentDataDto(
     // ISSUE8_INLINE_REDDIT_MEDIA_V1: images, Giphy and emotes resolve like a
     // thread comment's (the body alone says "Processing img …").
     @SerialName("media_metadata")
+    @Serializable(with = TolerantMediaMetadataSerializer::class)
     val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
 )
 

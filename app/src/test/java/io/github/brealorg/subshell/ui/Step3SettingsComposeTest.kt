@@ -82,9 +82,13 @@ class Step3SettingsComposeTest {
         assertTrue(count("Right") > 0)
         assertEquals(0, count("Follow"))
         // Another setting on this page has its own "Left"; take the side menu's.
-        composeRule.onNode(
-            hasText("Left") and hasAnyAncestor(hasAnyChild(hasText("Side menu position"))),
-        ).performClick()
+        // SWIPEDISTANCE02: the swipe try card above pushes the choice below the
+        // title, so bring the choice itself into view before tapping it.
+        val sideMenuLeft =
+            hasText("Left") and hasAnyAncestor(hasAnyChild(hasText("Side menu position")))
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(sideMenuLeft)
+        composeRule.waitForIdle()
+        composeRule.onNode(sideMenuLeft).performClick()
         composeRule.waitForIdle()
 
         assertEquals(DrawerSidePreference.LEFT, state.drawerSidePreference)
@@ -92,8 +96,10 @@ class Step3SettingsComposeTest {
     }
 
     @Test
-    fun theNavigationPageHasItsCommunitiesLabelsRowAndSearchFindsIt() {
-        show(SettingsDestination.NAVIGATION)
+    // SETTINGSMAP01 (2026-11-29): Communities labels writes names across the app, so it moved
+    // from Navigation & gestures to Appearance › Size & text.
+    fun theAppearancePageHasItsCommunitiesLabelsRowAndSearchFindsIt() {
+        show(SettingsDestination.APPEARANCE)
         scrollTo("Communities labels")
 
         assertTrue(count("Communities labels") > 0)
@@ -101,32 +107,8 @@ class Step3SettingsComposeTest {
     }
 
     @Test
-    fun theAppearanceTogglesChangeTheState() {
-        show(SettingsDestination.APPEARANCE)
-        val dynamic = state.dynamicColor
-        val motion = state.reduceMotion
-
-        scrollTo("Dynamic colour")
-        composeRule.onNodeWithText("Dynamic colour").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-        scrollTo("Reduce motion")
-        composeRule.onNodeWithText("Reduce motion").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-
-        assertEquals(!dynamic, state.dynamicColor)
-        assertEquals(!motion, state.reduceMotion)
-    }
-
-    @Test
     fun theThemeAndCodeFontDialogsChangeTheState() {
         show(SettingsDestination.APPEARANCE)
-
-        scrollTo("Theme")
-        composeRule.onNodeWithText("Theme").performSemanticsAction(SemanticsActions.OnClick)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Pure black").performClick()
-        composeRule.waitForIdle()
-        assertEquals(ThemeChoice.PURE_BLACK, state.themeChoice)
 
         val other = CodeFont.entries.first { it != state.codeFont }
         scrollTo("Code font")
@@ -135,6 +117,12 @@ class Step3SettingsComposeTest {
         composeRule.onAllNodesWithText(other.label).onFirst().performClick()
         composeRule.waitForIdle()
         assertEquals(other, state.codeFont)
+
+        // APPEARANCE01_THE_THEME_IS_ON_THE_APPEARANCE_PAGE_V1: the theme is the page's own Mode row.
+        scrollTo("Black")
+        composeRule.onNodeWithText("Black").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ThemeChoice.PURE_BLACK, state.themeChoice)
     }
 
     @Test

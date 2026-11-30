@@ -108,6 +108,8 @@ internal fun PostRouteHost(
     activeCustomFeedPathState: MutableState<String?>,
     inboxPrimaryTabState: MutableState<InboxPrimaryTab>,
     inboxModSectionState: MutableState<InboxModSection>,
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1
+    onConnectAccount: () -> Unit = {},
 ) {
     var pendingAuthenticatedLandingAccountId by pendingAuthenticatedLandingAccountIdState
     var activeCustomFeedPath by activeCustomFeedPathState
@@ -269,6 +271,7 @@ internal fun PostRouteHost(
                         post = post,
                         state = state,
                         onBack = state::closePost,
+                        onConnectAccount = onConnectAccount,
                         routeFocusedCommentId =
                             route.postRoute.focusedCommentId,
                         redditCommentsState = redditCommentsState,
@@ -462,6 +465,14 @@ internal fun PostRouteHost(
                                     onRefreshRedditCommunityFeed,
                                 onAppendRedditFeed =
                                     onAppendRedditCommunityFeed,
+                                // TABLETAUDIT01_THE_LIST_BESIDE_A_POST_IS_THE_SAME_COMMUNITY_V1:
+                                // pinned posts and the quarantine opt-in, as CommunityRouteHost.
+                                onViewQuarantinedCommunity =
+                                    redditCommunity.onViewQuarantinedCommunity,
+                                redditPinnedPostsState =
+                                    redditCommunity.redditPinnedPostsState,
+                                onLoadRedditPinnedPosts =
+                                    redditCommunity.onLoadRedditPinnedPosts,
                                 redditSubscriptionsState =
                                     redditSubscriptionsState,
                                 onLoadRedditSubscriptions =
@@ -546,7 +557,7 @@ internal fun PostRouteHost(
                     // NEXT01A4A_YOU_CONTENT_DETAIL_TWO_PANE_V1
                     ExpandedListDetailSurface(
                         scaffoldPadding = padding,
-                        listTitle = "You",
+                        listTitle = stringResource(R.string.layout_you), // YOUAUDIT01_THE_YOU_HEADER_IS_TRANSLATED_V1
                         listSubtitle =
                             youContentWorkspaceLabel(
                                 userContentTab,
@@ -640,6 +651,12 @@ internal fun PostRouteHost(
                                 onResolveRedditInboxTarget,
                             onAuthorizeRedditInbox =
                                 onAuthorizeRedditInbox,
+                            // TABLETAUDIT01_THE_INBOX_BESIDE_A_POST_CAN_CANCEL_AN_AUTHORIZATION_V1
+                            onCancelRedditInboxAuthorization =
+                                redditInbox.onCancelRedditInboxAuthorization,
+                            // TABLETAUDIT01_NO_SELECTION_WITHOUT_ITS_ACTIONS_V1: no bar shows
+                            // Mark read or Dismiss beside a post, so no selection starts.
+                            activitySelectionEnabled = false,
                             redditModerationState = redditModerationState,
                             onLoadRedditModQueue = onLoadRedditModQueue,
                             onAppendRedditModQueue = onAppendRedditModQueue,

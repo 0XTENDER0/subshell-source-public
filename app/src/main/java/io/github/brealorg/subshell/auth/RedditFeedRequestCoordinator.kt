@@ -40,6 +40,9 @@ internal class RedditFeedRequestCoordinator(
 ) {
     private val mutableUiState = MutableStateFlow(initialState)
     private var activeJob: Job? = null
+    private var activeQueryKey: io.github.brealorg.subshell.data.RepositoryQueryKey? = null
+    private var activeAccountStableId: String? = null
+    private val runningJobs: MutableSet<Job> = java.util.Collections.synchronizedSet(mutableSetOf())
     private var latestRequestId: Long = 0L
 
     val uiState: StateFlow<RedditFeedUiState> = mutableUiState.asStateFlow()
@@ -53,7 +56,16 @@ internal class RedditFeedRequestCoordinator(
         if (!mutableUiState.value.shouldStartRequest(accountStableId, queryKey, operation)) return
 
         val requestId = nextRequestId()
-        activeJob?.cancel()
+        // FEEDAUDIT01_ANOTHER_FEEDS_REQUEST_IS_NOT_CANCELLED_V1 (code review 2026-11-23): only an
+        // older request for the same list is cancelled. Another feed's request finishes and stores
+        // its page (its answer no longer reaches this screen); cancelling it lost Home's one
+        // automatic refresh when a community was opened while Home loaded.
+        // Another account's requests are stale work: they stop (account switches cancel).
+        if (activeAccountStableId != null && activeAccountStableId != accountStableId) {
+            synchronized(runningJobs) { runningJobs.toList() }.forEach(Job::cancel)
+        } else if (activeQueryKey == queryKey) {
+            activeJob?.cancel()
+        }
         onStart(operation, target)
 
         if (updater == null) {
@@ -83,6 +95,8 @@ internal class RedditFeedRequestCoordinator(
             failureDetails = null,
             lastAppliedOperation = null,
         )
+        activeQueryKey = queryKey
+        activeAccountStableId = accountStableId
         activeJob = scope.launch {
             val result = try {
                 updater.synchronize(accountStableId, operation, target)
@@ -125,11 +139,15 @@ internal class RedditFeedRequestCoordinator(
                 }
             }
         }
+        activeJob?.let { job ->
+            runningJobs += job
+            job.invokeOnCompletion { runningJobs -= job }
+        }
     }
 
     fun cancelPending() {
         nextRequestId()
-        activeJob?.cancel()
+        synchronized(runningJobs) { runningJobs.toList() }.forEach(Job::cancel)
         activeJob = null
     }
 

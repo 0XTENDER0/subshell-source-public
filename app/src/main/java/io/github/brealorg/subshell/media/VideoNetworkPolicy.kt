@@ -180,6 +180,15 @@ internal class AndroidVideoNetworkMonitor(
     }
 }
 
+/**
+ * ISSUE310B_PICTURES_READ_THE_NETWORK_ITSELF_V1 (review 2026-11-21): whether comment pictures
+ * wait under "Wi-Fi only". Unlike video's class, a metered network Android has not validated
+ * (yet) counts as metered, not offline; and before the first snapshot nothing is known (null),
+ * so nothing loads by mistake in the first frames.
+ */
+internal fun picturesNetworkMetered(snapshot: VideoNetworkSnapshot, known: Boolean): Boolean? =
+    if (!known) null else snapshot.hasInternetCapability && snapshot.metered
+
 internal fun videoNetworkSnapshotOf(
     capabilities: NetworkCapabilities?,
     dataSaverStatus: Int,

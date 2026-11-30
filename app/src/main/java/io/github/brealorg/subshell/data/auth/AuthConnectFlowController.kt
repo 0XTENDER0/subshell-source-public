@@ -220,8 +220,11 @@ internal class ConfiguredAuthConnectFlowController(
     @Volatile
     private var restoredOnce = false
 
+    // AUTHAUDIT03: like the rest of the connect flow (LOW4), sign-in looks only
+    // at ownerless callbacks; a capability's callback is not a sign-in to resume.
     override fun hasStoredCallback(): Boolean =
-        runCatching(store::callback).getOrNull() != null
+        runCatching(store::callback).getOrNull()
+            ?.let { it.authorizationOwnerKey == null } == true
 
     override suspend fun handleCallbackResultToken(resultToken: String) {
         when {

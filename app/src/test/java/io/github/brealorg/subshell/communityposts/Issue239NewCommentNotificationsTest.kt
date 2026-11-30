@@ -50,6 +50,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class Issue239NewCommentNotificationsTest {
+
+    // NOTIFAUDIT01_WHAT_WAS_SEEN_IS_SEALED_V1: the seen store is sealed; the Android Keystore is not
+    // there under Robolectric, so a software key stands in for it.
+    private val productionSealBefore = io.github.brealorg.subshell.data.cache.CachePayloadSeal.production
+
+    @org.junit.Before
+    fun useSoftwareSeal() {
+        io.github.brealorg.subshell.data.cache.CachePayloadSeal.production = {
+            io.github.brealorg.subshell.data.cache.CipherCachePayloadSeal(
+                io.github.brealorg.subshell.data.cache.SoftwareAesCipher(keyByte = 1),
+            )
+        }
+    }
+
+    @org.junit.After
+    fun restoreSeal() {
+        io.github.brealorg.subshell.data.cache.CachePayloadSeal.production = productionSealBefore
+    }
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -174,16 +192,16 @@ class Issue239NewCommentNotificationsTest {
     @Test
     fun aCommentNotificationSaysWhoAndWhereButAnNsfwOneOrHiddenContentSaysLess() {
         assertEquals(
-            CommunityPostNotificationText("r/kotlin · u/someone", "On “Coroutines”: Comment x1 more"),
-            communityCommentNotificationText("kotlin", comment("x1"), hideContent = false),
+            CommunityPostNotificationText("New comment in r/kotlin", "u/someone on “Coroutines”: Comment x1 more"),
+            communityCommentNotificationText(context.resources, "kotlin", comment("x1"), hideContent = false),
         )
         assertEquals(
-            CommunityPostNotificationText("r/kotlin", "New comment in an NSFW post"),
-            communityCommentNotificationText("kotlin", comment("x1", nsfw = true), hideContent = false),
+            CommunityPostNotificationText("New comment in r/kotlin", "In an NSFW post, text hidden"),
+            communityCommentNotificationText(context.resources, "kotlin", comment("x1", nsfw = true), hideContent = false),
         )
         assertEquals(
             CommunityPostNotificationText("subshell", "New comments"),
-            communityCommentNotificationText("kotlin", comment("x1"), hideContent = true),
+            communityCommentNotificationText(context.resources, "kotlin", comment("x1"), hideContent = true),
         )
     }
 

@@ -2,7 +2,9 @@ package io.github.brealorg.subshell.ui
 
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import io.github.brealorg.subshell.model.Community
 import io.github.brealorg.subshell.model.GalleryItem
 import io.github.brealorg.subshell.model.MediaFormat
@@ -173,7 +175,18 @@ data class ComposerPolicySnapshot(
     val status: ComposerPolicyStatus = ComposerPolicyStatus.IDLE,
     val policy: ComposerCommunityPolicy? = null,
     val revision: Long = 0L,
+    // COMPOSERAUDIT01_A_COMMUNITY_POLICY_BELONGS_TO_ITS_ACCOUNT_V1: the account the
+    // policy was read for; a screen uses it only while that account is active.
+    val accountStableId: String? = null,
 )
+
+/** The snapshot when it was read for [activeAccountStableId] and [community], else null. */
+internal fun ComposerPolicySnapshot.forAccountAndCommunity(
+    activeAccountStableId: String?,
+    community: String,
+): ComposerPolicySnapshot? = takeIf {
+    it.accountStableId == activeAccountStableId && it.community.equals(community, ignoreCase = true)
+}
 
 internal fun composerSubmitPreflightAction(
     policy: ComposerCommunityPolicy,
@@ -270,15 +283,18 @@ internal fun composerCommunityPickerOptions(
     query: String,
     authenticated: Boolean,
     profileUsername: String? = null,
+    // COMPOSERAUDIT01_THE_PROFILE_ROW_IS_IN_THE_APPS_LANGUAGE_V1: the row's shown title, which
+    // typing also matches (the English resource by default).
+    profileTitle: String = "Your profile",
 ): List<ComposerCommunityOption> {
     // ISSUE262_POST_TO_YOUR_PROFILE_V1: the signed-in account's profile comes
     // first, as in Reddit's own picker; typed, it matches its name or "profile".
     val profile = profileUsername?.trim()?.takeIf { authenticated && it.isNotEmpty() }?.let { username ->
-        ComposerCommunityOption(name = composerProfileDestination(username), title = "Your profile")
+        ComposerCommunityOption(name = composerProfileDestination(username), title = profileTitle)
     }?.takeIf { option ->
         val typed = query.trim().removePrefix("u/").removePrefix("/u/")
         typed.isBlank() || option.name.drop(2).contains(typed, ignoreCase = true) ||
-            "your profile".contains(query.trim(), ignoreCase = true)
+            profileTitle.contains(query.trim(), ignoreCase = true)
     }
     val localMatches = known
         .filter { option ->
@@ -302,7 +318,15 @@ data class ComposerCommunitySearchSnapshot(
     val query: String = "",
     val status: ComposerCommunitySearchStatus = ComposerCommunitySearchStatus.IDLE,
     val options: List<ComposerCommunityOption> = emptyList(),
+    // COMPOSERAUDIT01_A_COMMUNITY_POLICY_BELONGS_TO_ITS_ACCOUNT_V1
+    val accountStableId: String? = null,
 )
+
+/** The search when it was made for [activeAccountStableId], else an empty one. */
+internal fun ComposerCommunitySearchSnapshot.forAccount(
+    activeAccountStableId: String?,
+): ComposerCommunitySearchSnapshot =
+    if (accountStableId == activeAccountStableId) this else ComposerCommunitySearchSnapshot()
 
 @Immutable
 data class PostComposerDraft(
@@ -363,28 +387,59 @@ fun applyMarkdownAction(
     selectionStart: Int,
     selectionEnd: Int,
     action: MarkdownAction,
+    placeholders: MarkdownPlaceholders = MarkdownPlaceholders(),
 ): MarkdownEdit {
     val start = selectionStart.coerceIn(0, text.length)
     val end = selectionEnd.coerceIn(start, text.length)
+    val words = placeholders
     return when (action) {
-        MarkdownAction.BOLD -> wrapMarkdown(text, start, end, "**", "**", "bold text")
-        MarkdownAction.ITALIC -> wrapMarkdown(text, start, end, "_", "_", "italic text")
-        MarkdownAction.STRIKETHROUGH -> wrapMarkdown(text, start, end, "~~", "~~", "struck text")
-        MarkdownAction.INLINE_CODE -> wrapMarkdown(text, start, end, "`", "`", "code")
+        MarkdownAction.BOLD -> wrapMarkdown(text, start, end, "**", "**", words.bold)
+        MarkdownAction.ITALIC -> wrapMarkdown(text, start, end, "_", "_", words.italic)
+        MarkdownAction.STRIKETHROUGH -> wrapMarkdown(text, start, end, "~~", "~~", words.struck)
+        MarkdownAction.INLINE_CODE -> wrapMarkdown(text, start, end, "`", "`", words.code)
         MarkdownAction.CODE_BLOCK -> prefixMarkdownLines(
             text,
             start,
             end,
             prefix = "    ",
-            placeholder = "code",
+            placeholder = words.code,
         )
-        MarkdownAction.QUOTE -> prefixMarkdownLines(text, start, end, prefix = "> ", placeholder = "quote")
-        MarkdownAction.BULLET_LIST -> prefixMarkdownLines(text, start, end, prefix = "- ", placeholder = "list item")
-        MarkdownAction.NUMBERED_LIST -> prefixNumberedMarkdownLines(text, start, end)
-        MarkdownAction.LINK -> linkMarkdown(text, start, end)
-        MarkdownAction.SPOILER -> wrapMarkdown(text, start, end, ">!", "!<", "spoiler")
+        MarkdownAction.QUOTE -> prefixMarkdownLines(text, start, end, prefix = "> ", placeholder = words.quote)
+        MarkdownAction.BULLET_LIST -> prefixMarkdownLines(text, start, end, prefix = "- ", placeholder = words.listItem)
+        MarkdownAction.NUMBERED_LIST -> prefixNumberedMarkdownLines(text, start, end, words.listItem)
+        MarkdownAction.LINK -> linkMarkdown(text, start, end, words.linkText)
+        MarkdownAction.SPOILER -> wrapMarkdown(text, start, end, ">!", "!<", words.spoiler)
     }
 }
+
+/**
+ * COMPOSERAUDIT01_MARKDOWN_PLACEHOLDERS_ARE_IN_THE_APPS_LANGUAGE_V1: the words a formatting
+ * button puts in an empty selection. The defaults are the English resources (plain JVM callers);
+ * screens pass [markdownPlaceholders].
+ */
+data class MarkdownPlaceholders(
+    val bold: String = "bold text",
+    val italic: String = "italic text",
+    val struck: String = "struck text",
+    val code: String = "code",
+    val quote: String = "quote",
+    val listItem: String = "list item",
+    val linkText: String = "link text",
+    val spoiler: String = "spoiler",
+)
+
+@Composable
+@ReadOnlyComposable
+internal fun markdownPlaceholders(): MarkdownPlaceholders = MarkdownPlaceholders(
+    bold = stringResource(R.string.composer_md_bold_text),
+    italic = stringResource(R.string.composer_md_italic_text),
+    struck = stringResource(R.string.composer_md_struck_text),
+    code = stringResource(R.string.composer_md_code),
+    quote = stringResource(R.string.composer_md_quote),
+    listItem = stringResource(R.string.composer_md_list_item),
+    linkText = stringResource(R.string.composer_md_link_text),
+    spoiler = stringResource(R.string.composer_md_spoiler),
+)
 
 fun validatePostComposerDraftIssue(
     draft: PostComposerDraft,
@@ -452,7 +507,11 @@ private fun validatePostComposerContentIssue(
             UiText.Resource(R.string.composer_keep_the_title_under_characters, policy.titleMaxLength),
         )
     }
-    if (policy.titleRequiredStrings.any { it.isNotBlank() && !title.contains(it, true) }) {
+    // COMPOSERAUDIT01_ONE_REQUIRED_WORD_IS_ENOUGH_V1 (code review 2026-11-28): Reddit's
+    // "Require words in the title/body" asks for at least one of the listed words, so a
+    // community offering "[Question]" or "[Discussion]" accepts either. Reddit checks again
+    // at submit and its refusal is shown in its own words (COMPOSERERR01).
+    if (missesEveryRequiredString(title, policy.titleRequiredStrings)) {
         return issue(
             ComposerValidationField.TITLE,
             UiText.Resource(R.string.composer_the_title_is_missing_text_required_by),
@@ -467,7 +526,16 @@ private fun validatePostComposerContentIssue(
     if (!policy.allows(draft.type)) {
         return issue(
             ComposerValidationField.GENERAL,
-            UiText.Resource(R.string.composer_this_community_doesn_t_allow_posts, draft.type.label.lowercase()),
+            // TRANSLATE14_A_REFUSED_POST_TYPE_IS_A_WHOLE_SENTENCE_V1: one sentence per type,
+            // not the English type name inside a translated sentence.
+            UiText.Resource(
+                when (draft.type) {
+                    ComposerPostType.TEXT -> R.string.composer_community_does_not_allow_text_posts
+                    ComposerPostType.LINK -> R.string.composer_community_does_not_allow_link_posts
+                    ComposerPostType.MEDIA -> R.string.composer_community_does_not_allow_media_posts
+                    ComposerPostType.CROSSPOST -> R.string.composer_community_does_not_allow_crossposts
+                },
+            ),
         )
     }
     if (policy.flairRequired && draft.flair == null) {
@@ -498,10 +566,7 @@ private fun validatePostComposerContentIssue(
             UiText.Resource(R.string.composer_keep_the_post_body_under_characters, policy.bodyMaxLength),
         )
     }
-    if (policy.bodyRequiredStrings.any {
-            it.isNotBlank() && !normalizedBody.contains(it, true)
-        }
-    ) {
+    if (missesEveryRequiredString(normalizedBody, policy.bodyRequiredStrings)) {
         return issue(
             ComposerValidationField.BODY,
             UiText.Resource(R.string.composer_the_post_body_is_missing_text_required),
@@ -724,8 +789,8 @@ private fun prefixMarkdownLines(
     else MarkdownEdit(updated, cursor, cursor)
 }
 
-private fun prefixNumberedMarkdownLines(text: String, start: Int, end: Int): MarkdownEdit {
-    val selected = text.substring(start, end).ifEmpty { "list item" }
+private fun prefixNumberedMarkdownLines(text: String, start: Int, end: Int, placeholder: String): MarkdownEdit {
+    val selected = text.substring(start, end).ifEmpty { placeholder }
     val replacement = selected.lineSequence()
         .mapIndexed { index, line -> "${index + 1}. ${line}" }
         .joinToString("\n")
@@ -735,8 +800,8 @@ private fun prefixNumberedMarkdownLines(text: String, start: Int, end: Int): Mar
     else MarkdownEdit(updated, cursor, cursor)
 }
 
-private fun linkMarkdown(text: String, start: Int, end: Int): MarkdownEdit {
-    val selected = text.substring(start, end).ifEmpty { "link text" }
+private fun linkMarkdown(text: String, start: Int, end: Int, placeholder: String): MarkdownEdit {
+    val selected = text.substring(start, end).ifEmpty { placeholder }
     val prefix = "[$selected]("
     val url = "https://"
     val replacement = "$prefix$url)"
@@ -776,4 +841,10 @@ private fun String.isSupportedRedditStaticImageMimeType(): Boolean = when (trim(
 private fun String.matchesDomainRule(rule: String): Boolean {
     val normalized = rule.trim().lowercase().removePrefix("www.").removePrefix("*.")
     return normalized.isNotEmpty() && (this == normalized || endsWith(".$normalized"))
+}
+
+/** COMPOSERAUDIT01_ONE_REQUIRED_WORD_IS_ENOUGH_V1: true when words are listed and none is in [text]. */
+internal fun missesEveryRequiredString(text: String, required: List<String>): Boolean {
+    val listed = required.filter(String::isNotBlank)
+    return listed.isNotEmpty() && listed.none { text.contains(it, ignoreCase = true) }
 }

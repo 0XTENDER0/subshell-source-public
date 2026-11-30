@@ -38,13 +38,21 @@ internal data class ReadingSummary(
     val homeSeconds: Long,
     /** Communities with any reading, most time first. */
     val communities: List<CommunityReading>,
+    /**
+     * YOUAUDIT01_UNREADABLE_COUNTS_SUGGEST_NOTHING_V1 (code review 2026-11-29): the days file
+     * exists but could not be opened (Keystore not ready after a reboot); the counts are unknown,
+     * not zero, so no community is called unread.
+     */
+    val unreadable: Boolean = false,
+    /** YOUAUDIT01_READING_BELONGS_TO_ITS_ACCOUNT_V1: the account the summary was read for. */
+    val accountStableId: String = "",
 ) {
     val totalSeconds: Long
         get() = homeSeconds + communities.sumOf(CommunityReading::seconds)
 
     /** True once recording has run long enough to call a community unread. */
     val suggestionsReady: Boolean
-        get() = days >= READING_STATS_SUGGESTION_MIN_DAYS
+        get() = !unreadable && days >= READING_STATS_SUGGESTION_MIN_DAYS
 
     fun hasRead(communityName: String): Boolean =
         communities.any { it.communityName.equals(communityName, ignoreCase = true) }
@@ -99,7 +107,9 @@ internal class ReadingStatsStore(
 
     fun clear() = synchronized(lock) {
         val current = state()
-        save(current.copy(sinceEpochDay = today(), buckets = emptyMap()))
+        // SEALAUDIT01_CLEAR_REMOVES_A_DAYS_FILE_THAT_CANNOT_BE_OPENED_V1: a days file that cannot be
+        // opened now is still the reader's history; Clear removes it too.
+        save(current.copy(sinceEpochDay = today(), buckets = emptyMap(), daysUnreadable = false))
     }
 
     fun record(
@@ -150,6 +160,8 @@ internal class ReadingStatsStore(
                         .thenByDescending { it.opens + it.postOpens }
                         .thenBy { it.communityName },
                 ),
+            unreadable = current.daysUnreadable,
+            accountStableId = accountStableId,
         )
     }
 
@@ -221,6 +233,9 @@ internal class ReadingStatsStore(
             ).joinToString("|")
         }
         val stored = seal.seal(text, CachePayloadSeal.PLACE_READING)
+        // SEALAUDIT01_A_FAILED_SEAL_KEEPS_THE_DAYS_FILE_V1: what cannot be sealed is not written; the
+        // "could not seal" marker over the file lost every recorded day and blocked every later record.
+        if (stored.startsWith(CachePayloadSeal.UNAVAILABLE_PREFIX)) return
         val temporary = File(directory, "$DAYS_FILE.tmp")
         temporary.writeText(stored)
         if (!temporary.renameTo(days)) {

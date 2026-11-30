@@ -25,23 +25,7 @@ internal fun drawerGesturesEnabled(
     inContext: Boolean,
     swipeActionsEnabled: Boolean,
     drawerOpen: Boolean,
-): Boolean = !inContext && (!swipeActionsEnabled || drawerOpen)
-
-/**
- * DRAWER_SETTLED_V1 (fork): `drawerState.isOpen` turns true while the opening animation is still
- * running, which flipped `gesturesEnabled` mid-animation and made the drawer open, close and
- * open again. This is true only once the drawer has come to rest open, and false only once it
- * has come to rest closed.
- */
-@Composable
-internal fun rememberDrawerSettledOpen(drawerState: DrawerState): Boolean {
-    var settledOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(drawerState) {
-        snapshotFlow {
-            Triple(drawerState.currentValue, drawerState.targetValue, drawerState.isAnimationRunning)
-        }.collect { (current, target, running) ->
-            if (!running && current == target) settledOpen = current == DrawerValue.Open
-        }
-    }
-    return settledOpen
-}
+): Boolean =
+    // NAVAUDIT01_AN_OPEN_DRAWER_CAN_ALWAYS_BE_CLOSED_V1 (code review 2026-11-29): a drawer still
+    // open when a link or notification pushes a page keeps its scrim tap and drag-to-close.
+    drawerOpen || (!inContext && !swipeActionsEnabled)

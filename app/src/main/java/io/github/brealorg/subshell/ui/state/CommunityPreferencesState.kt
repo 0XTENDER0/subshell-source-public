@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.ui.state
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -24,6 +25,7 @@ import io.github.brealorg.subshell.ui.communityMutesForManagement
 import io.github.brealorg.subshell.ui.decodeCommunityMutes
 import io.github.brealorg.subshell.ui.decodeMutedCommunityDirectViewMode
 import io.github.brealorg.subshell.ui.encodeCommunityMutes
+import io.github.brealorg.subshell.ui.normalizeCommunityMutes
 import io.github.brealorg.subshell.ui.normalizeFavoriteCommunityNames
 import io.github.brealorg.subshell.ui.normalizeFavoriteCustomFeedPath
 import io.github.brealorg.subshell.ui.normalizeFavoriteCustomFeedPaths
@@ -176,16 +178,26 @@ internal class CommunityPreferencesState(
             favorite.equals(normalizedName, ignoreCase = true)
         }
 
+    // COMMUNITYAUDIT01_ROW_LOOKUPS_READ_PREPARED_SETS_V1 (code review 2026-11-26): the drawer asks
+    // this for every joined community and each call rebuilt Reddit's shown favourites (a pending
+    // filter and a search of the joined list); the set is now built once per change.
     private fun isShownRedditFavorite(normalizedName: String): Boolean =
         shownRedditFavoriteNames.any { favorite ->
             favorite.equals(normalizedName, ignoreCase = true)
         }
 
+    private val favoriteNameKeys: Set<String> by derivedStateOf {
+        buildSet {
+            favoriteCommunityNames.forEach { favorite -> add(favorite.lowercase()) }
+            shownRedditFavoriteNames.forEach { favorite -> add(favorite.lowercase()) }
+        }
+    }
+
     fun isCommunityFavorite(name: String): Boolean {
         val normalizedName = runCatching {
             normalizeRedditCommunityName(name)
         }.getOrNull() ?: return false
-        return isLocalFavorite(normalizedName) || isShownRedditFavorite(normalizedName)
+        return normalizedName.lowercase() in favoriteNameKeys
     }
 
     fun favoriteCommunities(
@@ -416,14 +428,21 @@ internal class CommunityPreferencesState(
         nowEpochMillis = nowEpochMillis,
     )
 
+    // COMMUNITYAUDIT01_ROW_LOOKUPS_READ_PREPARED_SETS_V1: every post card asks this; each call
+    // normalized, grouped and filtered every mute. One mute per community, prepared per change.
+    private val mutesByName: Map<String, CommunityMute> by derivedStateOf {
+        normalizeCommunityMutes(communityMutes).associateBy { mute -> mute.communityName.lowercase() }
+    }
+
     fun communityMuteFor(
         name: String,
         nowEpochMillis: Long = currentTimeMillis(),
-    ): CommunityMute? = io.github.brealorg.subshell.ui.communityMuteFor(
-        mutes = communityMutes,
-        communityName = name,
-        nowEpochMillis = nowEpochMillis,
-    )
+    ): CommunityMute? {
+        val normalizedName = runCatching {
+            normalizeRedditCommunityName(name)
+        }.getOrNull() ?: return null
+        return mutesByName[normalizedName.lowercase()]?.takeIf { mute -> mute.activeAt(nowEpochMillis) }
+    }
 
     fun isCommunityMuted(
         name: String,

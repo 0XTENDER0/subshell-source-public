@@ -47,8 +47,20 @@ internal class RedditFavoriteCoordinator(
     private val mutableUiState = MutableStateFlow(RedditFavoriteUiState())
     val uiState: StateFlow<RedditFavoriteUiState> = mutableUiState.asStateFlow()
 
-    // The change a missing grant refused, sent once authorization completes.
-    private var authorizationRequest: RedditFavoriteRequest? = null
+    // The changes a missing grant refused, sent once authorization completes.
+    // COMMUNITYAUDIT01_EVERY_FAVORITE_WAITING_FOR_A_GRANT_IS_SENT_V1 (code review 2026-11-26): one
+    // slot kept only the last; a second refused change replaced the first, and Authorize sent only
+    // the second.
+    private val authorizationRequests = LinkedHashMap<String, RedditFavoriteRequest>()
+
+    private val authorizationRequest: RedditFavoriteRequest?
+        get() = authorizationRequests.values.firstOrNull()
+
+    private fun RedditFavoriteRequest.authorizationKey(): String =
+        "$accountStableId\u0000${customFeedPath ?: ""}\u0000$key"
+
+    private fun takeAuthorizationRequests(): List<RedditFavoriteRequest> =
+        authorizationRequests.values.toList().also { authorizationRequests.clear() }
 
     fun update(
         accountStableId: String,
@@ -82,7 +94,7 @@ internal class RedditFavoriteCoordinator(
                 RedditFavoriteUiFailureKind.FAILED
             }
             if (outcome == RedditFavoriteUiFailureKind.AUTHORIZATION) {
-                authorizationRequest = request
+                authorizationRequests[request.authorizationKey()] = request
             }
             settle(request, outcome)
         }
@@ -101,7 +113,7 @@ internal class RedditFavoriteCoordinator(
             configuredClientMode == null ||
             activeAccountStableId() != request.accountStableId
         ) {
-            authorizationRequest = null
+            takeAuthorizationRequests()
             fail(request, RedditFavoriteUiFailureKind.FAILED)
             return AuthBrowserLaunchResult.NotStarted
         }
@@ -116,7 +128,7 @@ internal class RedditFavoriteCoordinator(
             throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
-            authorizationRequest = null
+            takeAuthorizationRequests()
             fail(request, RedditFavoriteUiFailureKind.FAILED)
             AuthBrowserLaunchResult.NotStarted
         }
@@ -124,15 +136,14 @@ internal class RedditFavoriteCoordinator(
 
     fun browserLaunchFailed() {
         capability?.cancelPendingAuthorization()
-        val request = authorizationRequest
-        authorizationRequest = null
+        val request = takeAuthorizationRequests().lastOrNull()
         mutableUiState.update { current -> current.copy(authorizing = false) }
         request?.let { fail(it, RedditFavoriteUiFailureKind.FAILED) }
     }
 
     fun cancelPendingAuthorization() {
         capability?.cancelPendingAuthorization()
-        authorizationRequest = null
+        takeAuthorizationRequests()
         mutableUiState.update { current -> current.copy(authorizing = false) }
     }
 
@@ -144,8 +155,7 @@ internal class RedditFavoriteCoordinator(
         val configuredCapability = capability
         if (configuredCapability == null || !configuredCapability.hasStoredCallback()) {
             configuredCapability?.cancelPendingAuthorization()
-            val request = authorizationRequest
-            authorizationRequest = null
+            val request = takeAuthorizationRequests().lastOrNull()
             mutableUiState.update { current -> current.copy(authorizing = false) }
             request?.let { fail(it, RedditFavoriteUiFailureKind.FAILED) }
             return true
@@ -167,28 +177,28 @@ internal class RedditFavoriteCoordinator(
     }
 
     private suspend fun completeAuthorization(configuredCapability: AuthCustomFeedWriteCapability) {
-        val request = authorizationRequest
-        authorizationRequest = null
+        val requests = takeAuthorizationRequests()
         val result = configuredCapability.completePendingAuthorization()
         mutableUiState.update { current -> current.copy(authorizing = false) }
-        if (request == null) return
-        when (result) {
-            is AuthCustomFeedWriteCapabilityResult.Upgraded ->
-                if (
-                    result.accountStableId == request.accountStableId &&
-                    activeAccountStableId() == request.accountStableId
-                ) {
-                    update(
-                        request.accountStableId,
-                        request.communityName,
-                        request.makeFavorite,
-                        request.customFeedPath,
-                    )
-                } else {
+        requests.forEach { request ->
+            when (result) {
+                is AuthCustomFeedWriteCapabilityResult.Upgraded ->
+                    if (
+                        result.accountStableId == request.accountStableId &&
+                        activeAccountStableId() == request.accountStableId
+                    ) {
+                        update(
+                            request.accountStableId,
+                            request.communityName,
+                            request.makeFavorite,
+                            request.customFeedPath,
+                        )
+                    } else {
+                        fail(request, RedditFavoriteUiFailureKind.FAILED)
+                    }
+                is AuthCustomFeedWriteCapabilityResult.Failed ->
                     fail(request, RedditFavoriteUiFailureKind.FAILED)
-                }
-            is AuthCustomFeedWriteCapabilityResult.Failed ->
-                fail(request, RedditFavoriteUiFailureKind.FAILED)
+            }
         }
     }
 
@@ -210,6 +220,10 @@ internal class RedditFavoriteCoordinator(
     private suspend fun confirm(request: RedditFavoriteRequest): RedditFavoriteUiFailureKind? {
         readBackDelaysMillis.forEach { waitMillis ->
             if (waitMillis > 0L) delay(waitMillis)
+            // COMMUNITYAUDIT01_A_FAVORITE_READ_BACK_STOPS_ON_ANOTHER_ACCOUNT_V1 (code review
+            // 2026-11-26): the read forces a load of the request's list, which after a switch
+            // cancelled the new account's load and showed the old account's state in its place.
+            if (activeAccountStableId() != request.accountStableId) return null
             val shown = readBack(request) ?: return@forEach
             if (shown == request.makeFavorite) return null
         }

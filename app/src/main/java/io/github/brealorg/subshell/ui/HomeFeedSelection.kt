@@ -84,3 +84,20 @@ fun selectLiveHomePosts(
         .filterNot { post -> hideReadPosts && post.id in read }
         .filterNot(contentFilters::hides)
 }
+
+/**
+ * ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: what the Home screen's
+ * filters hide in [source]: the content filters everywhere, and in the feeds
+ * that mix communities (Popular, All) a community the topic filter hides.
+ */
+internal fun homeFiltersHide(
+    filters: ContentFilters,
+    source: FeedSource,
+    topicHides: (String) -> Boolean = { community ->
+        // CONTENTFILTERAUDIT01_THE_FIRST_FRAME_FILTERS_WITH_THE_READERS_TOPICS_V1
+        io.github.brealorg.subshell.topics.CommunityTopics.hides(community, filters.topics, filters.topicExceptions)
+    },
+): (Post) -> Boolean {
+    val topicFiltered = source == FeedSource.ALL || source == FeedSource.POPULAR
+    return { post -> filters.hides(post) || (topicFiltered && topicHides(post.community)) }
+}

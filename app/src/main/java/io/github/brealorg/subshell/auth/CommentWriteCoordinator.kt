@@ -46,6 +46,8 @@ internal class CommentWriteCoordinator(
     // COMMENTCACHE01_SUBMIT_MERGES_DISPLAYED_THREAD_V1 (#138): the thread the
     // reader sees for this request's account, post and sort, or null.
     private val displayedThread: (CommentWriteRequest) -> List<Comment>? = { null },
+    // WRITEAUDIT01_AN_UNCONFIRMED_COMMENT_SURVIVES_THE_PROCESS_V1
+    private val unknownOutcomeStore: io.github.brealorg.subshell.data.drafts.CommentSubmitUnknownOutcomeStore? = null,
 ) {
     private val operationMutex = Mutex()
     private val mutableUiState = MutableStateFlow(CommentWriteUiState())
@@ -66,10 +68,34 @@ internal class CommentWriteCoordinator(
     // cleared by any other comment, after which the unconfirmed one could be
     // sent again with no read-back. Each unconfirmed comment (account, parent,
     // content) stays until Reddit is read back for it.
-    private val unknownOutcomeAttempts = mutableListOf<UnknownOutcomeAttempt>()
+    private val unknownOutcomeAttempts = mutableListOf<UnknownOutcomeAttempt>().apply {
+        runCatching { unknownOutcomeStore?.load() }.getOrNull()?.forEach { stored ->
+            add(UnknownOutcomeAttempt(stored.request, stored.attemptStartedEpochSeconds))
+        }
+    }
+
+    private fun persistUnknownOutcomes() {
+        val store = unknownOutcomeStore ?: return
+        runCatching {
+            store.save(
+                unknownOutcomeAttempts.map { attempt ->
+                    io.github.brealorg.subshell.data.drafts.UnknownCommentSubmit(attempt.request, attempt.attemptStartedEpochSeconds)
+                },
+            )
+        }
+    }
 
     private fun forgetUnknownOutcome(request: CommentWriteRequest) {
-        unknownOutcomeAttempts.removeAll { it.request.sameCommentAs(request) }
+        if (unknownOutcomeAttempts.removeAll { it.request.sameCommentAs(request) }) persistUnknownOutcomes()
+    }
+
+    private fun rememberUnknownOutcome(unknown: UnknownOutcomeAttempt) {
+        unknownOutcomeAttempts.removeAll { it.request.sameCommentAs(unknown.request) }
+        unknownOutcomeAttempts += unknown
+        while (unknownOutcomeAttempts.size > MAX_UNKNOWN_OUTCOME_ATTEMPTS) {
+            unknownOutcomeAttempts.removeAt(0)
+        }
+        persistUnknownOutcomes()
     }
     private var completionRevision = 0L
 
@@ -118,6 +144,10 @@ internal class CommentWriteCoordinator(
                     ),
                 )
             } catch (cancelled: CancellationException) {
+                // WRITEAUDIT01_AN_INTERRUPTED_COMMENT_IS_NEVER_SENT_AGAIN_BLIND_V1 (review
+                // 2026-11-23): the screen's scope ended while the comment was on its way; it may
+                // be on Reddit. The next Send reads back first instead of posting it again.
+                rememberUnknownOutcome(UnknownOutcomeAttempt(request, attemptStartedEpochSeconds))
                 throw cancelled
             } catch (error: Exception) {
                 AuthenticatedCommentSubmitResult.Failed(
@@ -355,11 +385,7 @@ internal class CommentWriteCoordinator(
                 }
                 if (result.kind == AuthenticatedCommentSubmitFailureKind.OUTCOME_UNKNOWN) {
                     val unknown = UnknownOutcomeAttempt(request, attemptStartedEpochSeconds)
-                    forgetUnknownOutcome(request)
-                    unknownOutcomeAttempts += unknown
-                    while (unknownOutcomeAttempts.size > MAX_UNKNOWN_OUTCOME_ATTEMPTS) {
-                        unknownOutcomeAttempts.removeAt(0)
-                    }
+                    rememberUnknownOutcome(unknown)
                     // Right after the attempt Reddit may lag: only FOUND counts
                     // here; NOT_FOUND is reported only by an explicit check.
                     if (request.media == null && readBackTextComment(unknown) == TextReadBack.FOUND) {

@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -60,9 +62,15 @@ class Issue219SemanticsComposeTest {
                 BackupRestoreScreen(state = SubshellState(), repository = repository, onBack = {})
             }
         }
+        // The row sits below the folder section, which grew (BACKUPPATH02's synced-folder
+        // line): scroll to it instead of expecting it on screen.
         composeRule.waitUntil(timeoutMillis = 60_000) {
-            composeRule.onAllNodesWithText("Muted communities", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst()
+                    .performScrollToNode(hasText("Muted communities", substring = true))
+            }.isSuccess &&
+                composeRule.onAllNodesWithText("Muted communities", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
         val row = composeRule.onNode(
             hasText("Muted communities", substring = true) and role(Role.Switch),

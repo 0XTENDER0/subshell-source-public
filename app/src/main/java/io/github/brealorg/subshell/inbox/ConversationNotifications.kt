@@ -19,7 +19,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import io.github.brealorg.subshell.MainActivity
 import io.github.brealorg.subshell.R
 import io.github.brealorg.subshell.auth.AuthApplicationRuntimeFactory
 import io.github.brealorg.subshell.data.account.MessageReplyChannel
@@ -138,6 +137,14 @@ internal fun conversationMessagingStyle(content: ConversationNotificationContent
 internal fun conversationShortcutId(accountStableId: String, sender: String): String =
     "conversation:$accountStableId:${sender.lowercase(Locale.ROOT)}"
 
+/**
+ * A conversation shortcut opens the account's Inbox through the shortcut forwarder, like every
+ * launcher shortcut (SEC320_A_SHORTCUT_TAP_CARRIES_THE_PROCESS_TOKEN_V1).
+ */
+internal fun conversationShortcutIntent(context: Context, accountStableId: String): Intent =
+    launcherShortcutTargetIntent(LauncherShortcutTarget.Inbox(accountStableId, requestId = 0L))
+        .setClass(context, io.github.brealorg.subshell.shortcuts.LauncherShortcutLaunchActivity::class.java)
+
 /** Publishes the long-lived conversation shortcut; false when the launcher refused it. */
 internal fun pushConversationShortcut(context: Context, accountStableId: String, sender: String): Boolean =
     runCatching {
@@ -147,10 +154,7 @@ internal fun pushConversationShortcut(context: Context, accountStableId: String,
                 .setShortLabel(sender)
                 .setLongLabel(context.getString(R.string.notif_messages_with, sender))
                 .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_shortcut_inbox))
-                .setIntent(
-                    launcherShortcutTargetIntent(LauncherShortcutTarget.Inbox(accountStableId, requestId = 0L))
-                        .setClass(context, MainActivity::class.java),
-                )
+                .setIntent(conversationShortcutIntent(context, accountStableId))
                 .setLongLived(true)
                 .setPerson(person(sender))
                 .build(),

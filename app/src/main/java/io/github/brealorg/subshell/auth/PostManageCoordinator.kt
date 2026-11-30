@@ -305,6 +305,12 @@ internal class PostManageCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = clientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            capability.cancelPendingAuthorization()
+            mutableUiState.value = mutableUiState.value.copy(phase = PostManagePhase.AUTHORIZATION_REQUIRED)
+            throw cancelled
         } catch (_: Exception) {
             capability.cancelPendingAuthorization()
             mutableUiState.value = failure(

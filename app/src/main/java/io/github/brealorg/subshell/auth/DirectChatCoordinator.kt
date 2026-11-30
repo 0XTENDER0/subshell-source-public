@@ -25,7 +25,9 @@ import io.github.brealorg.subshell.data.auth.reddit.AuthenticatedRedditDirectCha
 import io.github.brealorg.subshell.data.auth.reddit.AuthenticatedRedditDirectChatTypingWriter
 import io.github.brealorg.subshell.data.auth.reddit.redditChatMatrixReactionKeyOrNull
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // SUBSHELL_DIRECTCHAT01_COORDINATOR_V1
 /**
@@ -54,6 +57,9 @@ internal class DirectChatCoordinator(
     /** After an accepted start: the ViewModel's inbox reload for that account. */
     private val onChatStarted: (accountStableId: String) -> Unit,
     private val scope: CoroutineScope,
+    // INBOXAUDIT01_THE_REACTION_CACHE_IS_READ_OFF_THE_MAIN_THREAD_V1 (code review 2026-11-24): the
+    // cache reads preferences and decodes JSON (and prunes every cached chat once an hour).
+    private val cacheDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     // SUBSHELL_MESSAGES02D5A_REAL_NEW_DIRECT_CHAT_V1
     private val _directChatStartUiState = MutableStateFlow(DirectChatStartUiState())
@@ -246,16 +252,6 @@ internal class DirectChatCoordinator(
         val previousForTarget = current.takeIf { state ->
             state.matches(account, inboxItem, participant)
         }
-        // SUBSHELL_MESSAGES02E2A_R3D_PERSISTED_REACTION_PRESENTATION_CACHE_V1
-        val cachedPresentation = if (previousForTarget == null) {
-            directChatReactionPresentationCache?.load(
-                accountStableId = account,
-                inboxItemId = inboxItem,
-                participantUsername = participant,
-            )
-        } else {
-            null
-        }
         _directChatLiveUiState.value = DirectChatLiveUiState(
             accountStableId = account,
             inboxItemId = inboxItem,
@@ -264,9 +260,8 @@ internal class DirectChatCoordinator(
             peerTyping = false,
             messages = previousForTarget?.messages.orEmpty(),
             redactedMessageIds = previousForTarget?.redactedMessageIds.orEmpty(),
-            reactions = previousForTarget?.reactions ?: cachedPresentation?.reactions.orEmpty(),
-            cachedReactionTargets =
-                previousForTarget?.cachedReactionTargets ?: cachedPresentation?.targets.orEmpty(),
+            reactions = previousForTarget?.reactions.orEmpty(),
+            cachedReactionTargets = previousForTarget?.cachedReactionTargets.orEmpty(),
             contentRevision = previousForTarget?.contentRevision ?: 0L,
             // LOW11_REOPEN_KEEPS_A_DELETE_IN_FLIGHT_V1 (OCB-419): a delete still
             // running for this chat keeps its target, so its result lands.
@@ -279,19 +274,59 @@ internal class DirectChatCoordinator(
             // probe starts on the reader's thread; as a child of this job it
             // ends with the live session even when stop runs at the same time.
             val liveJob = coroutineContext[Job]
+            // SUBSHELL_MESSAGES02E2A_R3D_PERSISTED_REACTION_PRESENTATION_CACHE_V1
+            // INBOXAUDIT01_THE_REACTION_CACHE_IS_READ_OFF_THE_MAIN_THREAD_V1: read before the
+            // stream starts, so the stored reactions still come first.
+            val cache = directChatReactionPresentationCache
+            if (previousForTarget == null && cache != null) {
+                val cachedPresentation = withContext(cacheDispatcher) {
+                    cache.load(
+                        accountStableId = account,
+                        inboxItemId = inboxItem,
+                        participantUsername = participant,
+                    )
+                }
+                if (cachedPresentation != null) {
+                    _directChatLiveUiState.update { state ->
+                        if (
+                            state.matches(account, inboxItem, participant) &&
+                            state.reactions.isEmpty() &&
+                            state.cachedReactionTargets.isEmpty()
+                        ) {
+                            state.copy(
+                                reactions = cachedPresentation.reactions,
+                                cachedReactionTargets = cachedPresentation.targets,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
             val result = try {
                 reader.stream(
                     accountStableId = account,
                     participantUsername = participant,
                     since = resumeCursor,
                     onConnected = {
-                        val latest = _directChatLiveUiState.value
-                        if (latest.matches(account, inboxItem, participant)) {
-                            _directChatLiveUiState.value = latest.copy(
-                                connecting = false,
-                                live = true,
-                                failureKind = null,
-                            )
+                        // INBOXAUDIT01_DIRECT_CHAT_STATE_IS_WRITTEN_ATOMICALLY_V1 (code review
+                        // 2026-11-24): this runs on the reader's thread; a separate read and write
+                        // put back a stale copy over a delete or batch written meanwhile.
+                        var connected: DirectChatLiveUiState? = null
+                        _directChatLiveUiState.update { state ->
+                            if (state.matches(account, inboxItem, participant)) {
+                                state.copy(
+                                    connecting = false,
+                                    live = true,
+                                    failureKind = null,
+                                ).also { connected = it }
+                            } else {
+                                connected = null
+                                state
+                            }
+                        }
+                        val latest = connected
+                        if (latest != null) {
                             // SUBSHELL_MESSAGES02E2A_R3A_REACTION_RELATIONS_READ_PROBE_V1
                             // SUBSHELL_MESSAGES02E2A_R3B_AUTHORITATIVE_REACTION_HYDRATION_V1
                             // SUBSHELL_MESSAGES02E2A_R3C_FAST_REACTION_HYDRATION_V1
@@ -492,12 +527,12 @@ internal class DirectChatCoordinator(
                             directChatLiveResumeCursor = null
                         }
                     }
-                    _directChatLiveUiState.value = latest.copy(
+                    _directChatLiveUiState.update { state -> state.copy(
                         connecting = false,
                         live = false,
                         peerTyping = false,
                         failureKind = result.kind,
-                    )
+                    ) }
                 }
             }
         }
@@ -622,7 +657,7 @@ internal class DirectChatCoordinator(
         directChatLiveJob = null
         directChatReactionRelationsProbeJob?.cancel()
         directChatReactionRelationsProbeJob = null
-        _directChatLiveUiState.value = current.copy(
+        _directChatLiveUiState.update { state -> state.copy(
             connecting = false,
             live = false,
             peerTyping = false,
@@ -630,9 +665,9 @@ internal class DirectChatCoordinator(
             reactionFailureKind = if (reactionWasInProgress) {
                 DirectChatReactionFailureKind.OUTCOME_UNKNOWN
             } else {
-                current.reactionFailureKind
+                state.reactionFailureKind
             },
-        )
+        ) }
     }
 
     fun deleteRedditDirectChatMessage(
@@ -658,24 +693,24 @@ internal class DirectChatCoordinator(
             target in current.redactedMessageIds ||
             !target.startsWith('$')
         ) {
-            _directChatLiveUiState.value = current.copy(
+            _directChatLiveUiState.update { state -> state.copy(
                 deleteFailureKind = DirectChatDeleteFailureKind.NOT_OWNER,
-            )
+            ) }
             return
         }
 
         val writer = directChatRedactionWriter
         if (writer == null) {
-            _directChatLiveUiState.value = current.copy(
+            _directChatLiveUiState.update { state -> state.copy(
                 deleteFailureKind = DirectChatDeleteFailureKind.UNAVAILABLE,
-            )
+            ) }
             return
         }
 
-        _directChatLiveUiState.value = current.copy(
+        _directChatLiveUiState.update { state -> state.copy(
             deletingEventId = target,
             deleteFailureKind = null,
-        )
+        ) }
         directChatDeleteJob = scope.launch {
             val result = try {
                 writer.redact(
@@ -697,23 +732,23 @@ internal class DirectChatCoordinator(
 
             when (result) {
                 is AuthenticatedRedditDirectChatRedactionResult.Accepted -> {
-                    _directChatLiveUiState.value = latest.copy(
+                    _directChatLiveUiState.update { state -> state.copy(
                         redactedMessageIds =
-                            (latest.redactedMessageIds + target)
+                            (state.redactedMessageIds + target)
                                 .toList()
                                 .takeLast(DIRECT_CHAT_REDACTED_MAX_IDS)
                                 .toSet(),
                         deletingEventId = null,
                         deleteFailureKind = null,
-                        contentRevision = latest.contentRevision + 1L,
-                    )
+                        contentRevision = state.contentRevision + 1L,
+                    ) }
                 }
 
                 is AuthenticatedRedditDirectChatRedactionResult.Failed -> {
-                    _directChatLiveUiState.value = latest.copy(
+                    _directChatLiveUiState.update { state -> state.copy(
                         deletingEventId = null,
                         deleteFailureKind = result.kind,
-                    )
+                    ) }
                 }
             }
         }
@@ -728,7 +763,7 @@ internal class DirectChatCoordinator(
         val current = _directChatLiveUiState.value
         if (!current.matches(account, inboxItem) || current.deletingEventId != null) return
         if (current.deleteFailureKind != null) {
-            _directChatLiveUiState.value = current.copy(deleteFailureKind = null)
+            _directChatLiveUiState.update { state -> state.copy(deleteFailureKind = null) }
         }
     }
 
@@ -765,9 +800,9 @@ internal class DirectChatCoordinator(
             target in current.redactedMessageIds ||
             !target.startsWith('$')
         ) {
-            _directChatLiveUiState.value = current.copy(
+            _directChatLiveUiState.update { state -> state.copy(
                 reactionFailureKind = DirectChatReactionFailureKind.TARGET,
-            )
+            ) }
             return
         }
         if (
@@ -783,16 +818,16 @@ internal class DirectChatCoordinator(
 
         val writer = directChatReactionWriter
         if (writer == null) {
-            _directChatLiveUiState.value = current.copy(
+            _directChatLiveUiState.update { state -> state.copy(
                 reactionFailureKind = DirectChatReactionFailureKind.UNAVAILABLE,
-            )
+            ) }
             return
         }
 
-        _directChatLiveUiState.value = current.copy(
+        _directChatLiveUiState.update { state -> state.copy(
             reactingEventId = target,
             reactionFailureKind = null,
-        )
+        ) }
         val reactionGeneration = ++directChatReactionGeneration
         directChatReactionJob = scope.launch {
             try {
@@ -832,21 +867,35 @@ internal class DirectChatCoordinator(
                             reactionFailureKind = null,
                             contentRevision = latest.contentRevision + 1L,
                         )
-                        _directChatLiveUiState.value = updated
-                        directChatReactionPresentationCache?.save(
-                            accountStableId = account,
-                            inboxItemId = inboxItem,
-                            participantUsername = participant,
-                            messages = updated.messages,
-                            reactions = updated.reactions,
-                        )
+                        _directChatLiveUiState.update { state ->
+                            state.copy(
+                                reactions =
+                                    (state.reactions + confirmed)
+                                        .distinctBy(DirectChatReaction::reactionEventId)
+                                        .takeLast(DIRECT_CHAT_REACTION_MAX_EVENTS),
+                                reactingEventId = null,
+                                reactionFailureKind = null,
+                                contentRevision = state.contentRevision + 1L,
+                            )
+                        }
+                        directChatReactionPresentationCache?.let { cache ->
+                            scope.launch(cacheDispatcher) {
+                                cache.save(
+                                    accountStableId = account,
+                                    inboxItemId = inboxItem,
+                                    participantUsername = participant,
+                                    messages = updated.messages,
+                                    reactions = updated.reactions,
+                                )
+                            }
+                        }
                     }
 
                     is AuthenticatedRedditDirectChatReactionResult.Failed -> {
-                        _directChatLiveUiState.value = latest.copy(
+                        _directChatLiveUiState.update { state -> state.copy(
                             reactingEventId = null,
                             reactionFailureKind = result.kind,
-                        )
+                        ) }
                     }
                 }
             } finally {
@@ -856,10 +905,10 @@ internal class DirectChatCoordinator(
                         latest.matches(account, inboxItem, participant) &&
                         latest.reactingEventId == target
                     ) {
-                        _directChatLiveUiState.value = latest.copy(
+                        _directChatLiveUiState.update { state -> state.copy(
                             reactingEventId = null,
                             reactionFailureKind = DirectChatReactionFailureKind.OUTCOME_UNKNOWN,
-                        )
+                        ) }
                     }
                     directChatReactionJob = null
                 }
@@ -876,7 +925,7 @@ internal class DirectChatCoordinator(
         val current = _directChatLiveUiState.value
         if (!current.matches(account, inboxItem) || current.reactingEventId != null) return
         if (current.reactionFailureKind != null) {
-            _directChatLiveUiState.value = current.copy(reactionFailureKind = null)
+            _directChatLiveUiState.update { state -> state.copy(reactionFailureKind = null) }
         }
     }
 }

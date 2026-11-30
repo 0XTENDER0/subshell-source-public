@@ -50,9 +50,11 @@ internal class RedditModeratorInvitationWriter(
                 val authorization = capability.ensureAuthorized(normalized.accountStableId)
             ) {
                 is AuthSessionResult.Authenticated -> authorization.session
-                is AuthSessionResult.AuthorizationDenied ->
-                    return@withContext AuthenticatedRedditModeratorInviteResult.AuthorizationRequired
+                // MODAUDIT01_AN_EXPIRED_GRANT_ASKS_TO_AUTHORIZE_V1 (code review 2026-11-24): as the mod
+                // log (LOW1) and the queue actions do; it showed a session error with no Authorize.
+                is AuthSessionResult.AuthorizationDenied,
                 AuthSessionResult.ReauthenticationRequired,
+                -> return@withContext AuthenticatedRedditModeratorInviteResult.AuthorizationRequired
                 AuthSessionResult.StorageFailure,
                 AuthSessionResult.NoPendingCallback,
                 -> return@withContext failed(ModeratorInviteFailureKind.SESSION)

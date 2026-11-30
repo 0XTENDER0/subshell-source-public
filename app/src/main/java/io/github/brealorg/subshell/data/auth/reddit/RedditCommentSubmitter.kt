@@ -155,7 +155,19 @@ internal class ConfiguredRedditCommentSubmitter(
                 clock = networkClock,
             )
             val richtextJson = normalized.media?.let { media ->
-                when (val resolution = resolveMediaRichText(normalized, media, redditHttpClient)) {
+                // WRITEAUDIT01_A_COMMENT_THAT_NEVER_LEFT_IS_NOT_UNKNOWN_V1 (review 2026-11-23):
+                // the picture is read, leased and uploaded before the comment is sent. A failure
+                // here (a lost content:// permission throws) sent nothing; it escaped as an
+                // exception and the screen called the comment "may have been posted", blocked
+                // for good because an image comment's read-back never proves it absent.
+                val resolution = try {
+                    resolveMediaRichText(normalized, media, redditHttpClient)
+                } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return failed(AuthenticatedCommentSubmitFailureKind.MEDIA_UNAVAILABLE, retryable = true)
+                }
+                when (resolution) {
                     is CommentSubmitMediaResolution.Ready -> resolution.richtextJson
                     is CommentSubmitMediaResolution.Failed -> return resolution.result
                 }
@@ -377,6 +389,7 @@ internal class ConfiguredRedditCommentSubmitter(
         val retryAfterMs = redditWriteRetryAfterMs(result.metadata, rateLimited = RedditCommentApiErrorKind.RATE_LIMIT in kinds)
         val failureDetails = redditWriteProviderFailureDetails(
             code = result.errors.firstOrNull()?.code,
+            message = result.errors.firstOrNull()?.message,
             retryAfterMs = retryAfterMs,
         )
         return when {

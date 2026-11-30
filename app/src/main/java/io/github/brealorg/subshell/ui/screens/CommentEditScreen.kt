@@ -52,6 +52,7 @@ import io.github.brealorg.subshell.ui.components.ErrorNotice
 import androidx.compose.ui.text.TextRange
 import io.github.brealorg.subshell.ui.MarkdownAction
 import io.github.brealorg.subshell.ui.applyMarkdownAction
+import io.github.brealorg.subshell.ui.markdownPlaceholders
 import io.github.brealorg.subshell.ui.components.ComposerBodyHeader
 import io.github.brealorg.subshell.ui.components.ComposerFormattingDock
 import io.github.brealorg.subshell.ui.components.MarkdownComposerPreview
@@ -92,12 +93,14 @@ internal fun CommentEditScreen(
     // post composer; no separate plain/markdown mode.
     var previewVisible by rememberSaveable(comment.id) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val markdownWords = markdownPlaceholders()
     fun applyFormat(action: MarkdownAction) {
         val edit = applyMarkdownAction(
             text = editor.text.toString(),
             selectionStart = editor.selection.start,
             selectionEnd = editor.selection.end,
             action = action,
+            placeholders = markdownWords,
         )
         editor.edit {
             replace(0, length, edit.text)

@@ -63,7 +63,10 @@ fun ObserveFeedVideoViewport(
 
     // RAMPED needs only the distance travelled since the latest direction change.
     // This geometry path has no shadow profiles, ring buffer or capture telemetry.
-    LaunchedEffect(listState, isDragged, state.videoFeedGeneration) {
+    // VIDEOAUDIT01_THE_MOTION_EFFECT_FEEDS_THE_CURRENT_TRACKER_V1 (code review 2026-11-24): the
+    // effect is keyed on the tracker, so a foreground resume (new tracker) restarts it; it kept
+    // feeding the tracker from before the background.
+    LaunchedEffect(listState, isDragged, motionTracker) {
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
             FeedViewportMotionSample(

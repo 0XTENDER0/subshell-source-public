@@ -5,4 +5,6 @@
      lane builds. Add a language here and to the filter when it is finished. -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
+    <locale android:name="nb" />
+    <locale android:name="es-419" />
 </locale-config>

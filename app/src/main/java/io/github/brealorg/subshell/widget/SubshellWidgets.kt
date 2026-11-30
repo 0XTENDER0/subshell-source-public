@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import io.github.brealorg.subshell.ui.shortAgeText
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.update
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -40,12 +45,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.github.brealorg.subshell.MainActivity
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ACCOUNT_EXTRA
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ACTION_OPEN
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_EVENT_EXTRA
-import io.github.brealorg.subshell.inbox.INBOX_NOTIFICATION_ITEM_EXTRA
-import io.github.brealorg.subshell.inbox.NOTIFICATION_LAUNCH_KEY_EXTRA
-import io.github.brealorg.subshell.inbox.NotificationLaunchKey
 import io.github.brealorg.subshell.shortcuts.LauncherShortcutTarget
 import io.github.brealorg.subshell.shortcuts.launcherShortcutTargetIntent
 import kotlin.coroutines.cancellation.CancellationException
@@ -74,8 +73,23 @@ internal object SubshellWidgets {
         scope.launch { refresh(appContext) }
     }
 
+    /**
+     * OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1 (code review 2026-11-26): Glance keeps
+     * a widget's session for a while after it draws, and an update that reaches a running session
+     * only recomposes it; the data was read once before the composition, so a refresh (the app
+     * lock hiding content, a new Posts source) could draw the old values. Each refresh counts up
+     * [revision], which the compositions read their data again on.
+     */
+    val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+    /** What a widget shows may have changed: read it again (running sessions too) and draw. */
+    fun markChanged() {
+        revision.update { it + 1 }
+    }
+
     suspend fun refresh(context: Context) {
         val appContext = context.applicationContext
+        markChanged()
         listOf(InboxWidget(), PostsWidget()).forEach { widget ->
             try {
                 widget.updateAll(appContext)
@@ -103,23 +117,34 @@ class PostsWidgetReceiver : GlanceAppWidgetReceiver() {
 
 internal class InboxWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val content = SubshellWidgetData.inbox(context)
-        val nowEpochSeconds = System.currentTimeMillis() / 1_000
+        val firstRevision = SubshellWidgets.revision.value
+        val first = InboxWidgetDraw(SubshellWidgetData.inbox(context), System.currentTimeMillis() / 1_000)
         val actions = InboxWidgetActions(context)
         provideContent {
+            // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1
+            val draw = rememberWidgetData(first, firstRevision, SubshellWidgets.revision) {
+                InboxWidgetDraw(SubshellWidgetData.inbox(context), System.currentTimeMillis() / 1_000)
+            }
             GlanceTheme {
-                InboxWidgetBody(content, nowEpochSeconds, actions)
+                InboxWidgetBody(draw.content, draw.nowEpochSeconds, actions)
             }
         }
     }
 }
 
+private class InboxWidgetDraw(val content: InboxWidgetContent, val nowEpochSeconds: Long)
+
 internal class PostsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val content = SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
+        val firstRevision = SubshellWidgets.revision.value
+        val first = SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
         val actions = PostsWidgetActions(context)
         provideContent {
+            // OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: the source is read again too.
+            val content = rememberWidgetData(first, firstRevision, SubshellWidgets.revision) {
+                SubshellWidgetData.posts(context, PostsWidgetSourceStore.read(context, appWidgetId))
+            }
             GlanceTheme {
                 PostsWidgetBody(content, actions)
             }
@@ -127,24 +152,40 @@ internal class PostsWidget : GlanceAppWidget() {
     }
 }
 
-/** The intents an Inbox widget starts; the item intent is the notification's own. */
+/**
+ * OFFLINEAUDIT01_A_RUNNING_WIDGET_READS_ITS_DATA_AGAIN_V1: [first] (read at [firstRevision]) until
+ * [revision] moves on; then [load] again, keeping the last value shown while it reads.
+ */
+@Composable
+internal fun <T> rememberWidgetData(
+    first: T,
+    firstRevision: Long,
+    revision: kotlinx.coroutines.flow.StateFlow<Long>,
+    load: suspend () -> T,
+): T {
+    // Collected inside produceState: a Glance session has no activity lifecycle, and
+    // LIFECYCLECOLLECT01 keeps plain collectAsState out of app sources.
+    val state = produceState(first, revision, firstRevision) {
+        revision.filter { it != firstRevision }.collectLatest { value = load() }
+    }
+    return state.value
+}
+
+/**
+ * The intents an Inbox widget starts. A row opens its item as a notification tap does, through
+ * [InboxWidgetItemLaunchActivity], which adds the launch key in the process
+ * (SEC320_THE_WIDGET_NEVER_CARRIES_THE_LAUNCH_KEY_V1).
+ */
 internal class InboxWidgetActions(private val context: Context) {
     fun openApp(): Intent = mainActivityIntent(context)
 
+    // SEC320_A_SHORTCUT_TAP_CARRIES_THE_PROCESS_TOKEN_V1: through the shortcut forwarder.
     fun openInbox(accountStableId: String): Intent =
         launcherShortcutTargetIntent(LauncherShortcutTarget.Inbox(accountStableId, requestId = 0L))
-            .setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setClass(context, io.github.brealorg.subshell.shortcuts.LauncherShortcutLaunchActivity::class.java)
 
     fun openItem(accountStableId: String, itemId: String): Intent =
-        Intent(context, MainActivity::class.java)
-            .setAction(INBOX_NOTIFICATION_ACTION_OPEN)
-            .putExtra(INBOX_NOTIFICATION_ACCOUNT_EXTRA, accountStableId)
-            .putExtra(INBOX_NOTIFICATION_ITEM_EXTRA, itemId)
-            // A fresh key per drawing, so the same item opens again after the last tap.
-            .putExtra(INBOX_NOTIFICATION_EVENT_EXTRA, "widget:$itemId:${System.nanoTime()}")
-            .putExtra(NOTIFICATION_LAUNCH_KEY_EXTRA, NotificationLaunchKey.value(context))
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        inboxWidgetItemIntent(context, accountStableId, itemId)
 }
 
 /** Posts and places open as Reddit links do, inside Subshell. */
@@ -152,7 +193,9 @@ internal class PostsWidgetActions(private val context: Context) {
     fun openApp(): Intent = mainActivityIntent(context)
 
     fun openSource(source: PostsWidgetSource): Intent = when (val community = source.community) {
-        null -> mainActivityIntent(context)
+        // WIDGETAUDIT01_REDDITS_FRONT_PAGE_IS_HOME_V1: the launcher intent opened whatever page
+        // the app was last on; Home opens Home, as a community opens its feed.
+        null -> openLink("https://www.reddit.com/")
         else -> openLink("https://www.reddit.com/r/$community/")
     }
 
@@ -202,7 +245,7 @@ internal fun InboxWidgetBody(
                     items(content.rows, itemId = { row -> row.id.hashCode().toLong() }) { row ->
                         InboxWidgetRowView(
                             row = row,
-                            age = widgetAge(row.createdEpochSeconds, nowEpochSeconds),
+                            age = widgetAge(row.createdEpochSeconds, nowEpochSeconds)?.let { age -> shortAgeText(age, context.resources) },
                             onClick = actionStartActivity(actions.openItem(content.accountStableId, row.id)),
                         )
                     }

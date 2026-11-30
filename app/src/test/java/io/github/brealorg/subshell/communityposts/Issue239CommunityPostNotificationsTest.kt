@@ -54,6 +54,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class Issue239CommunityPostNotificationsTest {
+
+    // NOTIFAUDIT01_WHAT_WAS_SEEN_IS_SEALED_V1: the seen store is sealed; the Android Keystore is not
+    // there under Robolectric, so a software key stands in for it.
+    private val productionSealBefore = io.github.brealorg.subshell.data.cache.CachePayloadSeal.production
+
+    @org.junit.Before
+    fun useSoftwareSeal() {
+        io.github.brealorg.subshell.data.cache.CachePayloadSeal.production = {
+            io.github.brealorg.subshell.data.cache.CipherCachePayloadSeal(
+                io.github.brealorg.subshell.data.cache.SoftwareAesCipher(keyByte = 1),
+            )
+        }
+    }
+
+    @org.junit.After
+    fun restoreSeal() {
+        io.github.brealorg.subshell.data.cache.CachePayloadSeal.production = productionSealBefore
+    }
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val first = authenticated("reddit:first", "first_user")
     private val second = authenticated("reddit:second", "second_user")
@@ -123,7 +141,7 @@ class Issue239CommunityPostNotificationsTest {
     // ---- the seen store ----
 
     @Test
-    fun theSeenStateStartsAgainAfterTwoHoursAndForgetsUnwatchedCommunities() {
+    fun theSeenStateStartsAgainAfterTheBaselineAgeAndForgetsUnwatchedCommunities() {
         val store = CommunityPostSeenStore(context)
         assertNull(store.watermark(first.stableId, "kotlin", nowEpochMillis = 0L))
         store.save(first.stableId, "kotlin", watermark = 42L, nowEpochMillis = 1_000L)
@@ -217,16 +235,16 @@ class Issue239CommunityPostNotificationsTest {
     @Test
     fun anNsfwPostIsNotifiedWithoutItsTitleAndHiddenContentSaysNothing() {
         assertEquals(
-            CommunityPostNotificationText("r/kotlin", "Coroutines are great"),
-            communityPostNotificationText("kotlin", post("a", "Coroutines are great"), hideContent = false),
+            CommunityPostNotificationText("New post in r/kotlin", "Coroutines are great"),
+            communityPostNotificationText(context.resources, "kotlin", post("a", "Coroutines are great"), hideContent = false),
         )
         assertEquals(
-            CommunityPostNotificationText("r/kotlin", "New NSFW post"),
-            communityPostNotificationText("kotlin", post("a", "secret title", nsfw = true), hideContent = false),
+            CommunityPostNotificationText("New post in r/kotlin", "NSFW post, title hidden"),
+            communityPostNotificationText(context.resources, "kotlin", post("a", "secret title", nsfw = true), hideContent = false),
         )
         assertEquals(
             CommunityPostNotificationText("subshell", "New posts"),
-            communityPostNotificationText("kotlin", post("a", "Coroutines are great"), hideContent = true),
+            communityPostNotificationText(context.resources, "kotlin", post("a", "Coroutines are great"), hideContent = true),
         )
         assertEquals("https://www.reddit.com/r/kotlin/comments/a/slug/", communityPostLink("kotlin", post("a")))
         assertEquals(
@@ -250,7 +268,7 @@ class Issue239CommunityPostNotificationsTest {
         assertEquals(2, singles.size)
         assertEquals(1, shown.size - singles.size)
         val texts = singles.map { it.notification.extras.getCharSequence("android.text").toString() }.toSet()
-        assertEquals(setOf("Second", "New NSFW post"), texts)
+        assertEquals(setOf("Second", "NSFW post, title hidden"), texts)
         assertEquals(1, shown.map { it.notification.group }.toSet().size)
         assertEquals(COMMUNITY_POSTS_NOTIFICATION_CHANNEL_ID, singles.first().notification.channelId)
         val open = shadowOf(singles.first { it.notification.extras.getCharSequence("android.text").toString() == "Second" }

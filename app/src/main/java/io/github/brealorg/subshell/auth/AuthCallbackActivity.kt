@@ -27,18 +27,20 @@ class AuthCallbackActivity : ComponentActivity() {
             // callback from the browser starts in the browser's task; the result
             // goes to the MainActivity in Subshell's own task, as an external
             // link does (OCB-577), not to a second one beside the browser.
-            val main = Intent(this@AuthCallbackActivity, MainActivity::class.java)
-                .addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                )
-            externalCallbackResultToken(result)?.let(main::putAuthCallbackResult)
-            startActivity(main)
+            // SEC320_A_STRAY_CALLBACK_LEAVES_THE_APP_ALONE_V1 (#320): a callback that answers no
+            // waiting sign-in starts nothing; CLEAR_TOP would close an open login window.
+            val resultToken = externalCallbackResultToken(result)
+            if (resultToken != null) startActivity(authCallbackMainIntent(this@AuthCallbackActivity, resultToken))
             finish()
         }
     }
 }
+
+/** The sign-in's answer, to the MainActivity in Subshell's own task (SECAUDIT08). */
+internal fun authCallbackMainIntent(context: Context, resultToken: String): Intent =
+    Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putAuthCallbackResult(resultToken)
 
 // LOW4_CALLBACK_PROCESSED_OFF_MAIN_V1 (OCB-478): the callback's Keystore reads,
 // deletes and encrypted write run on IO; the result is delivered on Main.
@@ -63,12 +65,16 @@ internal fun AuthCallbackResult?.toResultToken(): String = when (this) {
  * can open the callback address without the sign-in's state. A callback for
  * another address or with another state is not this sign-in's answer, so it
  * is dropped and the sign-in keeps waiting for Reddit's own.
+ * SEC320_A_STRAY_CALLBACK_LEAVES_THE_APP_ALONE_V1: so is one with no address or
+ * with no sign-in waiting; null means nothing is handed to MainActivity.
  */
 internal fun externalCallbackResultToken(result: AuthCallbackResult?): String? = when {
+    result == null -> null
     result is AuthCallbackResult.Rejected &&
         (
             result.kind == AuthCallbackFailureKind.STATE_MISMATCH ||
-                result.kind == AuthCallbackFailureKind.REDIRECT_URI_MISMATCH
+                result.kind == AuthCallbackFailureKind.REDIRECT_URI_MISMATCH ||
+                result.kind == AuthCallbackFailureKind.NO_PENDING_AUTHORIZATION
             ) -> null
     else -> result.toResultToken()
 }

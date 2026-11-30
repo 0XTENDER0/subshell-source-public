@@ -261,7 +261,7 @@ internal data class RedditModerationQueueExtrasDto(
     @SerialName("banned_by") val bannedBy: JsonElement? = null,
     val removed: Boolean? = null,
     @SerialName("removed_by_category") val removedByCategory: String? = null,
-    @SerialName("media_metadata") val mediaMetadata: Map<String, RedditMediaMetadataDto>? = null,
+    @SerialName("media_metadata") @Serializable(with = TolerantMediaMetadataSerializer::class) val mediaMetadata: Map<String, RedditMediaMetadataDto>? = null,
 )
 
 internal fun moderatorQueueItemDetails(

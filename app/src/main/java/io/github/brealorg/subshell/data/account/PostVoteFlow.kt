@@ -29,6 +29,10 @@ data class PostVoteRequest(
     val accountStableId: String,
     val postFullname: String,
     val direction: Int,
+    // VOTEAUDIT01_A_COMMENT_VOTE_NAMES_ITS_THREAD_V1 (review 2026-11-23): a comment is read
+    // back from its thread when a vote's answer is lost (/api/info is blocked for this
+    // app), so a comment vote carries its post. Null for a post, or when not known.
+    val threadPostFullname: String? = null,
 ) {
     init {
         require(accountStableId.isNotBlank()) {
@@ -82,6 +86,9 @@ internal fun PostVoteRequest.normalizedPostVoteRequest(): PostVoteRequest =
         accountStableId = accountStableId.trim(),
         postFullname = normalizePostVoteFullname(postFullname),
         direction = normalizePostVoteDirection(direction),
+        threadPostFullname = threadPostFullname
+            ?.let { thread -> runCatching { normalizePostVoteFullname(thread) }.getOrNull() }
+            ?.takeIf { thread -> thread.startsWith("t3_") },
     )
 
 internal fun normalizePostVoteFullname(value: String): String {

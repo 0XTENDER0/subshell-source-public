@@ -119,7 +119,7 @@ class Step3NotificationSettingsComposeTest {
                     state = state,
                     backupRepository = repository,
                     onBack = {},
-                    initialDestinationName = SettingsDestination.COMMENTS.name,
+                    initialDestinationName = SettingsDestination.NOTIFICATIONS.name,
                     onRequestInboxNotificationPermission = { answer -> permissionAnswers += answer },
                 )
             }
@@ -218,8 +218,8 @@ class Step3NotificationSettingsComposeTest {
         scrollTo("Notification types")
         assertEquals(1, count("4 types enabled"))
         assertEquals(
-            SettingsDestination.COMMENTS,
-            settingsDestinationBackTarget(SettingsDestination.NOTIFICATION_TYPES, SettingsDestination.COMMENTS),
+            SettingsDestination.NOTIFICATIONS,
+            settingsDestinationBackTarget(SettingsDestination.NOTIFICATION_TYPES, SettingsDestination.NOTIFICATIONS),
         )
     }
 
@@ -381,7 +381,7 @@ class Step3NotificationSettingsComposeTest {
                         state = state,
                         backupRepository = repository,
                         onBack = {},
-                        initialDestinationName = SettingsDestination.COMMENTS.name,
+                        initialDestinationName = SettingsDestination.NOTIFICATIONS.name,
                     )
                 }
             }

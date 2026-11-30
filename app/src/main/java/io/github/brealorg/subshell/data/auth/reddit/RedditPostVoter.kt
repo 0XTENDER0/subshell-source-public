@@ -16,6 +16,7 @@ import io.github.brealorg.subshell.data.network.SubshellHttpClient
 import io.github.brealorg.subshell.data.network.SubshellNetworkJson
 import io.github.brealorg.subshell.data.network.reddit.RedditPostVoteNetworkDataSource
 import io.github.brealorg.subshell.data.network.reddit.RedditPostVoteNetworkResult
+import io.github.brealorg.subshell.data.network.reddit.readRedditVote
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -126,14 +127,22 @@ internal class ConfiguredRedditPostVoter(
                     }
 
                 is RedditPostVoteNetworkResult.TransportFailure ->
-                    failed(
-                        PostVoteFailureKind.TRANSPORT,
-                        retryable = result.retryable,
-                        failureDetails = redditWriteTransportFailureDetails(
-                            result.kind,
-                            result.retryable,
-                        ),
-                    )
+                    // VOTEAUDIT01_A_LOST_ANSWER_IS_READ_BACK_V1 (review 2026-11-23): the vote
+                    // may have reached Reddit though its answer was lost. Read it back from
+                    // its thread; only a vote Reddit does not show is a failure (sending it
+                    // again is safe: a vote is an absolute direction).
+                    if (httpClient.readBackVote(normalized) == normalized.direction) {
+                        AuthenticatedPostVoteResult.Voted(normalized)
+                    } else {
+                        failed(
+                            PostVoteFailureKind.TRANSPORT,
+                            retryable = result.retryable,
+                            failureDetails = redditWriteTransportFailureDetails(
+                                result.kind,
+                                result.retryable,
+                            ),
+                        )
+                    }
 
                 is RedditPostVoteNetworkResult.ProtocolFailure ->
                     failed(
@@ -156,6 +165,11 @@ internal class ConfiguredRedditPostVoter(
             statusCode = statusCode,
             failureDetails = failureDetails,
         )
+}
+
+private suspend fun SubshellHttpClient.readBackVote(request: PostVoteRequest): Int? {
+    val thread = if (request.postFullname.startsWith("t3_")) request.postFullname else request.threadPostFullname
+    return thread?.let { post -> readRedditVote(request.postFullname, post) }
 }
 
 private fun OAuthEndpointResult<*>.isRetryableEndpointFailure(): Boolean =

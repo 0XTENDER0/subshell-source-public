@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.ui.ComposerMediaAttachment
 import io.github.brealorg.subshell.ui.MarkdownAction
 import io.github.brealorg.subshell.ui.applyMarkdownAction
+import io.github.brealorg.subshell.ui.markdownPlaceholders
 import io.github.brealorg.subshell.ui.symbols.Symbols
 
 /** Lines the quick reply grows to before it scrolls; Expand opens the long reply. */
@@ -103,6 +104,7 @@ fun CompactReplyComposer(
     var formatting by rememberSaveable { mutableStateOf(false) }
     var longReply by rememberSaveable { mutableStateOf(false) }
 
+    val markdownWords = markdownPlaceholders()
     fun applyFormat(action: MarkdownAction) {
         if (inputLocked) return
         val edit = applyMarkdownAction(
@@ -110,6 +112,7 @@ fun CompactReplyComposer(
             selectionStart = state.selection.start,
             selectionEnd = state.selection.end,
             action = action,
+            placeholders = markdownWords,
         )
         state.edit {
             replace(0, length, edit.text)
@@ -500,7 +503,11 @@ private fun ColumnScope.ComposerPreview(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            CommentContent(source = text)
+            // ISSUE310B_THE_SETTING_IS_FOR_COMMENTS_ONLY_V1: the reader's own picture in the
+            // preview of a reply they are writing always shows.
+            PicturesOutsideComments {
+                CommentContent(source = text)
+            }
         }
     }
 }

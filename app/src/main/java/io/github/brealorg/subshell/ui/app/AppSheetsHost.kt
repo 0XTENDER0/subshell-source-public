@@ -139,6 +139,7 @@ internal fun AppSheetsHost(
             onVisibilityChanged = { visible ->
                 backupFolderOnboardingVisible = visible
             },
+            onReviewRestore = { snapshotId -> state.pendingBackupRestoreId = snapshotId },
         )
         if (!backupFolderOnboardingVisible) {
             // UPDATE01A1B_MAIN_PRESENTATION_HOST_V1

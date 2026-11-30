@@ -3,8 +3,6 @@ package io.github.brealorg.subshell.data.auth.reddit
 import io.github.brealorg.subshell.data.account.RedditModeratorActionFailureKind
 import io.github.brealorg.subshell.data.account.RedditModeratorActionRequest
 import io.github.brealorg.subshell.data.account.normalized
-import io.github.brealorg.subshell.data.account.isReportControl
-import io.github.brealorg.subshell.data.account.isContentControl
 import io.github.brealorg.subshell.data.auth.AuthCommentWriteCapability
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
@@ -100,11 +98,11 @@ internal class ConfiguredRedditModerationWriter(
             }
 
             // MODERATION02A2_REPORT_WRITER_RECHECK_AFTER_AUTHORIZATION_V1
-            if (normalized.action.isReportControl() && activeAccountStableId() != normalized.accountStableId) {
-                return@withContext failed(RedditModeratorActionFailureKind.ACCOUNT_CHANGED)
-            }
             // MODERATION02A3_CONTENT_CONTROL_WRITER_RECHECK_AFTER_AUTHORIZATION_V1
-            if (normalized.action.isContentControl() && activeAccountStableId() != normalized.accountStableId) {
+            // MODAUDIT01_EVERY_MODERATOR_WRITE_RECHECKS_THE_ACCOUNT_V1 (code review 2026-11-24):
+            // approve, remove and spam (with the removal reason and message) re-check too; the
+            // authorization may suspend for a token refresh while the reader switches account.
+            if (activeAccountStableId() != normalized.accountStableId) {
                 return@withContext failed(RedditModeratorActionFailureKind.ACCOUNT_CHANGED)
             }
             val httpClient = SubshellHttpClient(
@@ -116,15 +114,8 @@ internal class ConfiguredRedditModerationWriter(
                     private val sessionBound = capability.bearerTokenProvider(session.tokens.accessToken)
 
                     override fun bearerToken(): String? {
-                        if (normalized.action.isReportControl()) {
-                            check(activeAccountStableId() == normalized.accountStableId) {
-                                "Moderator report account changed before dispatch"
-                            }
-                        }
-                        if (normalized.action.isContentControl()) {
-                            check(activeAccountStableId() == normalized.accountStableId) {
-                                "Moderator content-control account changed before dispatch"
-                            }
+                        check(activeAccountStableId() == normalized.accountStableId) {
+                            "Moderator write account changed before dispatch"
                         }
                         return sessionBound.bearerToken()
                     }

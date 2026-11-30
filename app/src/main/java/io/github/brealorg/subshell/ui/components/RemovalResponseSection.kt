@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import io.github.brealorg.subshell.ui.MarkdownAction
 import io.github.brealorg.subshell.ui.applyMarkdownAction
+import io.github.brealorg.subshell.ui.markdownPlaceholders
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.window.Dialog
@@ -278,12 +279,14 @@ internal fun RemovalResponseEditor(
             if (text != draft.body) draft.edit(text)
         }
     }
+    val markdownWords = markdownPlaceholders()
     fun applyFormat(action: MarkdownAction) {
         val edit = applyMarkdownAction(
             text = editor.text.toString(),
             selectionStart = editor.selection.start,
             selectionEnd = editor.selection.end,
             action = action,
+            placeholders = markdownWords,
         )
         editor.edit {
             replace(0, length, edit.text)

@@ -54,7 +54,21 @@ class Correct01Test {
             ]}}""",
         ).toNetworkPage()
 
-        assertEquals(listOf("kotlin"), page.items.map { it.community.name })
+        // ISSUE321 (successor): the followed user is kept apart, named, instead of dropped; the
+        // joined communities are what they were.
+        val list = runBlocking {
+            io.github.brealorg.subshell.data.auth.reddit.loadAllRedditSubscriptions(
+                object : RedditSubscriptionPageSource {
+                    override suspend fun page(cursor: String?, limit: Int) =
+                        io.github.brealorg.subshell.data.network.NetworkResult.Success(
+                            page,
+                            io.github.brealorg.subshell.data.network.NetworkResponseMetadata(200, 0L, io.github.brealorg.subshell.data.network.NetworkRateLimit(null, null, null), null),
+                        )
+                },
+            )
+        } as io.github.brealorg.subshell.data.network.NetworkResult.Success
+        assertEquals(listOf("kotlin"), list.value.communities.map { it.name })
+        assertEquals(setOf("someone"), list.value.followedUsernames)
     }
 
     @Test

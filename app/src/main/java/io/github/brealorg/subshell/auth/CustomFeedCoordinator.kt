@@ -13,6 +13,7 @@ import io.github.brealorg.subshell.data.account.CustomFeedSummary
 import io.github.brealorg.subshell.data.account.CustomFeedUpdateRequest
 import io.github.brealorg.subshell.data.account.CustomFeedsUiState
 import io.github.brealorg.subshell.data.account.customFeedApiPathSegments
+import io.github.brealorg.subshell.data.account.customFeedPathSegments
 import io.github.brealorg.subshell.data.auth.AuthBrowserLaunchResult
 import io.github.brealorg.subshell.data.auth.AuthCustomFeedWriteCapability
 import io.github.brealorg.subshell.data.auth.AuthCustomFeedWriteCapabilityResult
@@ -109,10 +110,10 @@ internal class CustomFeedCoordinator(
      * pending (manage if an update/delete is pending, otherwise create).
      */
     fun failPendingCustomFeedAuthorization(message: String) {
-        if (
-            pendingCustomFeedUpdateRequest != null ||
-            pendingCustomFeedDeleteRequest != null
-        ) {
+        // CUSTOMFEEDAUDIT01_AN_AUTHORIZATION_FAILURE_GOES_TO_ITS_OWN_OPERATION_V1: the operation that
+        // started the authorization (LOW9), not whichever request happens to be pending: a create
+        // failing while an earlier save's outcome was unknown overwrote that outcome.
+        if (authorizationIsForManagement()) {
             failCustomFeedManage(
                 CustomFeedManageFailureKind.CALLBACK,
                 message,
@@ -196,6 +197,7 @@ internal class CustomFeedCoordinator(
     }
 
     suspend fun beginCustomFeedCreation(request: CustomFeedCreateRequest): AuthBrowserLaunchResult {
+        if (customFeedWriteInFlight()) return AuthBrowserLaunchResult.NotStarted
         val normalized = request.copy(
             accountStableId = request.accountStableId.trim(),
             displayName = request.displayName.trim(),
@@ -255,6 +257,14 @@ internal class CustomFeedCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = clientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // CUSTOMFEEDAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (as MODAUDIT01): the
+            // reader saves again; it is not "couldn't start".
+            capability.cancelPendingAuthorization()
+            authorizationForManagement = null
+            pendingCustomFeedCreateRequest = null
+            _customFeedsUiState.value = _customFeedsUiState.value.copy(createPhase = CustomFeedCreatePhase.IDLE)
+            throw cancelled
         } catch (_: Exception) {
             capability.cancelPendingAuthorization()
             failCustomFeedCreate(
@@ -265,9 +275,16 @@ internal class CustomFeedCoordinator(
         }
     }
 
+    private fun authorizationIsForManagement(): Boolean {
+        val managing = authorizationForManagement
+            ?: (pendingCustomFeedUpdateRequest != null || pendingCustomFeedDeleteRequest != null)
+        authorizationForManagement = null
+        return managing
+    }
+
     fun customFeedAuthorizationBrowserLaunchFailed() {
         writeCapability?.cancelPendingAuthorization()
-        if (pendingCustomFeedUpdateRequest != null || pendingCustomFeedDeleteRequest != null) {
+        if (authorizationIsForManagement()) {
             failCustomFeedManage(
                 CustomFeedManageFailureKind.AUTHORIZATION,
                 "Couldn’t open Reddit authorization",
@@ -281,6 +298,10 @@ internal class CustomFeedCoordinator(
     }
 
     fun resetCustomFeedCreateState() {
+        // CUSTOMFEEDAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_A_NEW_EDITOR_V1: opening an editor cleared
+        // the request whose outcome was unknown, so its read-back stopped and Save could send it
+        // again (MED3 and LOWUI6 kept it only when an editor closed).
+        if (_customFeedsUiState.value.createFailureKind == CustomFeedCreateFailureKind.OUTCOME_UNKNOWN) return
         when (_customFeedsUiState.value.createPhase) {
             CustomFeedCreatePhase.CREATING,
             CustomFeedCreatePhase.AUTHORIZING,
@@ -299,6 +320,7 @@ internal class CustomFeedCoordinator(
     }
 
     suspend fun beginCustomFeedUpdate(request: CustomFeedUpdateRequest): AuthBrowserLaunchResult {
+        if (customFeedWriteInFlight()) return AuthBrowserLaunchResult.NotStarted
         val normalized = request.copy(
             accountStableId = request.accountStableId.trim(),
             path = request.path.trim(),
@@ -324,6 +346,7 @@ internal class CustomFeedCoordinator(
     }
 
     suspend fun beginCustomFeedDeletion(request: CustomFeedDeleteRequest): AuthBrowserLaunchResult {
+        if (customFeedWriteInFlight()) return AuthBrowserLaunchResult.NotStarted
         val normalized = request.copy(
             accountStableId = request.accountStableId.trim(),
             path = request.path.trim(),
@@ -339,6 +362,8 @@ internal class CustomFeedCoordinator(
     }
 
     fun resetCustomFeedManageState() {
+        // CUSTOMFEEDAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_A_NEW_EDITOR_V1
+        if (_customFeedsUiState.value.manageFailureKind == CustomFeedManageFailureKind.OUTCOME_UNKNOWN) return
         when (_customFeedsUiState.value.managePhase) {
             CustomFeedManagePhase.SAVING,
             CustomFeedManagePhase.DELETING,
@@ -357,6 +382,14 @@ internal class CustomFeedCoordinator(
             manageFailureDetails = null,
         )
     }
+
+    /**
+     * CUSTOMFEEDAUDIT01_A_WRITE_ON_ITS_WAY_IS_NEVER_ABANDONED_V1: a create, save or delete that may
+     * already have reached Reddit is not cancelled by another one (its outcome would be lost, not
+     * read back); a second write waits until the first has answered.
+     */
+    private fun customFeedWriteInFlight(): Boolean =
+        customFeedCreateJob?.isActive == true || customFeedManageJob?.isActive == true
 
     fun loadCustomFeedPosts(
         accountStableId: String,
@@ -423,6 +456,14 @@ internal class CustomFeedCoordinator(
         }
         var current = _customFeedPostsUiState.value
         if (!append && !current.matches(account, normalizedPath)) {
+            // CUSTOMFEEDAUDIT01_AN_INTERRUPTED_FEED_KEEPS_ITS_PAGES_V1: the other feed's load or
+            // append stops here; its kept pages are settled, or OCB189 never put them back.
+            if (current.loading || current.appending) {
+                val key = current.accountStableId.trim() to current.feedPath.trim()
+                if (customFeedPostsByFeed[key] === current) {
+                    customFeedPostsByFeed[key] = current.copy(loading = false, appending = false)
+                }
+            }
             val kept = customFeedPostsByFeed[account to normalizedPath]
             if (kept != null && kept.contentRevision > 0L && !kept.loading && !kept.appending) {
                 customFeedPostsJob?.cancel()
@@ -561,6 +602,13 @@ internal class CustomFeedCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = clientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // CUSTOMFEEDAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1
+            capability.cancelPendingAuthorization()
+            authorizationForManagement = null
+            clearPendingCustomFeedManagement()
+            _customFeedsUiState.value = _customFeedsUiState.value.copy(managePhase = CustomFeedManagePhase.IDLE)
+            throw cancelled
         } catch (_: Exception) {
             capability.cancelPendingAuthorization()
             failCustomFeedManage(CustomFeedManageFailureKind.AUTHORIZATION, "Couldn’t start Reddit authorization")
@@ -722,6 +770,14 @@ internal class CustomFeedCoordinator(
         val expectedAccountId = createRequest?.accountStableId
             ?: updateRequest?.accountStableId
             ?: deleteRequest?.accountStableId
+        // CUSTOMFEEDAUDIT01_A_CALLBACK_AFTER_A_PROCESS_DEATH_IS_CONSUMED_V1 (as WRITEAUDIT01): the
+        // requests lived in memory; the grant is kept and the reader saves again, with no false
+        // "account changed".
+        if (createRequest == null && updateRequest == null && deleteRequest == null) {
+            authorizationForManagement = null
+            capability.completePendingAuthorization()
+            return
+        }
         val managing = authorizationForManagement ?: (updateRequest != null || deleteRequest != null)
         authorizationForManagement = null
         if (managing) {
@@ -955,8 +1011,16 @@ internal class CustomFeedCoordinator(
             next.createFailureKind == CustomFeedCreateFailureKind.OUTCOME_UNKNOWN &&
             createRequest != null
         ) {
+            // CUSTOMFEEDAUDIT01_A_CREATE_IS_CONFIRMED_BY_ITS_PATH_V1: the feed at the path the create
+            // targeted, not any feed with that name (a renamed older feed confirmed a create that
+            // never happened).
+            val slug = io.github.brealorg.subshell.data.auth.customFeedSlug(createRequest.displayName)
             val created = feeds.any { feed ->
-                feed.displayName.equals(createRequest.displayName, ignoreCase = true)
+                if (slug != null) {
+                    customFeedPathSegments(feed.path)?.getOrNull(3).equals(slug, ignoreCase = true)
+                } else {
+                    feed.displayName.equals(createRequest.displayName, ignoreCase = true)
+                }
             }
             if (created || finalRead) pendingCustomFeedCreateRequest = null
             next = if (!created && !finalRead) {

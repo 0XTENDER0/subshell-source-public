@@ -71,7 +71,7 @@ class SecAudit29HiddenCommunityNotificationsTest {
         assertEquals(1, CommunityPostNotificationCenter.postNewPosts(context, account, "kotlin", listOf(post("kotlin"))))
 
         val texts = shownTexts()
-        assertEquals(true, "r/kotlin" in texts)
+        assertEquals(true, "New post in r/kotlin" in texts)
         assertEquals(true, "A title about kotlin" in texts)
     }
 }

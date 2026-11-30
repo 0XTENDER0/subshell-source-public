@@ -76,6 +76,12 @@ internal fun rememberRouteTopBarScrollBehavior(
     canScroll: () -> Boolean = { true },
 ): RouteTopBarScroll {
     val topBarState = rememberTopAppBarState()
+    // TABLETAUDIT01_AN_ALWAYS_SHOWN_BAR_IS_NEVER_LEFT_HIDDEN_V1 (code review 2026-11-29): the
+    // saved state keeps how far the bar had slid away; the pinned behaviour never moves it, so
+    // after switching to Always show a bar hidden before stayed hidden on that screen.
+    if (behavior == ChromeBehavior.ALWAYS_SHOW && topBarState.heightOffset != 0f) {
+        androidx.compose.runtime.SideEffect { topBarState.heightOffset = 0f }
+    }
     val scrollBehavior = when (behavior) {
         ChromeBehavior.ALWAYS_SHOW -> TopAppBarDefaults.pinnedScrollBehavior(topBarState, canScroll)
         ChromeBehavior.HIDE_ON_SCROLL -> TopAppBarDefaults.enterAlwaysScrollBehavior(topBarState, canScroll)

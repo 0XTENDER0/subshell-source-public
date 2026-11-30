@@ -158,12 +158,21 @@ internal class PostPagingState(
      * the paging executor, in order with its other loads.
      */
     internal fun synchronizeLoadedPostPaging() {
-        postPagingSnapshots.keys.toList().forEach { queryKey ->
-            runPaging(queryKey) { entry ->
+        // FEEDAUDIT01_A_BURST_OF_WRITES_READS_EACH_FEED_ONCE_V1 (code review 2026-11-23): every
+        // committed write (a vote, a save, a page, each step of the seal sweep) re-read and
+        // decoded every loaded feed. Writes that arrive before the paging thread gets to the
+        // read share one: the read sees the store as it is when it runs.
+        if (!loadedSyncQueued.compareAndSet(false, true)) return
+        val entries = postPagingSnapshots.keys.toList().map(::postPager)
+        executor.execute {
+            loadedSyncQueued.set(false)
+            entries.forEach { entry ->
                 if (entry.initialLoadDone) entry.pager.synchronizeAfterRemotePageWrite()
             }
         }
     }
+
+    private val loadedSyncQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     internal fun claimProfileHistoryAutoRefresh(
         queryKey: RepositoryQueryKey,

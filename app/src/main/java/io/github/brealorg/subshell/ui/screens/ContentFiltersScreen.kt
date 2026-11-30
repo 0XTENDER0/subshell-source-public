@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +29,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,8 +65,17 @@ fun ContentFiltersScreen(
     onRemove: (ContentFilterType, String, String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    // ISSUE318: the topic filter, beside the types; null leaves it out.
+    topicActions: TopicFilterActions? = null,
+    joinedCommunities: Set<String> = emptySet(),
+    showNsfw: Boolean = false,
+    // SETTINGSMAP02_FILTER_CHOICES_ARE_ON_THE_FILTERS_PAGE_V1: rows Settings owns (Languages
+    // after the filter types; how filters behave under their own heading).
+    moreFilterRows: (LazyListScope.() -> Unit)? = null,
+    behaviourRows: (LazyListScope.() -> Unit)? = null,
 ) {
     var selectedType by rememberSaveable { mutableStateOf<ContentFilterType?>(null) }
+    var topicsVisible by rememberSaveable { mutableStateOf(false) }
     var activeFiltersVisible by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
@@ -71,6 +84,7 @@ fun ContentFiltersScreen(
     fun navigateUp() {
         when {
             activeFiltersVisible -> activeFiltersVisible = false
+            topicsVisible -> topicsVisible = false
             selectedType != null -> {
                 selectedType = null
                 draft = ""
@@ -83,7 +97,7 @@ fun ContentFiltersScreen(
     // ISSUE249_IN_SCREEN_PAGES_FOLLOW_THE_BACK_GESTURE_V1: a filter list or
     // type follows the back gesture back to the level above.
     val pageBack = rememberPredictiveBackPage(
-        enabled = activeFiltersVisible || selectedType != null,
+        enabled = activeFiltersVisible || topicsVisible || selectedType != null,
         onBack = ::navigateUp,
     )
 
@@ -99,6 +113,7 @@ fun ContentFiltersScreen(
                 Text(
                     when {
                         activeFiltersVisible -> stringResource(R.string.all_active_filters)
+                        topicsVisible -> stringResource(R.string.topic_filter_title)
                         selectedType != null -> selectedType?.let { stringResource(it.labelRes) }.orEmpty()
                         else -> stringResource(R.string.all_content_filters)
                     },
@@ -116,6 +131,14 @@ fun ContentFiltersScreen(
             activeFiltersVisible -> ActiveFiltersContent(
                 filters = filters,
                 onRemove = onRemove,
+                onRemoveTopic = topicActions?.onRemove,
+            )
+
+            topicsVisible && topicActions != null -> TopicFilterEditor(
+                filters = filters,
+                joined = joinedCommunities,
+                actions = topicActions,
+                showNsfw = showNsfw,
             )
 
             selectedType != null -> ContentFilterEditor(
@@ -131,7 +154,10 @@ fun ContentFiltersScreen(
 
             else -> ContentFilterOverview(
                 filters = filters,
+                moreFilterRows = moreFilterRows,
+                behaviourRows = behaviourRows,
                 onOpenActiveFilters = { activeFiltersVisible = true },
+                onOpenTopics = topicActions?.let { { topicsVisible = true } },
                 onOpenType = { type ->
                     selectedType = type
                     draft = ""
@@ -147,6 +173,9 @@ private fun ContentFilterOverview(
     filters: ContentFilters,
     onOpenActiveFilters: () -> Unit,
     onOpenType: (ContentFilterType) -> Unit,
+    onOpenTopics: (() -> Unit)? = null,
+    moreFilterRows: (LazyListScope.() -> Unit)? = null,
+    behaviourRows: (LazyListScope.() -> Unit)? = null,
 ) {
     val hasActiveFilters = filters.size > 0
 
@@ -204,11 +233,9 @@ private fun ContentFilterOverview(
         }
 
         item("filter-by") {
-            Text(
-                stringResource(R.string.all_filter_by),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-            )
+            // CONTENTFILTERLOOK01_THE_PAGE_LOOKS_LIKE_SETTINGS_V1: the same headings and row icons
+            // as the other settings pages.
+            ContentFilterSectionTitle(stringResource(R.string.all_filter_by))
         }
 
         items(
@@ -221,6 +248,25 @@ private fun ContentFilterOverview(
                 onClick = { onOpenType(type) },
             )
         }
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1
+        if (onOpenTopics != null) {
+            item("topics") {
+                FilterRow(
+                    title = stringResource(R.string.topic_filter_title),
+                    description = stringResource(R.string.topic_filter_row_description),
+                    activeCount = filters.topics.size,
+                    onClick = onOpenTopics,
+                    icon = Symbols.Explore,
+                )
+            }
+        }
+        moreFilterRows?.invoke(this)
+        if (behaviourRows != null) {
+            item("behaviour") {
+                ContentFilterSectionTitle(stringResource(R.string.all_behaviour))
+            }
+            behaviourRows()
+        }
     }
 }
 
@@ -229,11 +275,30 @@ private fun ContentFilterTypeRow(
     type: ContentFilterType,
     activeCount: Int,
     onClick: () -> Unit,
+) = FilterRow(stringResource(type.labelRes), stringResource(type.descriptionRes), activeCount, onClick, type.icon)
+
+private val ContentFilterType.icon: ImageVector
+    get() = when (this) {
+        ContentFilterType.WORD -> Symbols.TextFormat
+        ContentFilterType.COMMUNITY -> Symbols.Groups
+        ContentFilterType.USER -> Symbols.Person
+        ContentFilterType.DOMAIN -> Symbols.Link
+        ContentFilterType.FLAIR -> Symbols.Label
+    }
+
+@Composable
+private fun FilterRow(
+    title: String,
+    description: String,
+    activeCount: Int,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
 ) {
     // M3225_SETTINGS_ROWS_ARE_LIST_ITEMS_V1
     SettingsListItem(
-        title = stringResource(type.labelRes),
-        description = stringResource(type.descriptionRes),
+        title = title,
+        description = description,
+        icon = icon,
         modifier = Modifier
             .settingsRowBleed()
             .clickable(onClick = onClick),
@@ -258,6 +323,7 @@ private fun ContentFilterTypeRow(
 private fun ActiveFiltersContent(
     filters: ContentFilters,
     onRemove: (ContentFilterType, String, String?) -> Unit,
+    onRemoveTopic: ((String) -> Unit)? = null,
 ) {
     val activeTypes = ContentFilterType.entries.filter { type ->
         filterEntryViews(filters, type).isNotEmpty()
@@ -275,7 +341,7 @@ private fun ActiveFiltersContent(
             )
         }
 
-        if (activeTypes.isEmpty()) {
+        if (activeTypes.isEmpty() && filters.topics.isEmpty()) {
             item("active-empty") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -297,20 +363,21 @@ private fun ActiveFiltersContent(
         activeTypes.forEach { type ->
             val entries = filterEntryViews(filters, type)
             item("active-title-${type.name}") {
-                Text(
-                    "${stringResource(type.labelRes)} · ${entries.size}",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                )
+                ContentFilterSectionTitle("${stringResource(type.labelRes)} · ${entries.size}")
             }
-            items(
-                items = entries,
-                key = { entry -> "active-${type.name}:${entry.key}" },
-            ) { entry ->
-                ContentFilterEntryRow(
-                    entry = entry,
-                    onRemove = { onRemove(type, entry.value, entry.community) },
-                )
+            item("active-${type.name}") {
+                ContentFilterEntryChips(entries) { entry -> onRemove(type, entry.value, entry.community) }
+            }
+        }
+        // ISSUE318: topics count among the active filters, so they are listed too.
+        if (filters.topics.isNotEmpty() && onRemoveTopic != null) {
+            item("active-title-topics") {
+                ContentFilterSectionTitle("${stringResource(R.string.topic_filter_title)} · ${filters.topics.size}")
+            }
+            item("active-topics") {
+                ContentFilterEntryChips(filters.topics.sorted().map(::ContentFilterEntryView)) { entry ->
+                    onRemoveTopic(entry.value)
+                }
             }
         }
     }
@@ -329,6 +396,7 @@ private fun ContentFilterEditor(
 ) {
     val focusManager = LocalFocusManager.current
     val entries = filterEntryViews(filters, type)
+    var communityFieldVisible by rememberSaveable(type) { mutableStateOf(draftCommunity.isNotBlank()) }
     // CONTENTFILTER06_SCOPED_RULE_NEEDS_VALID_COMMUNITY_V1
     val draftError = contentFilterDraftError(type, draft, draftCommunity)
 
@@ -374,7 +442,26 @@ private fun ContentFilterEditor(
         }
 
         // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
+        // CONTENTFILTERLOOK01_ONE_FIELD_AND_A_COMMUNITY_CHIP_V1: the community field shows once the
+        // reader asks for it; turning the chip off clears it (the filter is then everywhere).
         if (type.scopable) {
+            item("only-in-community") {
+                FilterChip(
+                    selected = communityFieldVisible,
+                    onClick = {
+                        if (communityFieldVisible) onDraftCommunityChange("")
+                        communityFieldVisible = !communityFieldVisible
+                    },
+                    label = { Text(stringResource(R.string.content_filter_only_in_one_community)) },
+                    leadingIcon = if (communityFieldVisible) {
+                        { Icon(Symbols.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                    } else {
+                        { Icon(Symbols.Groups, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                    },
+                )
+            }
+        }
+        if (type.scopable && communityFieldVisible) {
             item("add-community") {
                 OutlinedTextField(
                     value = draftCommunity,
@@ -382,7 +469,8 @@ private fun ContentFilterEditor(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(stringResource(R.string.scr_only_in_community_optional)) },
-                    placeholder = { Text("e.g. r/movies") },
+                    // CONTENTFILTERAUDIT01_FILTER_LABELS_ARE_IN_THE_APPS_LANGUAGE_V1
+                    placeholder = { Text(stringResource(R.string.content_filter_community_placeholder)) },
                     isError = draftError == ContentFilterDraftError.COMMUNITY,
                     supportingText = {
                         Text(
@@ -400,7 +488,7 @@ private fun ContentFilterEditor(
         }
 
         item("list-title") {
-            Text(
+            ContentFilterSectionTitle(
                 if (entries.isEmpty()) {
                     stringResource(
                         when (type) {
@@ -414,41 +502,15 @@ private fun ContentFilterEditor(
                 } else {
                     "${stringResource(type.labelRes)} · ${entries.size}"
                 },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
             )
         }
 
-        items(
-            items = entries,
-            key = { entry -> "${type.name}:${entry.key}" },
-        ) { entry ->
-            ContentFilterEntryRow(
-                entry = entry,
-                onRemove = { onRemove(type, entry.value, entry.community) },
-            )
+        if (entries.isNotEmpty()) {
+            item("entries") {
+                ContentFilterEntryChips(entries) { entry -> onRemove(type, entry.value, entry.community) }
+            }
         }
     }
-}
-
-@Composable
-private fun ContentFilterEntryRow(
-    entry: ContentFilterEntryView,
-    onRemove: () -> Unit,
-) {
-    SettingsListItem(
-        title = entry.value,
-        description = entry.community?.let { community -> stringResource(R.string.all_only_in_r, community) },
-        modifier = Modifier.settingsRowBleed(),
-        trailing = {
-            IconButton(onClick = onRemove) {
-                Icon(
-                    Symbols.Delete,
-                    contentDescription = stringResource(R.string.scr_remove, entry.label),
-                )
-            }
-        },
-    )
 }
 
 /** A filter as the lists show it: everywhere, or only in one community. */
@@ -457,7 +519,14 @@ internal data class ContentFilterEntryView(
     val community: String? = null,
 ) {
     val key: String get() = community?.let { "$it\t$value" } ?: value
-    val label: String get() = community?.let { "$value in r/$it" } ?: value
+
+    /**
+     * CONTENTFILTERAUDIT01_FILTER_LABELS_ARE_IN_THE_APPS_LANGUAGE_V1: TalkBack read
+     * "Fjern spoiler in r/movies"; the community part is a resource now.
+     */
+    @Composable
+    fun spokenLabel(): String =
+        community?.let { stringResource(R.string.content_filter_entry_in_community, value, it) } ?: value
 }
 
 internal fun filterEntryViews(filters: ContentFilters, type: ContentFilterType): List<ContentFilterEntryView> =

@@ -21,6 +21,11 @@ import io.github.brealorg.subshell.ui.CrosspostSourceEvidence
 import io.github.brealorg.subshell.ui.crosspost01A1CDraft
 import io.github.brealorg.subshell.ui.crosspost01A1CPolicy
 import java.util.Collections
+import io.github.brealorg.subshell.data.cache.CachePayloadSeal
+import io.github.brealorg.subshell.data.cache.CipherCachePayloadSeal
+import io.github.brealorg.subshell.data.cache.SoftwareAesCipher
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +41,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class Step3CrosspostViewModelWiringTest {
+    // SEALAUDIT01_A_DROPPED_SEALED_VALUE_FAILS_THE_COMMIT_V1: Robolectric has no Keystore, so the
+    // real seal fails; a commit with a private value now says so (it was left out silently). A
+    // software seal stands in, as in the other tests that write sealed values.
+    private val productionSealBefore = CachePayloadSeal.production
+
+    @Before
+    fun softwareSeal() {
+        CachePayloadSeal.production = { CipherCachePayloadSeal(SoftwareAesCipher(keyByte = 1)) }
+    }
+
+    @After
+    fun sealBack() {
+        CachePayloadSeal.production = productionSealBefore
+    }
+
     private val sourceReads = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
     private val policyReads = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
     private val submits = Collections.synchronizedList(mutableListOf<AuthenticatedTextPostSubmitRequest>())

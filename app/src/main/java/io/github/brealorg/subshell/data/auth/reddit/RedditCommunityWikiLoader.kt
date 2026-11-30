@@ -8,10 +8,11 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityWikiFai
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityWikiLoader
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityWikiResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityWikiTarget
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
+import io.github.brealorg.subshell.data.auth.isLiveConfigurationFor
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.LocalFailureKind
 import io.github.brealorg.subshell.data.error.failureDetailsOrNull
@@ -34,7 +35,7 @@ internal class RedditCommunityWikiLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AuthenticatedRedditCommunityWikiLoader {
@@ -46,11 +47,8 @@ internal class RedditCommunityWikiLoader(
     ): AuthenticatedRedditCommunityWikiResult = withContext(ioDispatcher) {
         loadMutex.withLock {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
                 // WIKI01A2_PRESERVED_SCOPE_SUPERSET_RUNTIME_FIX_V1
-                !configuration.scopes.containsAll(
-                    RedditOAuth.liveCommunityWikiReadScopes,
-                )
+                !configuration.isLiveConfigurationFor(RedditOAuth.liveCommunityWikiReadScopes)
             ) {
                 return@withLock configurationFailure()
             }
@@ -101,9 +99,7 @@ internal class RedditCommunityWikiLoader(
             }
 
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.liveCommunityWikiReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.liveCommunityWikiReadScopes)
             ) {
                 return@withLock AuthenticatedRedditCommunityWikiResult.AuthorizationRequired
             }

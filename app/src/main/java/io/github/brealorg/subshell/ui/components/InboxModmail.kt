@@ -82,6 +82,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import io.github.brealorg.subshell.data.account.RedditModmailFailedAction
 import io.github.brealorg.subshell.data.account.RedditModmailUiFailureKind
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import java.time.Duration
 import java.time.Instant
@@ -208,7 +209,7 @@ fun InboxModmailConversationRow(
             },
             trailingContent = {
                 Text(
-                    text = modmailRelativeAgeLabel(conversation.lastUpdatedEpochSeconds),
+                    text = shortAge(modmailRelativeAgeLabel(conversation.lastUpdatedEpochSeconds)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -735,7 +736,7 @@ fun InboxModmailMessageRow(
                         }
                     }
                     Text(
-                        text = modmailRelativeAgeLabel(message.createdEpochSeconds),
+                        text = shortAge(modmailRelativeAgeLabel(message.createdEpochSeconds)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

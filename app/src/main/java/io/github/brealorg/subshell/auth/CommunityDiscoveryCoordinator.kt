@@ -113,24 +113,20 @@ internal class CommunityDiscoveryCoordinator(
             return
         }
         val current = _redditCommunityDiscoveryUiState.value
-        if (
-            current.matches(
-                accountStableId,
-                target.searchQuery,
-                target.searchSort,
-                target.autocompleteIncludeOver18,
-            ) && current.loading
-        ) {
+        // SEARCHAUDIT01_A_LOADED_SEARCH_IS_REUSED_ONLY_WITH_THE_SAME_NSFW_CHOICE_V1: a search asked
+        // without NSFW communities is not the answer once they show (the cache keys differ too).
+        val sameRequest = current.matches(
+            accountStableId,
+            target.searchQuery,
+            target.searchSort,
+            target.autocompleteIncludeOver18,
+        ) && current.listingIncludeOver18 == target.listingIncludeOver18
+        if (sameRequest && current.loading) {
             return
         }
-        if (
-            current.matches(
-                accountStableId,
-                target.searchQuery,
-                target.searchSort,
-                target.autocompleteIncludeOver18,
-            ) && current.loaded && !forceRefresh
-        ) {
+        // SEARCHAUDIT01_A_FAILED_REFRESH_IS_TRIED_AGAIN_V1: an answer shown from the cache whose
+        // refresh failed is loaded but not settled; asking again tries Reddit again (as people do).
+        if (sameRequest && current.loaded && current.failureKind == null && !forceRefresh) {
             return
         }
 
@@ -151,14 +147,7 @@ internal class CommunityDiscoveryCoordinator(
         }
 
         redditCommunityDiscoveryJob?.cancel()
-        val exactPrevious = current.takeIf { state ->
-            state.matches(
-                accountStableId,
-                target.searchQuery,
-                target.searchSort,
-                target.autocompleteIncludeOver18,
-            )
-        }
+        val exactPrevious = current.takeIf { sameRequest }
         val autocompleteFallback = current.takeIf { state ->
             target.searchSort != null &&
                 state.accountStableId == accountStableId &&
@@ -180,6 +169,7 @@ internal class CommunityDiscoveryCoordinator(
                 loaded = previous?.loaded == true,
                 contentRevision = previous?.contentRevision ?: 0L,
                 peopleSearch = current.peopleSearch,
+                listingIncludeOver18 = target.listingIncludeOver18,
             )
         authDebugLog(
             COMMUNITY_DISCOVERY_LOG_TAG,
@@ -306,13 +296,24 @@ internal class CommunityDiscoveryCoordinator(
         rawQuery: String,
     ) = searchPeopleInto(mentionSearchSlot, accountStableId, rawQuery)
 
+    /**
+     * SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1: people suggested while the
+     * reader types, in the Search workspace's people slot, without the exact-name lookup; the
+     * submitted search (loadRedditCommunityDiscovery) does it and is never answered by a suggestion.
+     */
+    fun loadRedditPeopleSuggestions(
+        accountStableId: String,
+        rawQuery: String,
+    ) = searchPeopleInto(peopleSearchSlot, accountStableId, rawQuery, lookUpExactName = false)
+
     private fun searchPeopleInto(
         slot: PeopleSearchSlot,
         accountStableId: String,
         rawQuery: String,
+        lookUpExactName: Boolean = true,
     ) {
         val target = try {
-            AuthenticatedRedditPeopleSearchTarget.search(rawQuery)
+            AuthenticatedRedditPeopleSearchTarget.search(rawQuery, lookUpExactName)
         } catch (_: IllegalArgumentException) {
             slot.write(
                 RedditPeopleSearchUiState(
@@ -326,6 +327,7 @@ internal class CommunityDiscoveryCoordinator(
         val current = slot.read()
         if (
             current.matches(accountStableId, target.searchQuery) &&
+            (current.exactNameLookedUp || !target.lookUpExactName) &&
             (current.loading || (current.loaded && current.failureKind == null))
         ) {
             return
@@ -357,6 +359,7 @@ internal class CommunityDiscoveryCoordinator(
                 loading = true,
                 loaded = previous?.loaded == true,
                 contentRevision = previous?.contentRevision ?: 0L,
+                exactNameLookedUp = target.lookUpExactName,
             ),
         )
         authDebugLog(

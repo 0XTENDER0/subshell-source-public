@@ -218,7 +218,7 @@ class Issue234FeedPostLayoutsTest {
         composeRule.mainClock.advanceTimeBy(1_500)
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription("Post layout: List")).performClick()
-        composeRule.onNode(hasText("Thumbnail left")).performClick()
+        composeRule.onNode(hasText("Thumbnail on the left")).performClick()
         composeRule.waitForIdle()
         assertEquals(ListThumbnailSide.LEFT, state.listThumbnailSide)
     }

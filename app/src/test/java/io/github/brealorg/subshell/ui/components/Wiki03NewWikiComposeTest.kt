@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.os.Looper
 import android.content.Intent
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,7 +30,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /**
  * WIKI03_THE_NEW_WIKI_IS_NAMED_V1, WIKI03_CONFIGURATION_PAGES_READ_AS_TEXT_V1:
@@ -123,6 +121,7 @@ class Wiki03NewWikiComposeTest {
             ),
             selectedPage = null,
         )
+        io.github.brealorg.subshell.harness.ensureWorkManagerInitialized(app)
         composeRule.onAllNodes(hasText("Open on reddit.com") and hasClickAction()).onFirst()
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
@@ -137,8 +136,11 @@ class Wiki03NewWikiComposeTest {
         // WIKI03_SUBSHELL_STEPS_ASIDE_WHILE_THE_BROWSER_OPENS_V1
         val links = redditLinkComponent(app)
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, app.packageManager.getComponentEnabledSetting(links))
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(REDDIT_LINKS_OFF_MILLIS))
-        assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, app.packageManager.getComponentEnabledSetting(links))
+        // LINKAUDIT01_THE_LINK_BACKSTOP_SURVIVES_THE_PROCESS_V1: the backstop is work Android keeps.
+        val backstop = androidx.work.WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWork(REDDIT_LINKS_BACKSTOP_WORK).get().single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, backstop.state)
+        assertEquals(REDDIT_LINKS_OFF_MILLIS, backstop.initialDelayMillis)
     }
 
     @Test

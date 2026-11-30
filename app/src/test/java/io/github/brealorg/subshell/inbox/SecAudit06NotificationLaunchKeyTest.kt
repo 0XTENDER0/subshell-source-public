@@ -94,7 +94,7 @@ class SecAudit06NotificationLaunchKeyTest {
         assertEquals(first, NotificationLaunchKey.value(context))
         assertEquals(
             first,
-            context.getSharedPreferences("subshell_notification_launch", 0).getString("launch_key_v1", null),
+            context.getSharedPreferences("subshell_notification_launch", 0).getString("launch_key_v2", null),
         )
     }
 }

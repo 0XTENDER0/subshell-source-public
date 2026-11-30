@@ -140,10 +140,13 @@ internal class AndroidKeystoreAesGcmCipher(
         if (keyStore.containsAlias(RETIRED_AUTH_KEY_ALIAS)) keyStore.deleteEntry(RETIRED_AUTH_KEY_ALIAS)
     }
 
-    private fun key(): SecretKey {
-        val keyStore = keyStore()
-        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+    private fun key(): SecretKey = lookUpOrCreateKey(
+        KEY_CREATION_LOCK,
+        lookUp = { keyStore().getKey(keyAlias, null) as? SecretKey },
+        create = ::createKey,
+    )
 
+    private fun createKey(): SecretKey {
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
             ANDROID_KEYSTORE_PROVIDER,
@@ -168,6 +171,9 @@ internal class AndroidKeystoreAesGcmCipher(
 
     companion object {
         const val DEFAULT_AUTH_KEY_ALIAS = "io.github.brealorg.subshell.auth.v1"
+
+        /** One lock per process for making the sign-in key (every cipher instance shares it). */
+        private val KEY_CREATION_LOCK = Any()
 
         /** The alias versions up to 0.91 used (package `app.subshell.prototype`). */
         private const val RETIRED_AUTH_KEY_ALIAS = "app.subshell.prototype.auth.v1"
@@ -274,8 +280,12 @@ internal class EncryptedAuthSessionStore(
         deleteCallback()
         deleteSession()
         delete(directory, ACCOUNT_REGISTRY_FILE_NAME)
-        directory.listFiles()?.forEach(File::delete)
-        directory.delete()
+        // SEALAUDIT01_CLEAR_ALL_DELETES_UNDER_THE_WRITE_LOCK_V1: the per-account files as well, as
+        // AUTHAUDIT05 did for a single delete; outside the lock a rebind could write one back.
+        synchronized(AUTH_FILE_WRITE_LOCK) {
+            directory.listFiles()?.forEach(File::delete)
+            directory.delete()
+        }
         if (deleteKey) {
             deleteOAuthClientSelection()
             cipher.deleteKey()
@@ -362,8 +372,25 @@ internal class EncryptedAuthSessionStore(
         }
     }
 
+    /**
+     * AUTHAUDIT06_A_401_NEVER_OVERWRITES_A_REFRESH_V1: runs [block] under the
+     * lock every auth file write takes, so a read, a check and a write of one
+     * session cannot interleave with another writer (a refresh saving new
+     * tokens). The lock is reentrant: [block] uses the normal read, save and
+     * delete calls. Never take another lock inside [block] (the coordinator
+     * takes its directory lock before this one).
+     */
+    fun <T> underWriteLock(block: () -> T): T = synchronized(AUTH_FILE_WRITE_LOCK) { block() }
+
+    // AUTHAUDIT05_A_DELETE_IS_NEVER_UNDONE_BY_A_REBIND_V1: a delete used to run
+    // outside the write lock, so it could land between rebind()'s "file is
+    // unchanged" check and its write, and a logged-out session came back. It
+    // now takes the same lock: a rebind either sees the file gone or finishes
+    // first.
     private fun delete(targetDirectory: File, name: String) {
-        AtomicFile(File(targetDirectory, name)).delete()
+        synchronized(AUTH_FILE_WRITE_LOCK) {
+            AtomicFile(File(targetDirectory, name)).delete()
+        }
     }
 
     private fun sessionFileName(accountId: String): String {
@@ -478,3 +505,12 @@ internal class EncryptedAuthSessionStore(
         }
     }
 }
+
+/**
+ * SEALAUDIT01_THE_SIGN_IN_KEY_IS_MADE_ONCE_V1: [lookUp] the key, and when there is none, look again
+ * and [create] it under [lock], so two first writes at once cannot both make one (the second key
+ * replaced the first, the file sealed under the first then failed its tag and the auth folder was
+ * discarded). The cache's cipher does the same (PRIVATECACHE04).
+ */
+internal fun <K> lookUpOrCreateKey(lock: Any, lookUp: () -> K?, create: () -> K): K =
+    lookUp() ?: synchronized(lock) { lookUp() ?: create() }

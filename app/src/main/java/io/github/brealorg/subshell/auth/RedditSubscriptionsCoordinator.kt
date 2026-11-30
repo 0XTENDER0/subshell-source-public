@@ -2,6 +2,7 @@ package io.github.brealorg.subshell.auth
 
 import io.github.brealorg.subshell.data.account.RedditSubscriptionsUiFailureKind
 import io.github.brealorg.subshell.data.account.RedditSubscriptionsUiState
+import io.github.brealorg.subshell.data.account.FOLLOWED_USER_PREFIX
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditSubscriptionsFailureKind
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditSubscriptionsLoader
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditSubscriptionsResult
@@ -95,12 +96,17 @@ internal class RedditSubscriptionsCoordinator(
     fun loadRedditSubscriptions(
         accountStableId: String,
         forceRefresh: Boolean,
+        readAfterNow: Boolean = false,
     ) {
         val current = _redditSubscriptionsUiState.value
         // LOW7_FORCED_SUBSCRIPTIONS_REFRESH_REPLACES_A_LOAD_V1 (OCB-442): a forced
         // refresh (membership reconciliation waits on its job) replaces a
         // running ordinary load, which may answer from the cache.
+        // COMMUNITYAUDIT01_A_READ_BACK_READS_AFTER_THE_WRITE_V1 (code review 2026-11-26): a read
+        // back after a write ([readAfterNow]) also replaces a running forced one, whose list was
+        // read before the write and was taken as Reddit's answer to it.
         if (
+            !readAfterNow &&
             current.matches(accountStableId) &&
             current.loading &&
             (runningLoadForced || !forceRefresh)
@@ -136,6 +142,8 @@ internal class RedditSubscriptionsCoordinator(
             accountStableId = accountStableId,
             communities = previousForAccount?.communities.orEmpty(),
             favoriteCommunityNames = previousForAccount?.favoriteCommunityNames.orEmpty(),
+            // ISSUE321: who is followed stays known while the list is read again.
+            followedUsernames = previousForAccount?.followedUsernames,
             loading = true,
             fromCache = previousForAccount?.fromCache == true,
             loaded = previousForAccount?.loaded == true,
@@ -199,16 +207,21 @@ internal class RedditSubscriptionsCoordinator(
                     communityMembershipCoordinator
                         .authoritativeRefreshApplied(
                             accountStableId = accountStableId,
+                            // ISSUE321: following u/name is joining u_name, so a follow's read back
+                            // reads the same list.
                             joinedCommunityNames =
                                 refreshed.communities
                                     .map { community ->
                                         community.name
                                     }
-                                    .toSet(),
+                                    .toSet() +
+                                    refreshed.followedUsernames.orEmpty()
+                                        .map { name -> FOLLOWED_USER_PREFIX + name },
                         )
                     _redditSubscriptionsUiState.value.copy(
                         communities = refreshed.communities,
                         favoriteCommunityNames = refreshed.favoriteCommunityNames,
+                        followedUsernames = refreshed.followedUsernames,
                         loading = false,
                         fromCache = false,
                         loaded = true,

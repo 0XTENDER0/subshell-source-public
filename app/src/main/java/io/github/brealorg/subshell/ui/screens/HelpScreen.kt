@@ -69,6 +69,9 @@ import kotlinx.coroutines.launch
 fun HelpScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    // SETTINGSMAP01_DIAGNOSTICS_IS_UNDER_HELP_V1: Settings' Help & about opens Diagnostics
+    // (Advanced held only that row in a release build); the Help route outside Settings does not.
+    onOpenDiagnostics: (() -> Unit)? = null,
 ) {
     var cursorRevealed by remember { mutableStateOf(false) }
     var terminalVisible by remember { mutableStateOf(false) }
@@ -192,6 +195,22 @@ fun HelpScreen(
                                 },
                             ) { Text(stringResource(R.string.scr_source_code)) }
                             TextButton(onClick = { licencesVisible = true }) { Text(stringResource(R.string.scr_open_source_licences)) }
+                        }
+                    }
+                }
+
+                if (onOpenDiagnostics != null) {
+                    item("diagnostics") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.set_diagnostics), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.set_inspect_local_app_events_and_create_a),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = onOpenDiagnostics) {
+                                Text(stringResource(R.string.scr_open_diagnostics))
+                            }
                         }
                     }
                 }

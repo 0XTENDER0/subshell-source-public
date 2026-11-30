@@ -324,6 +324,7 @@ private fun encodeRouteRecord(route: SubshellRoute): String = when (route) {
         "USER",
         route.destination.name,
         route.username,
+        if (route.fromBlockedList) "blocked" else "",
     )
     is SubshellRoute.Conversation -> snapshotRecord(
         "ROUTE",
@@ -469,6 +470,7 @@ private fun decodeRouteStack(
                         destination = record.fields.getOrNull(1)
                             .enumOrDefault(stack.current.destinationOrNull() ?: MainDestination.HOME),
                         username = username,
+                        fromBlockedList = record.fields.getOrNull(3) == "blocked",
                     ),
                 )
             }

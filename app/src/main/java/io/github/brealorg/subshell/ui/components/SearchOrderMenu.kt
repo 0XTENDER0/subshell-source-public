@@ -39,7 +39,7 @@ internal fun SearchOrderMenuButton(
 ) = PostOrderMenuButton(
     sorts = RedditSearchSort.entries,
     sort = order.sort,
-    sortLabel = RedditSearchSort::label,
+    sortLabel = { sort -> stringResource(sort.labelRes) },
     sortTakesRange = RedditSearchSort::supportsTimePeriod,
     timePeriod = order.timePeriod,
     onSortChange = { sort -> onOrderChange(order.copy(sort = sort)) },
@@ -55,7 +55,7 @@ internal fun ProfilePostsOrderMenuButton(
 ) = PostOrderMenuButton(
     sorts = RedditProfilePostSort.entries,
     sort = order.sort,
-    sortLabel = RedditProfilePostSort::label,
+    sortLabel = { sort -> stringResource(sort.labelRes) },
     sortTakesRange = RedditProfilePostSort::supportsTimePeriod,
     timePeriod = order.timePeriod,
     onSortChange = { sort -> onOrderChange(order.copy(sort = sort)) },
@@ -67,7 +67,7 @@ internal fun ProfilePostsOrderMenuButton(
 private fun <S> PostOrderMenuButton(
     sorts: List<S>,
     sort: S,
-    sortLabel: (S) -> String,
+    sortLabel: @Composable (S) -> String,
     sortTakesRange: (S) -> Boolean,
     timePeriod: RedditListingTimePeriod,
     onSortChange: (S) -> Unit,

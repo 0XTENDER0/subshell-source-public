@@ -110,6 +110,7 @@ internal fun postsWidgetContent(
     showNsfwPosts: Boolean,
     hiddenCommunities: Set<String>,
     limit: Int = POSTS_WIDGET_ROWS,
+    readerHides: (Post) -> Boolean = { false },
 ): PostsWidgetContent {
     if (hidesContent) return PostsWidgetContent.Locked
     if (accountStableId == null) return PostsWidgetContent.SignedOut
@@ -120,6 +121,7 @@ internal fun postsWidgetContent(
         .filter { post -> !post.pinned }
         .filter { post -> showNsfwPosts || !post.nsfw }
         .filter { post -> post.community.removePrefix("r/").lowercase() !in hidden }
+        .filterNot(readerHides)
         .distinctBy(Post::id)
         .take(limit)
         .map { post ->

@@ -73,9 +73,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -83,7 +83,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -103,7 +109,10 @@ import io.github.brealorg.subshell.model.MediaAsset
 import io.github.brealorg.subshell.model.MediaFormat
 import io.github.brealorg.subshell.model.Post
 import io.github.brealorg.subshell.model.PostKind
+import io.github.brealorg.subshell.model.feedImageTargetWidthPx
+import io.github.brealorg.subshell.model.feedImageUri
 import io.github.brealorg.subshell.media.RemoteAnimatedImage
+import io.github.brealorg.subshell.media.RemoteImageCover
 import io.github.brealorg.subshell.media.RemoteImageLoader
 import io.github.brealorg.subshell.media.RemoteMediaLoadResult
 import io.github.brealorg.subshell.media.VideoMedia
@@ -122,6 +131,7 @@ import io.github.brealorg.subshell.ui.downloadPostMedia
 import io.github.brealorg.subshell.ui.externalPostUrl
 import io.github.brealorg.subshell.ui.sharePostLink
 import io.github.brealorg.subshell.ui.sharePostMedia
+import io.github.brealorg.subshell.ui.mediaActionScope
 import io.github.brealorg.subshell.ui.REDDIT_LINK_HANDLING_HOSTS
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.GoogleFeedVideoFrame
@@ -134,6 +144,7 @@ import io.github.brealorg.subshell.ui.error.RemoteMediaKind
 import io.github.brealorg.subshell.ui.error.mediaSourceHost
 import io.github.brealorg.subshell.ui.error.remoteMediaErrorPresentation
 import io.github.brealorg.subshell.ui.mediaActionsAtStart
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import java.net.URI
 import java.net.URLDecoder
@@ -141,6 +152,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.rememberBottomSheetState
@@ -373,7 +385,10 @@ fun PostMedia(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val mediaScope = rememberCoroutineScope()
+    // MEDIAAUDIT01_THE_FEED_MEDIA_SHEET_OUTLIVES_ITS_ROW_V1: Share, Download and
+    // Download all ran in the row's scope, so a refresh, an account switch or a
+    // notification that took the row away cancelled them without a word (LOWUI6).
+    val mediaScope = mediaActionScope
     var mediaActionTarget by remember(post.id) {
         mutableStateOf<PostMediaActionTarget?>(null)
     }
@@ -460,10 +475,12 @@ fun PostMedia(
                 )
             } else when (post.kind) {
                 PostKind.IMAGE -> {
-                    val imageUri = post.remoteImageUri
+                    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+                    val imageUri = post.feedImageUri(rememberFeedImageTargetWidthPx())
                     if (imageUri != null) {
                         RemoteImage(
                             uri = imageUri,
+                            fallbackUri = post.remoteImageUri,
                             label = mediaLabelShown(post.mediaLabel),
                             modifier = Modifier.combinedClickable(
                                 onClick = { state.openMedia(post) },
@@ -534,10 +551,11 @@ fun PostMedia(
                 )
                 PostKind.LINK -> {
                     Column {
-                        post.remoteImageUri?.let { imageUri ->
+                        post.feedImageUri(rememberFeedImageTargetWidthPx())?.let { imageUri ->
                             Box(Modifier.fillMaxWidth()) {
                                 RemoteImage(
                                     uri = imageUri,
+                                    fallbackUri = post.remoteImageUri,
                                     label = postMediaDescription(post).asString(),
                                     modifier = Modifier.combinedClickable(
                                         onClick = openExternalLink,
@@ -1117,40 +1135,65 @@ fun RemoteImage(
     showFittedBackdrop: Boolean = false,
     showFailureDetails: Boolean = true,
     onSourceAspectRatioChanged: (Float) -> Unit = {},
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: the other size of the
+    // same image, tried when [uri] cannot be read (a card's original saved
+    // before #312, the viewer's feed copy saved for offline).
+    fallbackUri: String? = null,
+    thumbnail: RemoteThumbnail? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var retryNonce by remember(uri) { mutableIntStateOf(0) }
+    // ISSUE314_A_PICTURE_OUT_OF_VIEW_LETS_GO_OF_ITS_BITMAP_V1: a feed row that
+    // scrolls away waits in LazyColumn's reuse pool with its slot table kept,
+    // so anything remembered there stayed alive (25 MB of pictures on the
+    // Pixel 6 after the app was sent to the background, cache already
+    // emptied). Only the holder sits in the slot table; it drops the bitmap
+    // when Compose forgets it (deactivated or disposed), and the cache or the
+    // disk brings it back when the row is shown again.
+    val holder = remember(uri, retryNonce, thumbnail) { RemoteBitmapHolder() }
+    // MEDIAAUDIT01_A_PICTURE_IN_MEMORY_IS_SHOWN_IN_THE_FIRST_FRAME_V1: a row back from
+    // the reuse pool started as Loading in a 16:9 box even with its bitmap in memory,
+    // then took the picture's own shape a frame later and every row above moved.
+    val seeded = remember(holder) { cachedRemoteImage(uri, thumbnail)?.also { holder.bitmap = it } }
     val state by produceState<RemoteImageLoadState>(
-        initialValue = RemoteImageLoadState.Loading,
-        key1 = uri,
-        key2 = retryNonce,
+        initialValue = seeded?.let { RemoteImageLoadState.Ready(it.width, it.height) } ?: RemoteImageLoadState.Loading,
+        key1 = holder,
     ) {
+        if (seeded != null) return@produceState
         // LOWUX2_RETRY_SHOWS_LOADING_V1 (OCB-140): a Retry or a new address
         // showed the old failure or image until the answer; it loads visibly.
         value = RemoteImageLoadState.Loading
-        value = when (val result = RemoteImageLoader.load(uri)) {
-            is RemoteMediaLoadResult.Ready -> RemoteImageLoadState.Ready(result.value)
+        val loaded = if (thumbnail == null) {
+            loadRemoteImageWithFallback(uri, fallbackUri)
+        } else {
+            loadRemoteThumbnail(uri, thumbnail, fallbackUri)
+        }
+        value = when (val result = loaded) {
+            is RemoteMediaLoadResult.Ready -> {
+                holder.bitmap = result.value
+                RemoteImageLoadState.Ready(result.value.width, result.value.height)
+            }
             is RemoteMediaLoadResult.Failed -> RemoteImageLoadState.Failed(result.details)
         }
     }
     LaunchedEffect(state) {
-        val bitmap = (state as? RemoteImageLoadState.Ready)?.bitmap
-        if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
-            onSourceAspectRatioChanged(bitmap.width.toFloat() / bitmap.height.toFloat())
+        val ready = state as? RemoteImageLoadState.Ready
+        if (ready != null && ready.width > 0 && ready.height > 0) {
+            onSourceAspectRatioChanged(ready.width.toFloat() / ready.height.toFloat())
         }
     }
     val resolvedAspectRatio = when {
         adaptToExactSourceAspectRatio && state is RemoteImageLoadState.Ready -> {
-            val bitmap = (state as RemoteImageLoadState.Ready).bitmap
-            if (bitmap.width > 0 && bitmap.height > 0) {
-                bitmap.width.toFloat() / bitmap.height.toFloat()
+            val ready = state as RemoteImageLoadState.Ready
+            if (ready.width > 0 && ready.height > 0) {
+                ready.width.toFloat() / ready.height.toFloat()
             } else {
                 aspectRatio
             }
         }
         adaptToSourceAspectRatio && state is RemoteImageLoadState.Ready -> {
-            val bitmap = (state as RemoteImageLoadState.Ready).bitmap
-            boundedFeedImageAspectRatio(bitmap.width, bitmap.height)
+            val ready = state as RemoteImageLoadState.Ready
+            boundedFeedImageAspectRatio(ready.width, ready.height)
         }
         else -> aspectRatio
     }
@@ -1187,10 +1230,10 @@ fun RemoteImage(
                 }
             }
             is RemoteImageLoadState.Ready -> {
-                val bitmap = current.bitmap.asImageBitmap()
+                val painter = remember(holder, current) { RemoteBitmapPainter(holder, current.width, current.height) }
                 if (showFittedBackdrop) {
                     Image(
-                        bitmap = bitmap,
+                        painter = painter,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         alpha = 0.22f,
@@ -1198,7 +1241,7 @@ fun RemoteImage(
                     )
                 }
                 Image(
-                    bitmap = bitmap,
+                    painter = painter,
                     contentDescription = label,
                     contentScale = contentScale,
                     modifier = Modifier.fillMaxSize(),
@@ -1212,7 +1255,32 @@ fun RemoteImage(
 private sealed interface RemoteGifLoadState {
     data object Loading : RemoteGifLoadState
     data class Failed(val details: FailureDetails) : RemoteGifLoadState
-    data class Ready(val image: RemoteAnimatedImage) : RemoteGifLoadState
+
+    // ISSUE314_A_GIF_OUT_OF_VIEW_LETS_GO_OF_ITS_IMAGE_V1: the size only; the
+    // drawable and its bytes are in [RemoteGifHolder].
+    data class Ready(val width: Int, val height: Int) : RemoteGifLoadState
+}
+
+/**
+ * Holds a shown GIF (drawable and encoded bytes) while Compose remembers it, no
+ * longer. The view is emptied too: it outlives the row while the row waits to
+ * be reused, and an ImageView keeps its drawable.
+ */
+private class RemoteGifHolder : RememberObserver {
+    var image: RemoteAnimatedImage? = null
+    var view: ImageView? = null
+
+    private fun letGo() {
+        image = null
+        view?.setImageDrawable(null)
+        view = null
+    }
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() = letGo()
+
+    override fun onAbandoned() = letGo()
 }
 
 @Composable
@@ -1230,33 +1298,36 @@ fun RemoteGifMedia(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var retryNonce by remember(uri) { mutableIntStateOf(0) }
+    val holder = remember(uri, retryNonce) { RemoteGifHolder() }
     val state by produceState<RemoteGifLoadState>(
         initialValue = RemoteGifLoadState.Loading,
-        key1 = uri,
-        key2 = retryNonce,
+        key1 = holder,
     ) {
         value = RemoteGifLoadState.Loading
         value = when (val result = RemoteImageLoader.loadAnimated(uri)) {
-            is RemoteMediaLoadResult.Ready -> RemoteGifLoadState.Ready(result.value)
+            is RemoteMediaLoadResult.Ready -> {
+                holder.image = result.value
+                RemoteGifLoadState.Ready(result.value.width, result.value.height)
+            }
             is RemoteMediaLoadResult.Failed -> RemoteGifLoadState.Failed(result.details)
         }
     }
     // LOWUI4_GIF_REPORTS_ITS_ASPECT_RATIO_V1 (OCB-141): like RemoteImage, so a
     // caller sizing by the callback also gets it for a GIF.
     LaunchedEffect(state) {
-        val image = (state as? RemoteGifLoadState.Ready)?.image
-        if (image != null && image.width > 0 && image.height > 0) {
-            onSourceAspectRatioChanged(image.width.toFloat() / image.height.toFloat())
+        val ready = state as? RemoteGifLoadState.Ready
+        if (ready != null && ready.width > 0 && ready.height > 0) {
+            onSourceAspectRatioChanged(ready.width.toFloat() / ready.height.toFloat())
         }
     }
     val resolvedAspectRatio = when {
         adaptToExactSourceAspectRatio && state is RemoteGifLoadState.Ready -> {
-            val image = (state as RemoteGifLoadState.Ready).image
-            image.width.toFloat() / image.height.toFloat()
+            val ready = state as RemoteGifLoadState.Ready
+            ready.width.toFloat() / ready.height.toFloat()
         }
         adaptToSourceAspectRatio && state is RemoteGifLoadState.Ready -> {
-            val image = (state as RemoteGifLoadState.Ready).image
-            boundedFeedImageAspectRatio(image.width, image.height)
+            val ready = state as RemoteGifLoadState.Ready
+            boundedFeedImageAspectRatio(ready.width, ready.height)
         }
         else -> aspectRatio
     }
@@ -1283,9 +1354,11 @@ fun RemoteGifMedia(
                 sourceUri = uri,
             )
             is RemoteGifLoadState.Ready -> {
-                val drawable = current.image.drawable
-                DisposableEffect(drawable, playing) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                // Nothing here may keep the drawable itself: keys and lambdas
+                // stay in the slot table while the row waits to be reused.
+                DisposableEffect(holder, current, playing) {
+                    val drawable = holder.image?.drawable
+                    if (drawable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         val stopAnimatedDrawable = updateAnimatedDrawablePlayback(
                             drawable,
                             playing,
@@ -1304,12 +1377,13 @@ fun RemoteGifMedia(
                     factory = { viewContext ->
                         ImageView(viewContext).apply {
                             this.scaleType = scaleType
-                            setImageDrawable(drawable)
                             contentDescription = label
                         }
                     },
                     update = { view ->
+                        holder.view = view
                         view.scaleType = scaleType
+                        val drawable = holder.image?.drawable
                         if (view.drawable !== drawable) view.setImageDrawable(drawable)
                         view.contentDescription = label
                     },
@@ -1349,6 +1423,7 @@ fun RemoteMedia(
     containerColor: Color? = null,
     showFittedBackdrop: Boolean = false,
     onSourceAspectRatioChanged: (Float) -> Unit = {},
+    fallbackUri: String? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     if (format == MediaFormat.GIF) {
@@ -1378,9 +1453,64 @@ fun RemoteMedia(
             containerColor = containerColor,
             showFittedBackdrop = showFittedBackdrop,
             onSourceAspectRatioChanged = onSourceAspectRatioChanged,
+            fallbackUri = fallbackUri,
             overlay = overlay,
         )
     }
+}
+
+/**
+ * ISSUE315_A_PICTURE_IS_DECODED_TO_THE_SIZE_SHOWN_V1: a picture shown in a tile
+ * of this size. [feedCopyUri] is the copy a Large card shows and "Save for
+ * offline" stores.
+ */
+data class RemoteThumbnail(val widthPx: Int, val heightPx: Int, val feedCopyUri: String?)
+
+/** The bitmap [RemoteImage] would get from memory at once (the same keys as its load), or null. */
+internal fun cachedRemoteImage(uri: String, thumbnail: RemoteThumbnail?): Bitmap? {
+    if (thumbnail == null) return RemoteImageLoader.cachedBitmap(uri)
+    val cover = RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx)
+    return listOfNotNull(uri, thumbnail.feedCopyUri).filter(String::isNotBlank).firstNotNullOfOrNull { copy ->
+        RemoteImageLoader.cachedBitmap(copy) ?: RemoteImageLoader.cachedBitmap(copy, cover)
+    }
+}
+
+/**
+ * ISSUE315_A_STORED_COPY_BEFORE_THE_NETWORK_V1: the small copy [uri], unless
+ * only the feed copy is on the phone; then the copy that was not tried, then
+ * the original. The first failure is what is shown if all fail.
+ */
+internal suspend fun loadRemoteThumbnail(
+    uri: String,
+    thumbnail: RemoteThumbnail,
+    originalUri: String?,
+    isStored: suspend (String) -> Boolean = {
+        RemoteImageLoader.isStoredLocally(it, RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx))
+    },
+    load: suspend (String) -> RemoteMediaLoadResult<android.graphics.Bitmap> = {
+        RemoteImageLoader.load(it, cover = RemoteImageCover(thumbnail.widthPx, thumbnail.heightPx))
+    },
+): RemoteMediaLoadResult<android.graphics.Bitmap> {
+    val copies = listOfNotNull(uri, thumbnail.feedCopyUri).filter(String::isNotBlank).distinct()
+    val first = if (copies.size > 1 && !isStored(copies[0]) && isStored(copies[1])) copies.reversed() else copies
+    var failure: RemoteMediaLoadResult<android.graphics.Bitmap>? = null
+    for (candidate in (first + listOfNotNull(originalUri).filter(String::isNotBlank)).distinct()) {
+        val result = load(candidate)
+        if (result is RemoteMediaLoadResult.Ready) return result
+        if (failure == null) failure = result
+    }
+    return checkNotNull(failure) { "a thumbnail has an address" }
+}
+
+/** [uri] first; on failure [fallbackUri] once, and the first failure is what is shown if both fail. */
+internal suspend fun loadRemoteImageWithFallback(
+    uri: String,
+    fallbackUri: String?,
+    load: suspend (String) -> RemoteMediaLoadResult<android.graphics.Bitmap> = { RemoteImageLoader.load(it) },
+): RemoteMediaLoadResult<android.graphics.Bitmap> {
+    val first = load(uri)
+    if (first is RemoteMediaLoadResult.Ready || fallbackUri.isNullOrBlank() || fallbackUri == uri) return first
+    return load(fallbackUri) as? RemoteMediaLoadResult.Ready ?: first
 }
 
 internal fun boundedFeedImageAspectRatio(width: Int, height: Int): Float {
@@ -1391,7 +1521,63 @@ internal fun boundedFeedImageAspectRatio(width: Int, height: Int): Float {
 private sealed interface RemoteImageLoadState {
     data object Loading : RemoteImageLoadState
     data class Failed(val details: FailureDetails) : RemoteImageLoadState
-    data class Ready(val bitmap: Bitmap) : RemoteImageLoadState
+
+    // ISSUE314_A_PICTURE_OUT_OF_VIEW_LETS_GO_OF_ITS_BITMAP_V1: the size only;
+    // the bitmap is in [RemoteBitmapHolder].
+    data class Ready(val width: Int, val height: Int) : RemoteImageLoadState
+}
+
+/**
+ * Holds a shown picture's bitmap while Compose remembers it, no longer. A plain
+ * field is enough: the load sets it before the state becomes Ready, and nothing
+ * needs to observe that it was let go.
+ */
+internal class RemoteBitmapHolder : RememberObserver {
+    var bitmap: Bitmap? = null
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() {
+        bitmap = null
+    }
+
+    override fun onAbandoned() {
+        bitmap = null
+    }
+}
+
+/** Draws the holder's bitmap as BitmapPainter would; nothing once it let go. */
+private class RemoteBitmapPainter(
+    private val holder: RemoteBitmapHolder,
+    width: Int,
+    height: Int,
+) : Painter() {
+    private val sourceSize = Size(width.toFloat(), height.toFloat())
+    private var alpha = 1f
+    private var colorFilter: ColorFilter? = null
+
+    override val intrinsicSize: Size get() = sourceSize
+
+    override fun applyAlpha(alpha: Float): Boolean {
+        this.alpha = alpha
+        return true
+    }
+
+    override fun applyColorFilter(colorFilter: ColorFilter?): Boolean {
+        this.colorFilter = colorFilter
+        return true
+    }
+
+    override fun DrawScope.onDraw() {
+        val bitmap = holder.bitmap ?: return
+        drawImage(
+            image = bitmap.asImageBitmap(),
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            alpha = alpha,
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.Low,
+        )
+    }
 }
 
 @Composable
@@ -1744,7 +1930,8 @@ private fun galleryOutboundLinkLabel(url: String): String =
 
 @Composable
 fun GalleryTile(item: GalleryItem, playing: Boolean, modifier: Modifier = Modifier) {
-    val imageUri = item.remoteImageUri
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+    val imageUri = item.feedImageUri(rememberFeedImageTargetWidthPx())
     if (item.localMediaUri != null) {
         LocalUriMedia(
             uri = item.localMediaUri,
@@ -1763,6 +1950,7 @@ fun GalleryTile(item: GalleryItem, playing: Boolean, modifier: Modifier = Modifi
             aspectRatio = null,
             containerColor = Color.Black,
             showFittedBackdrop = true,
+            fallbackUri = item.remoteImageUri,
         )
     } else {
         when (item.format) {
@@ -2026,7 +2214,7 @@ private fun CrosspostPanel(post: Post, state: SubshellState) {
                             )
                             if (source.age.isNotBlank()) {
                                 Text(
-                                    text = " · ${source.age}",
+                                    text = " · ${shortAge(source.age)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2153,6 +2341,7 @@ private fun CrosspostPreview.toEmbeddedPost(): Post =
         spoiler = spoiler,
         nsfw = nsfw,
         remoteImageUri = remoteImageUri,
+        scaledImages = scaledImages,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
         externalUrl = externalUrl,
@@ -2622,4 +2811,11 @@ internal fun pollTimingShown(stored: String): String {
         "Voting end unavailable" -> stringResource(R.string.comp_poll_end_unavailable)
         else -> stored
     }
+}
+
+/** ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: see [feedImageTargetWidthPx]. */
+@Composable
+internal fun rememberFeedImageTargetWidthPx(): Int {
+    val resources = LocalResources.current
+    return remember(resources) { feedImageTargetWidthPx(resources.displayMetrics) }
 }

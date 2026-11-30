@@ -8,7 +8,8 @@ import io.github.brealorg.subshell.data.account.RedditQuarantineOptIn
 import io.github.brealorg.subshell.data.network.SubshellHttpClient
 import io.github.brealorg.subshell.data.network.reddit.sendQuarantineOptIn
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
+import io.github.brealorg.subshell.data.auth.belongsTo
 import io.github.brealorg.subshell.data.auth.StoredOAuthSession
 import io.github.brealorg.subshell.data.auth.authenticatedAccountId
 import io.github.brealorg.subshell.data.network.reddit.NsfwPreferencesNetwork
@@ -31,7 +32,7 @@ internal val QUARANTINE_OPT_IN_SCOPES = setOf("identity", "subscribe")
  * Any session problem or account change is Failed: the notice says nothing.
  */
 internal class ConfiguredRedditCommunityAccessService(
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val activeAccountId: () -> String?,
     private val ensureSession: suspend (String, Set<String>) -> AuthSessionResult,
     private val storedSessionGrants: (String, Set<String>) -> Boolean = { _, _ -> true },
@@ -119,9 +120,7 @@ internal class ConfiguredRedditCommunityAccessService(
         val session = (result as? AuthSessionResult.Authenticated)?.session ?: return null
         val identity = session.identity ?: return null
         return session.takeIf {
-            it.provider == configuration.provider &&
-                it.clientMode == configuration.clientMode &&
-                it.clientIdFingerprint == configuration.clientIdFingerprint &&
+            it.belongsTo(configuration) &&
                 it.tokens.grants(scopes) &&
                 authenticatedAccountId(it.provider, it.clientMode, identity.providerAccountId) == account
         }

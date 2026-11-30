@@ -68,9 +68,16 @@ internal class ModeratorPermissionCoordinator(
             )
             return
         }
+        val current = mutableUiState.value
+        // MODAUDIT01_REOPEN_KEEPS_A_TEAM_WRITE_IN_FLIGHT_V1 (code review 2026-11-24), as
+        // LOW10_REOPEN_KEEPS_AN_INVITE_IN_FLIGHT_V1: while the write runs (it holds
+        // mutationMutex) the reopened dialog shows it running, and its result lands as usual.
+        if (current.matches(account, community, username) && mutationMutex.isLocked) {
+            mutableUiState.value = current.copy(visible = true)
+            return
+        }
         if (pendingAuthorizationRequest != null) capability?.cancelPendingAuthorization()
         pendingAuthorizationRequest = null
-        val current = mutableUiState.value
         mutableUiState.value = if (current.matches(account, community, username)) {
             current.copy(
                 visible = true,
@@ -256,6 +263,10 @@ internal class ModeratorPermissionCoordinator(
                 clientMode = configuredClientMode,
                 freshAccountSession = true,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = mutableUiState.value.copy(
@@ -329,7 +340,7 @@ internal class ModeratorPermissionCoordinator(
         pendingAuthorizationRequest = null
         mutableUiState.value = mutableUiState.value.copy(
             visible = false,
-            sending = false,
+            sending = mutableUiState.value.sending && mutationMutex.isLocked,
             authorizing = false,
             authorizationRequired = false,
             authorizationReady = false,

@@ -772,15 +772,23 @@ internal class CommentThreadCoordinator(
     // vote or save Reddit took is written to every stored sort of the thread
     // shown for that account; the thread on screen follows the store. A comment
     // outside that thread is left (its override stays until a copy agrees).
+    // ACCOUNTAUDIT01_A_SETTLED_COMMENT_ACTION_REACHES_ITS_ACCOUNTS_STORED_THREAD_V1 (review
+    // 2026-11-23): an action that settles after the reader switched account (or left the thread)
+    // was dropped, so that account's stored thread showed the comment as before until a refresh.
+    // With the thread it was made in, it is written to that account's stored thread anyway.
     fun applySettledCommentAction(
         accountStableId: String,
         commentFullname: String,
+        threadPostId: String? = null,
         transform: (io.github.brealorg.subshell.model.Comment) -> io.github.brealorg.subshell.model.Comment,
     ) {
         val current = _redditCommentsUiState.value
-        if (current.accountStableId != accountStableId) return
-        val postId = current.postId ?: return
-        if (!current.comments.mapComment(commentFullname, transform).second) return
+        val shownPostId = current.postId?.takeIf { current.accountStableId == accountStableId }
+        val postId = if (shownPostId != null && current.comments.mapComment(commentFullname, transform).second) {
+            shownPostId
+        } else {
+            threadPostId ?: return
+        }
         updateStoredThread(accountStableId, postId) { stored ->
             stored.mapComment(commentFullname, transform)
                 .let { (updated, changed) -> updated.takeIf { changed } }

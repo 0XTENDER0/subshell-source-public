@@ -14,12 +14,13 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommentFromEndLo
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommentResult
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.COMMENTS02_MORE_BATCH_SIZE
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
 import io.github.brealorg.subshell.data.RedditCommentSort
 import io.github.brealorg.subshell.data.auth.live03CommentCacheKey
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.diagnostics.READ_EVENT_MORE_REPLIES_FAILED
 import io.github.brealorg.subshell.data.diagnostics.RedditReadDiagnostics
@@ -68,7 +69,7 @@ internal class RedditCommentLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val cacheStore: RoomSubshellCacheStore,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -158,9 +159,7 @@ internal class RedditCommentLoader(
                 -> return@withLock failed(AuthenticatedRedditCommentFailureKind.SESSION)
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommentFailureKind.CLIENT_CONFIGURATION,
@@ -250,9 +249,7 @@ internal class RedditCommentLoader(
                 -> return@withLock failed(AuthenticatedRedditCommentFailureKind.SESSION)
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommentFailureKind.CLIENT_CONFIGURATION,
@@ -479,6 +476,9 @@ internal class RedditCommentLoader(
                 return@withLock AuthenticatedRedditCommentResult.Failed(
                     kind = AuthenticatedRedditCommentFailureKind.SESSION,
                     retryable = tokenResult.result.retryable,
+                    // COMMENTAUDIT01_A_FOCUSED_REFRESH_KEEPS_THE_TOKEN_FAILURE_DETAILS_V1
+                    // (ISSUE32_REFUSED_READS_CARRY_THEIR_DETAILS_V1, as the other paths).
+                    details = tokenResult.result.toFailureDetails(),
                 )
             }
             AuthSessionResult.StorageFailure,
@@ -489,9 +489,7 @@ internal class RedditCommentLoader(
             -> return@withLock failed(AuthenticatedRedditCommentFailureKind.SESSION)
         }
         if (
-            session.clientMode != configuration.clientMode ||
-            session.clientIdFingerprint != configuration.clientIdFingerprint ||
-            !session.tokens.grants(RedditOAuth.coreReadScopes)
+            !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
         ) {
             return@withLock failed(
                 AuthenticatedRedditCommentFailureKind.CLIENT_CONFIGURATION,
@@ -694,9 +692,7 @@ internal class RedditCommentLoader(
                 -> return@withLock failed(AuthenticatedRedditCommentFailureKind.SESSION)
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditCommentFailureKind.CLIENT_CONFIGURATION,
@@ -732,10 +728,16 @@ internal class RedditCommentLoader(
             // From the start this walks the node's list from its first id (the
             // walked count is what the node drops); from the end, the window.
             val byFocusSource = if (fromEndMode) childIds else moreNode.moreChildIds
+            // COMMENTAUDIT01_A_LOAD_FROM_BELOW_BY_FOCUS_READS_THE_LAST_IDS_V1 (review 2026-11-23):
+            // from the end the walk goes backward over the window, so the comments next to the
+            // reader come first and the node keeps the ones above them (it read the window's
+            // first ids and placed them below the node, above comments that come before them).
+            var readByFocus = false
             suspend fun byFocus(): Pair<NetworkResult<RedditMoreChildrenPage>?, Int> {
+                readByFocus = true
                 val focusedIds = mutableListOf<String>()
                 var walked = 0
-                for (childId in byFocusSource) {
+                for (childId in if (fromEndMode) byFocusSource.asReversed() else byFocusSource) {
                     if (focusedIds.size == MORE_REPLIES_BY_FOCUS_BATCH_SIZE) break
                     walked += 1
                     if ("t1_" + childId.trim().removePrefix("t1_") !in loadedIds) focusedIds += childId
@@ -743,7 +745,7 @@ internal class RedditCommentLoader(
                 if (focusedIds.isEmpty()) return null to walked
                 return dataSource.moreChildrenByFocus(
                     postId = postId,
-                    childIds = focusedIds,
+                    childIds = if (fromEndMode) focusedIds.asReversed() else focusedIds,
                     sort = sort,
                     childDepth = moreNode.depth,
                 ) to walked
@@ -781,12 +783,15 @@ internal class RedditCommentLoader(
             )
             when (result) {
                 is NetworkResult.Success -> try {
+                    // COMMENTAUDIT01_A_PARENT_ROUND_KEEPS_ITS_AUTHORS_V1: the authors of every
+                    // answer merged, not only the first one's.
+                    var mergedAuthorFullnames = result.value.authorFullnames
                     val merged = (
                         if (fromEndMode) {
                             if (result.value.rejectedByReddit) {
                                 null
                             } else {
-                                var window = byFocusSource.take(requestedChildCount)
+                                var window = byFocusSource.takeLast(requestedChildCount)
                                 var expanded = result.value.comments
                                 var fromEndMerged = mergeExpandedCommentsFromEnd(
                                     current = mergeBaseComments,
@@ -803,7 +808,10 @@ internal class RedditCommentLoader(
                                     rounds < FROM_END_PARENT_ROUNDS &&
                                     // Nothing taken off the list (kept comments may only have moved).
                                     fromEndMerged.findComment(moreNodeId)?.moreChildIds?.toSet() == moreNode.moreChildIds.toSet() &&
-                                    refusalKey !in moreChildrenRefusedFor
+                                    refusalKey !in moreChildrenRefusedFor &&
+                                    // COMMENTAUDIT01_A_REFUSED_MORECHILDREN_IS_NOT_ASKED_AGAIN_IN_THE_SAME_LOAD_V1:
+                                    // this load was read by focus because morechildren was refused.
+                                    !readByFocus
                                 ) {
                                     val parentWindow = moreNodeWindowFromListedParents(
                                         node = moreNode,
@@ -818,6 +826,7 @@ internal class RedditCommentLoader(
                                     if (again !is NetworkResult.Success || again.value.rejectedByReddit) break
                                     window = parentWindow
                                     expanded = again.value.comments
+                                    mergedAuthorFullnames = mergedAuthorFullnames + again.value.authorFullnames
                                     fromEndMerged = mergeExpandedCommentsFromEnd(
                                         current = mergeBaseComments,
                                         moreNodeId = moreNodeId,
@@ -864,7 +873,7 @@ internal class RedditCommentLoader(
                     AuthenticatedRedditCommentResult.Loaded(
                         comments = merged,
                         fromCache = false,
-                        authorFullnames = result.value.authorFullnames,
+                        authorFullnames = mergedAuthorFullnames,
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1062,9 +1071,7 @@ internal class RedditCommentLoader(
                 as? AuthSessionResult.Authenticated
             )?.session ?: return@withContext null
         if (
-            session.clientMode != configuration.clientMode ||
-            session.clientIdFingerprint != configuration.clientIdFingerprint ||
-            !session.tokens.grants(RedditOAuth.coreReadScopes)
+            !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
         ) {
             return@withContext null
         }
@@ -1090,9 +1097,7 @@ internal class RedditCommentLoader(
                 as? AuthSessionResult.Authenticated
             )?.session ?: return@withContext null
         if (
-            session.clientMode != configuration.clientMode ||
-            session.clientIdFingerprint != configuration.clientIdFingerprint ||
-            !session.tokens.grants(RedditOAuth.coreReadScopes)
+            !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
         ) {
             return@withContext null
         }
@@ -1107,8 +1112,7 @@ internal class RedditCommentLoader(
     }
 
     private fun hasExpectedConfiguration(): Boolean =
-        configuration.clientMode == OAuthClientMode.REDREADER_COMPATIBILITY &&
-            configuration.scopes == RedditOAuth.coreReadScopes
+        configuration.isLiveCoreReadConfiguration()
 
     private fun isActiveAuthenticatedAccount(accountStableId: String): Boolean =
         accountCoordinator.snapshot().let { directory ->

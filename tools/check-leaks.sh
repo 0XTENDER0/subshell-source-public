@@ -34,7 +34,8 @@ adb_args=()
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 if ! adb "${adb_args[@]}" exec-out run-as "$package" cat databases/leaks.db > "$work/leaks.db" 2>/dev/null \
-    || [ ! -s "$work/leaks.db" ]; then
+    || [ "$(head -c 15 "$work/leaks.db")" != "SQLite format 3" ]; then
+    # exec-out gives run-as's "No such file" text on stdout when LeakCanary never wrote one.
     echo "PACKAGE=$package"
     echo "RESULT=NO_LEAK_DATABASE"
     exit 0

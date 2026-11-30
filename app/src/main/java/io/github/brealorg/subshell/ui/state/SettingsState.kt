@@ -54,6 +54,7 @@ import io.github.brealorg.subshell.ui.theme.ThemeMode
 internal class SettingsState(
     initialThemeMode: ThemeMode,
     initialDynamicColor: Boolean,
+    initialThemePalette: io.github.brealorg.subshell.ui.theme.ThemePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(),
     initialPureBlackDarkTheme: Boolean,
     initialAppTextScale: AppTextScale,
     initialAppUiScale: AppUiScale,
@@ -88,6 +89,10 @@ internal class SettingsState(
     initialPostSwipeRightAction: PostSwipeAction,
     initialCommentSwipeLeftAction: CommentSwipeAction,
     initialCommentSwipeRightAction: CommentSwipeAction,
+    initialSwipeDistance: io.github.brealorg.subshell.ui.SwipeDistance =
+        io.github.brealorg.subshell.ui.SwipeDistance.STANDARD,
+    initialCommentPictureLoading: io.github.brealorg.subshell.ui.CommentPictureLoading =
+        io.github.brealorg.subshell.ui.CommentPictureLoading.ALWAYS,
     initialHighlightNewComments: Boolean,
     initialShowCommentAvatars: Boolean,
     initialTopLevelCommentJumpButton: Boolean,
@@ -105,8 +110,8 @@ internal class SettingsState(
     initialFilteredPostsSummary: Boolean = false,
     initialSavedSearchesEnabled: Boolean = false,
     initialScrollPositionIndicator: Boolean = false,
-    initialRandomNsfwCommunityPlacement: io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement =
-        io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.OFF,
+    initialRandomCommunityPlacement: io.github.brealorg.subshell.ui.RandomCommunityPlacement =
+        io.github.brealorg.subshell.ui.RandomCommunityPlacement.OFF,
     initialPinnedPostsPresentation: io.github.brealorg.subshell.ui.PinnedPostsPresentation =
         io.github.brealorg.subshell.ui.PinnedPostsPresentation.CARDS,
     initialResumeFeedPosition: Boolean = false,
@@ -140,7 +145,6 @@ internal class SettingsState(
     initialPlaybackOptionsPlacement: PlaybackOptionsPlacement,
     initialVideoSubtitleDefault: VideoSubtitleDefault,
     initialVideoAudioDefault: VideoAudioDefault,
-    initialVideoSpeedControls: Boolean,
     initialVideoDoubleTapSeek: Boolean,
     initialVideoHoldForDoubleSpeed: Boolean,
     initialVideoPinchToZoom: Boolean,
@@ -150,13 +154,15 @@ internal class SettingsState(
     initialLandscapeVideoGesturesEnabled: Boolean,
     initialLandscapeBrightnessGestureEnabled: Boolean,
     initialLandscapeVolumeGestureEnabled: Boolean,
-    initialReduceMotion: Boolean,
+    initialSystemRemovesAnimations: Boolean = false,
     initialFeedPreviewState: FeedPreviewState,
     private val persistPreference: (String, String) -> Unit,
 ) {
     var settingsQuery by mutableStateOf("")
     var themeMode by mutableStateOf(initialThemeMode)
     var dynamicColor by mutableStateOf(initialDynamicColor)
+    var themePalette by mutableStateOf(initialThemePalette)
+        internal set
     var pureBlackDarkTheme by mutableStateOf(initialPureBlackDarkTheme)
     var appTextScale by mutableStateOf(initialAppTextScale)
     var appUiScale by mutableStateOf(initialAppUiScale)
@@ -204,6 +210,12 @@ internal class SettingsState(
         internal set
     var commentSwipeRightAction by mutableStateOf(initialCommentSwipeRightAction)
         internal set
+    // SWIPEDISTANCE01_THE_READER_PICKS_HOW_FAR_A_SWIPE_GOES_V1
+    var swipeDistance by mutableStateOf(initialSwipeDistance)
+        internal set
+    // ISSUE310_COMMENT_PICTURES_FOLLOW_A_SETTING_V1
+    var commentPictureLoading by mutableStateOf(initialCommentPictureLoading)
+        internal set
     var highlightNewComments by mutableStateOf(initialHighlightNewComments)
     var showCommentAvatars by mutableStateOf(initialShowCommentAvatars)
         internal set
@@ -235,7 +247,7 @@ internal class SettingsState(
         internal set
     var scrollPositionIndicator by mutableStateOf(initialScrollPositionIndicator)
         internal set
-    var randomNsfwCommunityPlacement by mutableStateOf(initialRandomNsfwCommunityPlacement)
+    var randomCommunityPlacement by mutableStateOf(initialRandomCommunityPlacement)
         internal set
     var pinnedPostsPresentation by mutableStateOf(initialPinnedPostsPresentation)
         internal set
@@ -284,7 +296,6 @@ internal class SettingsState(
     var playbackOptionsPlacement by mutableStateOf(initialPlaybackOptionsPlacement)
     var videoSubtitleDefault by mutableStateOf(initialVideoSubtitleDefault)
     var videoAudioDefault by mutableStateOf(initialVideoAudioDefault)
-    var videoSpeedControls by mutableStateOf(initialVideoSpeedControls)
     var videoDoubleTapSeek by mutableStateOf(initialVideoDoubleTapSeek)
     var videoHoldForDoubleSpeed by mutableStateOf(initialVideoHoldForDoubleSpeed)
     var videoPinchToZoom by mutableStateOf(initialVideoPinchToZoom)
@@ -297,14 +308,14 @@ internal class SettingsState(
         internal set
     var landscapeVolumeGestureEnabled by mutableStateOf(initialLandscapeVolumeGestureEnabled)
         internal set
-    var reduceMotion by mutableStateOf(initialReduceMotion)
-
     // SETTINGSREVIEW01_REDUCE_MOTION_FOLLOWS_ANDROID_V1 (owner 2026-10-17): Android's
-    // "Remove animations" (animator duration scale 0) reduces motion in subshell
-    // too, whatever the reader's own switch says; read by SystemMotionEffect.
-    var systemRemovesAnimations by mutableStateOf(false)
+    // "Remove animations" (animator duration scale 0) reduces motion in subshell; read by
+    // SystemMotionEffect. APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1 (owner 2026-11-28): the
+    // app's own Reduce motion switch is retired; Android's setting is the only one, as in
+    // Google's apps.
+    var systemRemovesAnimations by mutableStateOf(initialSystemRemovesAnimations)
     val motionReduced: Boolean
-        get() = reduceMotion || systemRemovesAnimations
+        get() = systemRemovesAnimations
     var feedPreviewState by mutableStateOf(initialFeedPreviewState)
     val resolvedDrawerSide: InteractionSide
         get() = drawerSidePreference.resolve(interactionSide)
@@ -473,6 +484,16 @@ internal class SettingsState(
         persistPreference(SubshellSettings.COMMENT_SWIPE_RIGHT_ACTION, action.name)
     }
 
+    fun updateSwipeDistance(distance: io.github.brealorg.subshell.ui.SwipeDistance) {
+        swipeDistance = distance
+        persistPreference(SubshellSettings.SWIPE_DISTANCE, distance.name)
+    }
+
+    fun updateCommentPictureLoading(loading: io.github.brealorg.subshell.ui.CommentPictureLoading) {
+        commentPictureLoading = loading
+        persistPreference(SubshellSettings.COMMENT_PICTURE_LOADING, loading.name)
+    }
+
     fun updateHighlightNewComments(enabled: Boolean) {
         highlightNewComments = enabled
         persistPreference(SubshellSettings.HIGHLIGHT_NEW_COMMENTS, enabled.toString())
@@ -539,6 +560,14 @@ internal class SettingsState(
         persistPreference(SubshellSettings.DYNAMIC_COLOR, enabled.toString())
     }
 
+    /** ISSUE317: a basic colour, style or contrast; the three are stored apart. */
+    fun updateThemePalette(palette: io.github.brealorg.subshell.ui.theme.ThemePalette) {
+        themePalette = palette
+        persistPreference(SubshellSettings.THEME_COLOUR, palette.colour.name)
+        persistPreference(SubshellSettings.THEME_STYLE, palette.style.name)
+        persistPreference(SubshellSettings.THEME_CONTRAST, palette.contrast.name)
+    }
+
     fun updatePureBlackDarkTheme(enabled: Boolean) {
         pureBlackDarkTheme = enabled
         persistPreference(SubshellSettings.PURE_BLACK_DARK_THEME, enabled.toString())
@@ -594,9 +623,9 @@ internal class SettingsState(
         persistPreference(SubshellSettings.SCROLL_POSITION_INDICATOR, enabled.toString())
     }
 
-    fun updateRandomNsfwCommunityPlacement(placement: io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement) {
-        randomNsfwCommunityPlacement = placement
-        persistPreference(SubshellSettings.RANDOM_NSFW_COMMUNITY_PLACEMENT, placement.name)
+    fun updateRandomCommunityPlacement(placement: io.github.brealorg.subshell.ui.RandomCommunityPlacement) {
+        randomCommunityPlacement = placement
+        persistPreference(SubshellSettings.RANDOM_COMMUNITY_PLACEMENT, placement.name)
     }
 
     fun updatePinnedPostsPresentation(presentation: io.github.brealorg.subshell.ui.PinnedPostsPresentation) {
@@ -712,11 +741,6 @@ internal class SettingsState(
         persistPreference(SubshellSettings.VIDEO_QUALITY_MOBILE, value.name)
     }
 
-    fun updateVideoSpeedControls(enabled: Boolean) {
-        videoSpeedControls = enabled
-        persistPreference(SubshellSettings.VIDEO_SPEED_CONTROLS, enabled.toString())
-    }
-
     fun updateVideoDoubleTapSeek(enabled: Boolean) {
         videoDoubleTapSeek = enabled
         persistPreference(SubshellSettings.VIDEO_DOUBLE_TAP_SEEK, enabled.toString())
@@ -780,11 +804,6 @@ internal class SettingsState(
     fun updateLandscapeVolumeGestureEnabled(enabled: Boolean) {
         landscapeVolumeGestureEnabled = enabled
         persistPreference(SubshellSettings.LANDSCAPE_VOLUME_GESTURE_ENABLED, enabled.toString())
-    }
-
-    fun updateReduceMotion(enabled: Boolean) {
-        reduceMotion = enabled
-        persistPreference("reduce_motion", enabled.toString())
     }
 
     fun updateFeedPreviewState(value: FeedPreviewState) {

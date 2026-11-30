@@ -91,6 +91,15 @@ class H2PostEditOutcomeTest {
     private fun kindOf(result: AuthenticatedPostEditResult) =
         (result as AuthenticatedPostEditResult.Failed).kind
 
+    // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1 (code review of writes, 2026-11-23)
+    @Test
+    fun aSavedEditShowsWhatRedditStored() = runBlocking {
+        val result = editor(Answer.Status(200), listOf(shows("new text, as Reddit stored it"))).edit(request)
+
+        result as AuthenticatedPostEditResult.Edited
+        assertEquals("new text, as Reddit stored it", result.text)
+    }
+
     @Test
     fun a502ThenTheNewTextIsSavedAndNothingIsResent() = runBlocking {
         val result = editor(Answer.Status(502), listOf(shows("new text"))).edit(request)

@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.data.account.membershipFlowBusyFor
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
 import io.github.brealorg.subshell.ui.UiText
@@ -237,14 +238,23 @@ fun CommunityScreen(
     // ISSUE239_NOTIFY_ABOUT_NEW_POSTS_FROM_THE_COMMUNITY_MENU_V1 (#239): the
     // community's ⋮ turns new-post notifications on and off; Android 13+ asks
     // for the notification permission first.
-    fun watchCommunityPosts() {
+    // ISSUE322_ACTIVITY_WORKS_WITHOUT_NOTIFICATIONS_V1: notifications refused, the community is
+    // still watched; its new posts show in Inbox › Activity.
+    fun watchCommunityPosts(withoutNotifications: Boolean = false) {
         when (state.setWatchingCommunityPosts(community.name, watch = true)) {
             CommunityPostWatchChange.CHANGED -> {
                 CommunityPostNotificationCenter.ensureChannel(context)
-                userNotices.noticeInfo(
-                    UiText.Resource(R.string.scr_community_notifications_on, state.subredditLabel(community.name)),
-                    UiText.Resource(R.string.scr_community_notifications_on_detail),
-                )
+                if (withoutNotifications) {
+                    userNotices.noticeInfo(
+                        UiText.Resource(R.string.scr_community_watched_without_notifications, state.subredditLabel(community.name)),
+                        UiText.Resource(R.string.scr_community_watched_without_notifications_detail),
+                    )
+                } else {
+                    userNotices.noticeInfo(
+                        UiText.Resource(R.string.scr_community_notifications_on, state.subredditLabel(community.name)),
+                        UiText.Resource(R.string.scr_community_notifications_on_detail),
+                    )
+                }
             }
             CommunityPostWatchChange.LIMIT_REACHED -> userNotices.noticeFailure(
                 UiText.Resource(R.string.scr_community_notifications_limit, MAX_WATCHED_COMMUNITIES),
@@ -272,24 +282,14 @@ fun CommunityScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (watchAfterNotificationSettings) {
             watchAfterNotificationSettings = false
-            if (CommunityPostNotificationCenter.canPost(context)) {
-                watchCommunityPosts()
-            } else {
-                userNotices.noticeFailure(
-                    UiText.Resource(R.string.scr_community_notifications_not_allowed),
-                    UiText.Resource(R.string.scr_community_notifications_not_allowed_detail),
-                )
-            }
+            watchCommunityPosts(withoutNotifications = !CommunityPostNotificationCenter.canPost(context))
         }
     }
     val newPostPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         when {
             granted && CommunityPostNotificationCenter.canPost(context) -> watchCommunityPosts()
             granted || !newPostPermissionDialogShown -> openNotificationSettingsThenWatch()
-            else -> userNotices.noticeFailure(
-                UiText.Resource(R.string.scr_community_notifications_not_allowed),
-                UiText.Resource(R.string.scr_community_notifications_not_allowed_detail),
-            )
+            else -> watchCommunityPosts(withoutNotifications = true)
         }
     }
     fun toggleCommunityPostNotifications() {
@@ -414,11 +414,7 @@ fun CommunityScreen(
             )
     val membershipFlowBusy =
         authenticatedRedditFeed &&
-            (
-                communityMembershipState.inProgress ||
-                    communityMembershipState.phase ==
-                    CommunityMembershipPhase.AUTHORIZATION_REQUIRED
-            )
+            communityMembershipState.membershipFlowBusyFor(state.activeAccountId)
     // ISSUE97_MEMBERSHIP_SYNC_FAILURE_OFFERS_RETRY_V1: a failed subscriptions
     // sync left Join disabled on "Loading…" for good, with no word and no
     // retry; the failure is shown in the tray with Retry (a forced reload),
@@ -1163,6 +1159,13 @@ fun CommunityScreen(
 
                 item("community-header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        // ISSUE319_ANOTHER_ONE_REPLACES_THE_RANDOM_COMMUNITY_V1: inside the
+                        // header, so the feed's item keys and scroll anchors are unchanged;
+                        // above the banner, where the community icon does not reach.
+                        io.github.brealorg.subshell.ui.app.RandomCommunityAnotherOne(
+                            state = state,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                         RemoteIdentityImage(
                             uri = community.bannerImageUri,
                             contentDescription = null, // decorative beside the visible name (ISSUE219)

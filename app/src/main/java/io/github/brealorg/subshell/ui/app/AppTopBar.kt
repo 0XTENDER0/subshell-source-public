@@ -135,7 +135,10 @@ internal fun AppTopBar(
                 } else {
                     MainScreenHeader(
                         title = state.selectedSubreddit?.let(state::subredditLabel)
-                            ?: activeCustomFeed?.let { feed -> stringResource(R.string.top_bar_custom_feed, feed.displayName) }
+                            // NAVAUDIT01_A_CUSTOM_FEED_NAMES_ONLY_HOME_V1 (code review 2026-11-29): the
+                            // feed stays chosen for Home when another tab is open.
+                            ?: activeCustomFeed?.takeIf { state.destination == MainDestination.HOME }
+                                ?.let { feed -> stringResource(R.string.top_bar_custom_feed, feed.displayName) }
                             ?: if (state.destination == MainDestination.HOME) stringResource(state.feedSource.labelRes) else stringResource(state.destination.labelRes),
                         state = state,
                         feedSort = if (

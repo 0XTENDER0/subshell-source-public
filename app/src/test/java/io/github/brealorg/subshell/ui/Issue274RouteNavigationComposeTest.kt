@@ -164,7 +164,13 @@ class Issue274RouteNavigationComposeTest {
             initialAccountSessions = listOf(account),
             initialActiveAccountId = account.stableId,
             initialInteractionSideConfigured = true,
-            initialReduceMotion = true,
+            initialSystemRemovesAnimations = true,
+        )
+        // APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1: reduced motion is Android's Remove animations.
+        android.provider.Settings.Global.putFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f,
         )
         runBlocking { iconFor.forEach { name -> state.ensureCommunityIdentity(name) } }
         SettingsBackupRepository(context, appVersion = "test").dismissFolderOnboarding()

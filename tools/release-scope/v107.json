@@ -1,0 +1,71 @@
+{
+  "id": "v107",
+  "release": {
+    "versionCode": 266,
+    "versionName": "1.0.7",
+    "date": "2026-11-27",
+    "headline": "Subshell 1.0.7: your own theme colours, a topic filter, following people, lighter pictures and devices that keep in step",
+    "highlights": [
+      "Themes: Settings › Appearance › Theme & colours sets your own base colour, a colour style and a contrast level.",
+      "Popular and All: a topic filter hides communities by what they say they are about, in Settings › Feeds & content › Content filters › Topics.",
+      "Profiles: one button follows, messages, blocks or shares a person, and Library › Following lists the people you follow.",
+      "Pictures: feeds load Reddit's smaller copies, decode them to the size shown and keep them on the phone, so they use less data and memory.",
+      "Sync: phones that share a backup folder keep hidden and muted communities, favourites, notes and saved searches in step (Backup & restore, off by default).",
+      "Inbox: Activity lists what watched communities brought, also without notification permission, and a new-post notification says what arrived.",
+      "Communities: Random community picks from all of Reddit, small communities too, and Another one draws again.",
+      "Video: the speed button is always there in full-screen video, and its setting is gone.",
+      "Backups: a chosen folder that already holds another phone's backup offers to review and restore it, and Google Drive, Nextcloud and Syncthing folders are named.",
+      "Bug fixes: lots of them, all over the app.",
+      "If something does not work for you, tell us on r/subshell or GitHub."
+    ],
+    "notes": [
+      "Thanks to rakya77 for the idea for following and messaging people from their profile."
+    ],
+    "releaseUrl": "https://github.com/brealorg/subshell/releases/tag/v1.0.7"
+  },
+  "credits": [
+    {
+      "who": "rakya77",
+      "via": "github#321",
+      "kind": "idea",
+      "what": "following and messaging people from their profile"
+    }
+  ],
+  "below": [
+    {
+      "versionCode": 265,
+      "versionName": "1.0.6",
+      "date": "2026-11-21"
+    },
+    {
+      "versionCode": 264,
+      "versionName": "1.0.5",
+      "date": "2026-11-20"
+    },
+    {
+      "versionCode": 263,
+      "versionName": "1.0.4",
+      "date": "2026-11-17"
+    },
+    {
+      "versionCode": 262,
+      "versionName": "1.0.3",
+      "date": "2026-11-15"
+    },
+    {
+      "versionCode": 261,
+      "versionName": "1.0.2",
+      "date": "2026-11-12"
+    },
+    {
+      "versionCode": 260,
+      "versionName": "1.0.1",
+      "date": "2026-11-11"
+    },
+    {
+      "versionCode": 259,
+      "versionName": "1.0.0",
+      "date": "2026-11-10"
+    }
+  ]
+}

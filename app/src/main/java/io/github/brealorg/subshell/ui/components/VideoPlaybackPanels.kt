@@ -1,6 +1,7 @@
 package io.github.brealorg.subshell.ui.components
 
 import io.github.brealorg.subshell.R
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
@@ -282,7 +283,7 @@ internal fun PlaybackSpeedPanel(
     ) {
         VIDEO_SPEED_CHOICES.forEach { choice ->
             PlaybackOptionRow(
-                title = videoSpeedLabel(choice),
+                title = videoSpeedLabel(choice, LocalResources.current),
                 summary = "",
                 selected = choice == speed,
                 onClick = { onSpeed(choice) },

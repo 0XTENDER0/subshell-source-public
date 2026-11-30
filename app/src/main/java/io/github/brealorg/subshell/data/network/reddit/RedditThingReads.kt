@@ -69,3 +69,44 @@ internal fun <T> redditThreadListing(
         return json.json.decodeFromJsonElement(listing, element)
     }
 }
+
+/**
+ * WRITEAUDIT01_A_NEW_POST_SHOWS_REDDITS_OWN_MARKS_V1 (code review of writes, 2026-11-23): the
+ * submit answer has no NSFW, spoiler or flair, and Reddit or its moderators may set them (an NSFW
+ * community forces over_18, AutoModerator re-flairs). The new post is read once from its thread.
+ */
+internal suspend fun io.github.brealorg.subshell.data.network.SubshellHttpClient.readRedditSubmittedPostMarks(
+    postFullname: String,
+): RedditSubmittedPostMarks? {
+    val request = try {
+        redditPostReadRequest(postFullname)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    val result = getJson(
+        request = request,
+        deserializer = redditThreadListing(kotlinx.serialization.json.JsonElement.serializer(), REDDIT_THREAD_POST_LISTING),
+    )
+    if (result !is io.github.brealorg.subshell.data.network.NetworkResult.Success) return null
+    val children = ((result.value as? kotlinx.serialization.json.JsonObject)?.get("data") as? kotlinx.serialization.json.JsonObject)
+        ?.get("children") as? kotlinx.serialization.json.JsonArray ?: return null
+    val target = postFullname.trim().lowercase()
+    val data = children
+        .mapNotNull { child -> (child as? kotlinx.serialization.json.JsonObject)?.get("data") as? kotlinx.serialization.json.JsonObject }
+        .singleOrNull { data -> (data["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.lowercase() == target }
+        ?: return null
+    fun flag(key: String): Boolean? = (data[key] as? kotlinx.serialization.json.JsonPrimitive)?.let { value ->
+        if (value is kotlinx.serialization.json.JsonNull) null else value.content.toBooleanStrictOrNull()
+    }
+    fun text(key: String): String? = (data[key] as? kotlinx.serialization.json.JsonPrimitive)
+        ?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+        ?.content?.trim()?.takeIf(String::isNotEmpty)
+    val nsfw = flag("over_18") ?: return null
+    val spoiler = flag("spoiler") ?: return null
+    return RedditSubmittedPostMarks(
+        nsfw = nsfw,
+        spoiler = spoiler,
+        flairText = text("link_flair_text"),
+        linkUrl = if (flag("is_self") == false) text("url") else null,
+    )
+}

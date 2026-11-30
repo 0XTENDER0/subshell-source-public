@@ -121,6 +121,7 @@ fun NewMessageScreen(
     var pendingMediaReplacement by remember(accountStableId) {
         mutableStateOf<ComposerMediaAttachment?>(null)
     }
+    io.github.brealorg.subshell.ui.app.HoldSharedMediaWhileShown(media?.uri, pendingMediaReplacement?.uri)
     val composerFocusRequester = remember(accountStableId) { FocusRequester() }
     // REDDITURL04_COMPOSE_LINK_V1: a compose link chose the recipient and
     // wrote the first message; take it once for this account.

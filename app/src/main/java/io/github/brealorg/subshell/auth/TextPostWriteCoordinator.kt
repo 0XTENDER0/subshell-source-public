@@ -55,8 +55,15 @@ internal class TextPostWriteCoordinator(
 
     val uiState: StateFlow<TextPostWriteUiState> = mutableUiState.asStateFlow()
 
-    suspend fun submit(request: TextPostWriteRequest) {
-        if (!operationMutex.tryLock()) return
+    suspend fun submit(request: TextPostWriteRequest) = submit(request, waitForTurn = false)
+
+    /**
+     * COMPOSERAUDIT01_A_POST_SENT_AFTER_AUTHORIZATION_WAITS_ITS_TURN_V1 (code review 2026-11-28): a
+     * second tap while a post is under way is dropped, but the post the reader just authorized
+     * waits for a running restore or check instead of being dropped without a word.
+     */
+    private suspend fun submit(request: TextPostWriteRequest, waitForTurn: Boolean) {
+        if (waitForTurn) operationMutex.lock() else if (!operationMutex.tryLock()) return
         try {
             loadAttempt(request.accountStableId)
                 ?.takeIf { attempt -> attempt.dispatchedAtEpochMs != null }
@@ -105,6 +112,9 @@ internal class TextPostWriteCoordinator(
             val staged = try {
                 withContext(storeDispatcher) { attemptStore?.stage(request) }
                 true
+            } catch (cancelled: CancellationException) {
+                // COMPOSERAUDIT01_A_CANCELLED_STORE_STEP_IS_RETHROWN_V1: not a storage failure.
+                throw cancelled
             } catch (error: Exception) {
                 false
             }
@@ -122,31 +132,7 @@ internal class TextPostWriteCoordinator(
             mutableUiState.value = state(TextPostWritePhase.SENDING, request)
             val result = try {
                 configuredSubmitter.submit(
-                    AuthenticatedTextPostSubmitRequest(
-                        accountStableId = request.accountStableId,
-                        community = request.community,
-                        title = request.title,
-                        text = request.text,
-                        sendReplies = request.sendReplies,
-                        nsfw = request.nsfw,
-                        spoiler = request.spoiler,
-                        linkUrl = request.linkUrl,
-                        mediaUri = request.mediaUri,
-                        mediaMimeType = request.mediaMimeType,
-                        galleryItems = request.galleryItems.map { item ->
-                            AuthenticatedTextPostGalleryItem(
-                                mediaUri = item.mediaUri,
-                                mediaMimeType = item.mediaMimeType,
-                                caption = item.caption,
-                                outboundUrl = item.outboundUrl,
-                            )
-                        },
-                        flairId = request.flairId,
-                        flairText = request.flairText,
-                        requestKey = request.requestKey,
-                        mediaAsGif = request.mediaAsGif,
-                        crosspostFullname = request.crosspostFullname,
-                    ),
+                    request.toSubmitRequest(),
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -247,31 +233,7 @@ internal class TextPostWriteCoordinator(
             )
             val result = try {
                 configuredSubmitter.reconcile(
-                    request = AuthenticatedTextPostSubmitRequest(
-                        accountStableId = attempt.request.accountStableId,
-                        community = attempt.request.community,
-                        title = attempt.request.title,
-                        text = attempt.request.text,
-                        sendReplies = attempt.request.sendReplies,
-                        nsfw = attempt.request.nsfw,
-                        spoiler = attempt.request.spoiler,
-                        linkUrl = attempt.request.linkUrl,
-                        mediaUri = attempt.request.mediaUri,
-                        mediaMimeType = attempt.request.mediaMimeType,
-                        galleryItems = attempt.request.galleryItems.map { item ->
-                            AuthenticatedTextPostGalleryItem(
-                                mediaUri = item.mediaUri,
-                                mediaMimeType = item.mediaMimeType,
-                                caption = item.caption,
-                                outboundUrl = item.outboundUrl,
-                            )
-                        },
-                        flairId = attempt.request.flairId,
-                        flairText = attempt.request.flairText,
-                        requestKey = attempt.request.requestKey,
-                        mediaAsGif = attempt.request.mediaAsGif,
-                        crosspostFullname = attempt.request.crosspostFullname,
-                    ),
+                    request = attempt.request.toSubmitRequest(),
                     username = account.username,
                     dispatchedAtEpochMs = dispatchedAtEpochMs,
                 )
@@ -289,6 +251,14 @@ internal class TextPostWriteCoordinator(
                     request = attempt.request,
                     result = result,
                     accountStillActive = isActiveAuthenticatedAccount(attempt.request.accountStableId),
+                )
+            } else if (!isActiveAuthenticatedAccount(attempt.request.accountStableId)) {
+                // WRITEAUDIT01_A_CHECK_AGAIN_ANSWER_AFTER_A_SWITCH_KEEPS_THE_GUARD_V1 (review
+                // 2026-11-23): as for crossposts, an answer that arrives after the reader switched
+                // account is not applied; the unconfirmed post keeps its guard until checked again.
+                AuthenticatedTextPostSubmitResult.Failed(
+                    kind = AuthenticatedTextPostSubmitFailureKind.OUTCOME_UNKNOWN,
+                    failureDetails = (result as? AuthenticatedTextPostSubmitResult.Failed)?.failureDetails,
                 )
             } else {
                 result
@@ -340,6 +310,12 @@ internal class TextPostWriteCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            configuredCapability.cancelPendingAuthorization()
+            mutableUiState.value = state(TextPostWritePhase.AUTHORIZATION_REQUIRED, request)
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = failure(
@@ -369,6 +345,11 @@ internal class TextPostWriteCoordinator(
                 authorizationUrl = configuredCapability.beginAuthorization(normalizedAccountId),
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-28): nothing
+            // is left waiting and no authorization failure is shown.
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             AuthBrowserLaunchResult.NotStarted
@@ -497,7 +478,7 @@ internal class TextPostWriteCoordinator(
                 mutableUiState.value = state(TextPostWritePhase.IDLE, request)
                 // CROSSPOST01A1A_EXPLICIT_POST_AUTH_SUBMIT_V1
                 // Crossposts require review after authorization; other post types retain their flow.
-                if (request.crosspostFullname == null) submit(request)
+                if (request.crosspostFullname == null) submit(request, waitForTurn = true)
             }
             is AuthCommentWriteCapabilityResult.Failed -> {
                 if (request == null) {
@@ -542,7 +523,9 @@ internal class TextPostWriteCoordinator(
                         title = result.post.title,
                         text = result.post.text,
                         permalink = result.post.permalink,
-                        linkUrl = request.linkUrl?.trim(),
+                        // WRITEAUDIT01_A_NEW_POST_SHOWS_REDDITS_OWN_MARKS_V1: Reddit's own marks
+                        // when the post could be read after the submit.
+                        linkUrl = request.linkUrl?.trim()?.let { sent -> result.post.redditMarks?.linkUrl ?: sent },
                         linkPreviewImageUrl = request.linkPreviewImageUrl?.trim(),
                         mediaLocalUri = request.mediaUri?.trim(),
                         mediaMimeType = request.mediaMimeType?.trim(),
@@ -559,9 +542,10 @@ internal class TextPostWriteCoordinator(
                                 outboundUrl = item.outboundUrl.trim(),
                             )
                         },
-                        flairText = request.flairText?.trim(),
-                        nsfw = request.nsfw,
-                        spoiler = request.spoiler,
+                        flairText = result.post.redditMarks?.let { marks -> marks.flairText }
+                            ?: request.flairText?.trim().takeIf { result.post.redditMarks == null },
+                        nsfw = result.post.redditMarks?.nsfw ?: request.nsfw,
+                        spoiler = result.post.redditMarks?.spoiler ?: request.spoiler,
                         mediaAsGif = request.mediaAsGif,
                         crosspostFullname = request.crosspostFullname
                             ?.let(::normalizeCrosspostSourceFullname),
@@ -639,6 +623,9 @@ internal class TextPostWriteCoordinator(
     private suspend fun clearAttempt(accountStableId: String, requestKey: String?) {
         try {
             withContext(storeDispatcher) { attemptStore?.clear(accountStableId, requestKey) }
+        } catch (cancelled: CancellationException) {
+            // COMPOSERAUDIT01_A_CANCELLED_STORE_STEP_IS_RETHROWN_V1
+            throw cancelled
         } catch (error: Exception) {
             // Left for the read-back; see above.
         }
@@ -727,6 +714,34 @@ private fun AuthenticatedTextPostValidationField.toTextPostValidationField():
     }
 
 // CROSSPOST01A1B_PENDING_RETAINED_WITHOUT_VERIFIED_SOURCE_V1
+// WRITEAUDIT01_ONE_SUBMIT_REQUEST_MAPPING_V1 (review 2026-11-23): submit and Check again sent two
+// hand-kept copies of this mapping; a field in only one would read back a different request.
+private fun TextPostWriteRequest.toSubmitRequest() = AuthenticatedTextPostSubmitRequest(
+    accountStableId = accountStableId,
+    community = community,
+    title = title,
+    text = text,
+    sendReplies = sendReplies,
+    nsfw = nsfw,
+    spoiler = spoiler,
+    linkUrl = linkUrl,
+    mediaUri = mediaUri,
+    mediaMimeType = mediaMimeType,
+    galleryItems = galleryItems.map { item ->
+        AuthenticatedTextPostGalleryItem(
+            mediaUri = item.mediaUri,
+            mediaMimeType = item.mediaMimeType,
+            caption = item.caption,
+            outboundUrl = item.outboundUrl,
+        )
+    },
+    flairId = flairId,
+    flairText = flairText,
+    requestKey = requestKey,
+    mediaAsGif = mediaAsGif,
+    crosspostFullname = crosspostFullname,
+)
+
 internal fun validateCrosspostReconciliationResult(
     request: TextPostWriteRequest,
     result: AuthenticatedTextPostSubmitResult,

@@ -274,6 +274,9 @@ internal class PersistentSubshellRepository(
             }
         }
 
+    override val createsLocalComments: Boolean
+        get() = delegate.createsLocalComments
+
     override fun addComment(
         postId: String,
         comment: Comment,

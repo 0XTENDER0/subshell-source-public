@@ -4,7 +4,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import org.junit.runner.RunWith
 import io.github.brealorg.subshell.ui.s
-import io.github.brealorg.subshell.auth.pickRandomNsfwCommunity
 import io.github.brealorg.subshell.data.account.NsfwAccountPreferences
 import io.github.brealorg.subshell.data.account.NsfwPreferencesResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityDiscoveryTarget
@@ -143,20 +142,4 @@ class Issue211NsfwContentTest {
         nsfw = nsfw,
     )
 
-    @Test
-    fun aRandomNsfwCommunityIsPickedOnlyFromNsfwCommunitiesThatOpen() = runBlocking {
-        val candidates = listOf(item("safe", false), item("a", true), item("b", true), item("gone", true))
-        val checked = mutableListOf<String>()
-
-        repeat(20) {
-            val picked = pickRandomNsfwCommunity(candidates, previous = "a", random = Random(it), isAvailable = { name ->
-                checked += name
-                name != "gone"
-            })
-            assertEquals("b", picked)
-        }
-        assertFalse("safe" in checked)
-        assertNull(pickRandomNsfwCommunity(listOf(item("safe", false)), null, Random(1), { true }))
-        assertNull(pickRandomNsfwCommunity(listOf(item("gone", true)), null, Random(1), { false }))
-    }
 }

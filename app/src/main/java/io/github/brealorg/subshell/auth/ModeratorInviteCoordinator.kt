@@ -239,6 +239,10 @@ internal class ModeratorInviteCoordinator(
                 clientMode = configuredClientMode,
                 freshAccountSession = true,
             )
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = mutableUiState.value.copy(

@@ -8,9 +8,10 @@ import io.github.brealorg.subshell.data.auth.AuthenticatedRedditSubscriptionsLoa
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditSubscriptionsResult
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.OAuthEndpointResult
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
 import io.github.brealorg.subshell.data.auth.toFailureDetails
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.cache.RoomSubshellCacheStore
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.LocalFailureKind
@@ -37,7 +38,7 @@ internal class RedditSubscriptionsLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val cacheStore: RoomSubshellCacheStore,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val favoriteStore: RedditFavoriteCommunityStore? = null,
@@ -62,8 +63,7 @@ internal class RedditSubscriptionsLoader(
     ): AuthenticatedRedditSubscriptionsResult = withContext(ioDispatcher) {
         loadMutex.withLock {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes
+                !configuration.isLiveCoreReadConfiguration()
             ) {
                 return@withLock failed(
                     AuthenticatedRedditSubscriptionsFailureKind.CLIENT_CONFIGURATION,
@@ -107,9 +107,7 @@ internal class RedditSubscriptionsLoader(
                 )
             }
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint ||
-                !session.tokens.grants(RedditOAuth.coreReadScopes)
+                !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
             ) {
                 return@withLock failed(
                     AuthenticatedRedditSubscriptionsFailureKind.CLIENT_CONFIGURATION,
@@ -141,6 +139,7 @@ internal class RedditSubscriptionsLoader(
                         communities = result.value.communities,
                         fromCache = false,
                         favoriteCommunityNames = result.value.favoriteCommunityNames,
+                        followedUsernames = result.value.followedUsernames,
                     )
                 }
                 is NetworkResult.HttpFailure -> AuthenticatedRedditSubscriptionsResult.Failed(
@@ -185,6 +184,8 @@ internal class RedditSubscriptionsLoader(
 internal data class RedditSubscriptionList(
     val communities: List<Community>,
     val favoriteCommunityNames: Set<String>,
+    /** ISSUE321_FOLLOWED_USERS_ARE_READ_FROM_THE_SUBSCRIPTIONS_V1: the users this account follows. */
+    val followedUsernames: Set<String> = emptySet(),
 )
 
 internal suspend fun loadAllRedditSubscriptions(
@@ -209,9 +210,9 @@ internal suspend fun loadAllRedditSubscriptions(
                 }
                 val nextCursor = result.value.nextCursor
                 if (nextCursor == null) {
-                    val subscribed = communitiesByName.values.sortedBy { item ->
-                        item.community.name.lowercase()
-                    }
+                    val (followed, subscribed) = communitiesByName.values
+                        .sortedBy { item -> item.community.name.lowercase() }
+                        .partition { item -> item.followedUsername != null }
                     return NetworkResult.Success(
                         value = RedditSubscriptionList(
                             communities = subscribed.map(RedditSubscribedCommunity::community),
@@ -219,6 +220,7 @@ internal suspend fun loadAllRedditSubscriptions(
                                 .filter(RedditSubscribedCommunity::favorite)
                                 .map { item -> item.community.name }
                                 .toSet(),
+                            followedUsernames = followed.mapNotNull(RedditSubscribedCommunity::followedUsername).toSet(),
                         ),
                         metadata = result.metadata,
                     )

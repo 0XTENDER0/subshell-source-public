@@ -28,6 +28,7 @@ import io.github.brealorg.subshell.ui.components.RouteTopBar
 import io.github.brealorg.subshell.ui.components.rememberRouteTopBarScrollBehavior
 import io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState
 import io.github.brealorg.subshell.ui.noticeCopied
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.theme.isDarkScheme
 import io.github.brealorg.subshell.ui.theme.withMinContrast
@@ -166,8 +167,6 @@ import io.github.brealorg.subshell.ui.VoteColorPalette
 import io.github.brealorg.subshell.ui.VoteControlMode
 import io.github.brealorg.subshell.ui.commentAncestorIdsForTargets
 import io.github.brealorg.subshell.ui.commentSiblingBranchesToCollapse
-import io.github.brealorg.subshell.ui.decodeCommentVisitBaseline
-import io.github.brealorg.subshell.ui.encodeCommentVisitBaseline
 import io.github.brealorg.subshell.ui.knownCommentIds
 import io.github.brealorg.subshell.ui.knownMoreCommentIds
 import io.github.brealorg.subshell.ui.newCommentIds
@@ -370,6 +369,8 @@ fun PostScreen(
     onBack: () -> Unit,
     routeFocusedCommentId: String? = null,
     modifier: Modifier = Modifier,
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1: starts the Reddit sign-in.
+    onConnectAccount: () -> Unit = {},
     redditCommentsState: RedditCommentsUiState = RedditCommentsUiState(),
     // ISSUE229_MENTION_AUTOCOMPLETE_V1: the reader's u/ suggestions from Reddit.
     mentionSearchState: RedditPeopleSearchUiState = RedditPeopleSearchUiState(),
@@ -522,7 +523,14 @@ fun PostScreen(
     // UIPOST02_ASK_BEFORE_REPLACING_AN_UNSENT_DRAFT_V1: the reply target the
     // user asked for while another unsent draft exists (null = the post).
     var composerConflict by remember(post.id) { mutableStateOf<CommentComposerRequest?>(null) }
+    // COMPOSERAUDIT01_SIGNED_OUT_REPLIES_ASK_TO_SIGN_IN_V1 (code review 2026-11-28, owner): signed
+    // out, the shipped app keeps no comment of its own, so Send did nothing; Reply asks to sign in.
+    var signInToCommentVisible by rememberSaveable(post.id) { mutableStateOf(false) }
     fun openComposer(comment: Comment?) {
+        if (!state.commentsCanBeWritten) {
+            signInToCommentVisible = true
+            return
+        }
         if (!state.openCommentComposer(post, comment)) {
             composerConflict = CommentComposerRequest(comment)
         }
@@ -2034,15 +2042,13 @@ fun PostScreen(
             if (kept != focusedLandingSpaceKeptPx) focusedLandingSpaceKeptPx = kept
         }
     }
-    val visitBaselineToken = rememberSaveable(
-        post.id,
-        state.postVisitId,
-        accountStableId,
-    ) {
-        encodeCommentVisitBaseline(state.commentVisitBaseline(accountStableId, post.id))
-    }
-    val visitBaseline = remember(visitBaselineToken) {
-        decodeCommentVisitBaseline(visitBaselineToken)
+    // COMMENTAUDIT01_THE_VISIT_BASELINE_IS_NOT_SAVED_STATE_V1 (review 2026-11-23): the baseline
+    // (up to 50 000 ids, ~390 000 characters in a megathread) was rememberSaveable state, which
+    // Android writes into the saved-state Bundle when the app goes to the background
+    // (TransactionTooLargeException). The state holds it per visit; a configuration change keeps
+    // it, a process death starts the visit from the stored history.
+    val visitBaseline = remember(post.id, state.postVisitId, accountStableId) {
+        state.commentVisitBaselineForVisit(accountStableId, post.id, state.postVisitId)
     }
     val currentCommentIds = remember(viewportSortedComments) {
         knownCommentIds(viewportSortedComments)
@@ -2062,7 +2068,14 @@ fun PostScreen(
     var manuallyCollapsedIdsToken by rememberSaveable(post.id, state.postVisitId) {
         mutableStateOf("")
     }
-    val visitCanBeRecorded = !authenticated || (liveStateMatches && !redditCommentsState.loading)
+    // COMMENTAUDIT01_A_VISIT_THAT_SHOWED_NO_THREAD_IS_NOT_RECORDED_V1 (review 2026-11-23): a load
+    // that failed with nothing on screen was recorded as "saw no comments", and the next visit
+    // marked the whole thread new.
+    val visitCanBeRecorded = !authenticated || (
+        liveStateMatches &&
+            !redditCommentsState.loading &&
+            !(redditCommentsState.failureKind != null && currentCommentIds.isEmpty())
+        )
     LaunchedEffect(
         accountStableId,
         post.id,
@@ -2437,6 +2450,29 @@ fun PostScreen(
         )
     }
 
+    if (signInToCommentVisible) {
+        AlertDialog(
+            onDismissRequest = { signInToCommentVisible = false },
+            title = { Text(stringResource(R.string.feed_sign_in_to_comment)) },
+            text = { Text(stringResource(R.string.feed_comments_need_a_reddit_account)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        signInToCommentVisible = false
+                        onConnectAccount()
+                    },
+                ) {
+                    Text(stringResource(R.string.feed_sign_in))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { signInToCommentVisible = false }) {
+                    Text(stringResource(R.string.set_cancel))
+                }
+            },
+        )
+    }
+
     composerConflict?.let { request ->
         val existing = state.commentComposerDraft
         AlertDialog(
@@ -2492,7 +2528,8 @@ fun PostScreen(
                         onResetCommentEditState()
                     },
                 ) {
-                    Text("OK")
+                    // SETTINGSAUDIT02_THE_EDIT_BLOCKED_DIALOG_BUTTON_IS_A_RESOURCE_V1
+                    Text(stringResource(R.string.all_ok))
                 }
             },
         )
@@ -2905,6 +2942,17 @@ fun PostScreen(
     // failed nodes wait for Retry), one at a time.
     var threadFindLoads by remember(post.id, state.postVisitId, sort.name) { mutableIntStateOf(0) }
     var threadFindReported by remember(post.id, state.postVisitId, sort.name) { mutableStateOf(false) }
+    // COMMENTAUDIT01_A_REFUSED_LOAD_DOES_NOT_COUNT_AGAINST_THE_FIND_V1 (review 2026-11-23): a load
+    // counts once it started (its node is loading), not when it was asked for; 40 refused
+    // retries (~80 s) used to end the find with nothing loaded.
+    var threadFindAskedNodeId by remember(post.id, state.postVisitId, sort.name) { mutableStateOf<String?>(null) }
+    LaunchedEffect(redditCommentsState.loadingMoreNodeId) {
+        val loading = redditCommentsState.loadingMoreNodeId ?: return@LaunchedEffect
+        if (loading == threadFindAskedNodeId) {
+            threadFindLoads += 1
+            threadFindAskedNodeId = null
+        }
+    }
     LaunchedEffect(threadFindOpen, threadFindRequest) {
         if (threadFindOpen) {
             threadFindLoads = 0
@@ -2938,11 +2986,10 @@ fun PostScreen(
                 delay(THREAD_FIND_RATE_LIMIT_POLL_MS)
             }
             threadFindRateLimited = false
-            threadFindLoads += 1
+            threadFindAskedNodeId = node.id
             loadMore(node, false)
             // A started load changes threadFindLoadBusy and ends this effect.
             delay(THREAD_FIND_REFUSED_LOAD_RETRY_MS)
-            if (threadFindLoads >= THREAD_FIND_MAX_LOADS) return@LaunchedEffect
         }
     }
     val threadFindStillLoading = threadFindNextNode != null && (threadFindLoadBusy || !threadFindRateLimited)
@@ -2990,8 +3037,13 @@ fun PostScreen(
     }
     val threadFindMatchBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val threadFindActiveBackground = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    // COMMENTAUDIT01_OP_ONLY_FIND_HIGHLIGHTS_ONLY_WHAT_IT_STEPS_TO_V1 (review 2026-11-23): with
+    // the OP chip on, a comment by someone else held the text but was no match.
+    val threadFindMatchIds = remember(threadFindMatches) { threadFindMatches.toHashSet() }
     val threadFindHighlight: (String) -> MarkdownHighlight? = { commentId ->
-        threadFindAppliedQuery.takeIf { query -> threadFindOpen && query.isNotBlank() }?.let { query ->
+        threadFindAppliedQuery.takeIf { query ->
+            threadFindOpen && query.isNotBlank() && (!threadFindOpOnly || commentId in threadFindMatchIds)
+        }?.let { query ->
             MarkdownHighlight(
                 query = query,
                 background = if (commentId == threadFindActiveId) {
@@ -3382,9 +3434,10 @@ fun PostScreen(
                                     Box {
                                         TextButton(onClick = { sortMenu = true }) {
                                             // LOWUI7_LABELS_SAY_WHAT_A_CONTROL_DOES_V1 (OCB-240)
-                                            val sortDescription = stringResource(R.string.post_sort_comments_description, sort.label)
+                                            val sortLabel = stringResource(sort.labelRes)
+                                            val sortDescription = stringResource(R.string.post_sort_comments_description, sortLabel)
                                             Text(
-                                                sort.label,
+                                                sortLabel,
                                                 modifier = Modifier.semantics {
                                                     contentDescription = sortDescription
                                                 },
@@ -3402,7 +3455,7 @@ fun PostScreen(
                                                 // ISSUE219_COMMENT_SORT_MENU_MARKS_THE_CURRENT_SORT_V1:
                                                 // as the community time-period menu.
                                                 DropdownMenuItem(
-                                                    text = { Text(option.label) },
+                                                    text = { Text(stringResource(option.labelRes)) },
                                                     modifier = Modifier.semantics { selected = option == sort },
                                                     trailingIcon = if (option == sort) {
                                                         { Icon(Symbols.Check, contentDescription = null) }
@@ -3484,6 +3537,7 @@ fun PostScreen(
                                     voteColorPalette = state.voteColorPalette,
                                     voteControlMode = state.voteControlMode,
                                     darkTheme = isDarkScheme(),
+                                    accent = MaterialTheme.colorScheme.primary,
                                 ),
                                 rightAction = commentSwipeActionVisual(
                                     action = state.commentSwipeRightAction,
@@ -3496,6 +3550,7 @@ fun PostScreen(
                                     voteColorPalette = state.voteColorPalette,
                                     voteControlMode = state.voteControlMode,
                                     darkTheme = isDarkScheme(),
+                                    accent = MaterialTheme.colorScheme.primary,
                                 ),
                                 onLeft = {
                                     dispatchCommentSwipeAction(
@@ -3918,7 +3973,7 @@ private fun CommentRow(
     val vote = state.effectiveCommentVote(comment)
     val displayedUpvotes = state.effectiveCommentScore(comment)
     val displayedTime = commentTimeLabel(
-        relativeAge = comment.age,
+        relativeAge = shortAge(comment.age),
         createdEpochSeconds = comment.createdEpochSeconds,
         format = state.commentTimeFormat,
     )

@@ -1,6 +1,8 @@
 package io.github.brealorg.subshell.auth
 
+import kotlin.coroutines.cancellation.CancellationException
 import io.github.brealorg.subshell.data.error.FailureDetails
+import io.github.brealorg.subshell.data.error.LocalFailureKind
 import io.github.brealorg.subshell.data.account.RedditRemovalReasonFailureKind
 import io.github.brealorg.subshell.data.account.RedditRemovalReasonPhase
 import io.github.brealorg.subshell.data.account.RedditRemovalReasonUiState
@@ -93,6 +95,10 @@ internal class RemovalReasonCoordinator(
                 phase = RedditRemovalReasonPhase.AWAITING_CALLBACK,
             )
             AuthBrowserLaunchResult.Ready(url, configuredClientMode)
+        } catch (cancelled: CancellationException) {
+            // MODAUDIT01_A_CANCELLED_AUTHORIZATION_START_IS_RETHROWN_V1 (code review 2026-11-24)
+            configuredCapability.cancelPendingAuthorization()
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
             mutableUiState.value = failure(
@@ -196,7 +202,27 @@ internal class RemovalReasonCoordinator(
             communityName = communityName,
             contentRevision = mutableUiState.value.contentRevision,
         )
-        val result = configuredLoader.load(accountStableId, communityName)
+        // MODAUDIT01_A_REMOVAL_REASON_LOAD_ERROR_IS_A_FAILURE_NOT_A_CRASH_V1 (code review
+        // 2026-11-24): an unexpected exception escaped the ViewModel scope (a crash) and the
+        // dialog stayed on Loading; every other moderation read maps it to a failure.
+        val result = try {
+            configuredLoader.load(accountStableId, communityName)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (generation != loadGeneration) return
+            mutableUiState.value = failure(
+                accountStableId = accountStableId,
+                communityName = communityName,
+                kind = RedditRemovalReasonFailureKind.TRANSPORT,
+                retryable = true,
+                failureDetails = FailureDetails(
+                    retryable = true,
+                    localKind = LocalFailureKind.UNKNOWN,
+                ).withExceptionClass(error),
+            )
+            return
+        }
         if (generation != loadGeneration) return
         when (result) {
             is AuthenticatedRedditRemovalReasonResult.Loaded -> {
@@ -237,8 +263,12 @@ internal class RemovalReasonCoordinator(
 
     private suspend fun completeAuthorization() {
         val configuredCapability = capability ?: return
-        val accountStableId = pendingAccountStableId ?: return
-        val communityName = pendingCommunityName ?: return
+        // MODAUDIT01_AN_UNOWNED_MODERATOR_TEAM_CALLBACK_IS_DROPPED_V1: after a process death
+        // there is no request to complete; the stored callback is dropped, not left behind.
+        val accountStableId = pendingAccountStableId
+            ?: return configuredCapability.cancelPendingAuthorization()
+        val communityName = pendingCommunityName
+            ?: return configuredCapability.cancelPendingAuthorization()
         mutableUiState.value = mutableUiState.value.copy(
             phase = RedditRemovalReasonPhase.AUTHORIZING,
         )

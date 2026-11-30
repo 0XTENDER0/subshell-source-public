@@ -1,5 +1,6 @@
 package io.github.brealorg.subshell.ui.screens
 
+import io.github.brealorg.subshell.data.account.membershipFlowBusyFor
 import androidx.compose.ui.res.pluralStringResource
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
@@ -152,7 +153,7 @@ import io.github.brealorg.subshell.data.account.CustomFeedDeleteRequest
 import io.github.brealorg.subshell.data.account.CustomFeedManagePhase
 import io.github.brealorg.subshell.data.account.CustomFeedPostsUiState
 import io.github.brealorg.subshell.data.account.CustomFeedUpdateRequest
-import io.github.brealorg.subshell.data.account.customFeedCountLabel
+import io.github.brealorg.subshell.data.account.customFeedVisibilityLabelRes
 import io.github.brealorg.subshell.ui.components.PostCard
 import android.app.Activity
 import android.content.Context
@@ -1125,9 +1126,7 @@ private fun InlineCommunityDiscoverySurface(
             accountStableId,
             item.community.name,
         ) || awaitingAuthorization
-        val flowBusy = communityMembershipState.inProgress ||
-            communityMembershipState.phase ==
-            CommunityMembershipPhase.AUTHORIZATION_REQUIRED
+        val flowBusy = communityMembershipState.membershipFlowBusyFor(accountStableId)
         val errorPresentation = if (
             communityMembershipState.phase == CommunityMembershipPhase.FAILED &&
             communityMembershipState.matches(
@@ -1746,12 +1745,12 @@ private fun ExploreCommunitiesContent(
             }
         }
 
-        // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: where the reader chose it.
-        if (state.offersRandomNsfwCommunity(io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.COMMUNITIES)) {
-            item("random-nsfw-community") {
-                io.github.brealorg.subshell.ui.app.RandomNsfwCommunityButton(
+        // ISSUE211/ISSUE319: where the reader chose it.
+        if (state.offersRandomCommunity(io.github.brealorg.subshell.ui.RandomCommunityPlacement.COMMUNITIES)) {
+            item("random-community") {
+                io.github.brealorg.subshell.ui.app.RandomCommunityButtons(
                     state,
-                    io.github.brealorg.subshell.ui.RandomNsfwCommunityPlacement.COMMUNITIES,
+                    io.github.brealorg.subshell.ui.RandomCommunityPlacement.COMMUNITIES,
                 )
             }
         }
@@ -1897,9 +1896,7 @@ private fun ExploreCommunitiesContent(
                         ) ||
                             awaitingAuthorization
                     val membershipFlowBusy =
-                        communityMembershipState.inProgress ||
-                            communityMembershipState.phase ==
-                            CommunityMembershipPhase.AUTHORIZATION_REQUIRED
+                        communityMembershipState.membershipFlowBusyFor(accountStableId)
                     CommunityRow(
                         community = item.community,
                         state = state,
@@ -2474,7 +2471,7 @@ internal fun CustomFeedsContent(
                 item("custom-feeds-title") {
                     SectionTitle(
                         title = stringResource(R.string.scr_custom_feeds),
-                        meta = customFeedCountLabel(liveState.feeds.size),
+                        meta = pluralStringResource(R.plurals.custom_feeds_count, liveState.feeds.size, liveState.feeds.size),
                     )
                 }
                 items(
@@ -2638,7 +2635,7 @@ private fun CustomFeedEditorDialog(
                     SegmentedChoiceRow(
                         options = CustomFeedVisibility.entries,
                         selected = visibility,
-                        label = { it.displayLabel },
+                        label = { stringResource(it.labelRes) },
                         onSelect = { option -> if (!busy) onVisibilityChange(option) },
                         enabled = !busy,
                     )
@@ -2780,10 +2777,14 @@ internal fun CustomFeedBrowser(
     onLoadInitial: () -> Unit,
     onAppend: () -> Unit,
 ) {
-    val activeState = if (postsState.matches(accountStableId, feed.path)) {
+    // CUSTOMFEEDAUDIT01_A_FEED_WAITS_FOR_ITS_OWN_POSTS_V1: while the shared posts slot still holds
+    // another feed, this one is loading: it showed "No posts in this feed" for a frame and laid out
+    // a one-item list that put the saved scroll position back to the top.
+    val ownPostsShown = postsState.matches(accountStableId, feed.path)
+    val activeState = if (ownPostsShown) {
         postsState
     } else {
-        CustomFeedPostsUiState(accountStableId = accountStableId, feedPath = feed.path)
+        CustomFeedPostsUiState(accountStableId = accountStableId, feedPath = feed.path, loading = true)
     }
     // FEEDS02_CUSTOM_FEED_SCROLL_KEYED_ON_FEED_V1: switching feeds at Home
     // keeps this composable, so the list state is keyed on the feed.
@@ -2949,7 +2950,7 @@ internal fun CustomFeedBrowser(
                             append(pluralStringResource(R.plurals.communities_count, feed.subredditNames.size, feed.subredditNames.size))
                             if (feed.visibility.isNotBlank()) {
                                 append(" · ")
-                                append(feed.visibility.replaceFirstChar { character -> character.uppercase() })
+                                append(customFeedVisibilityText(feed.visibility))
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -2965,6 +2966,18 @@ internal fun CustomFeedBrowser(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             viewportPadding = videoViewportPadding,
         ) {
+            if (!ownPostsShown) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(contentPadding),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
+                }
+                return@GoogleFeedVideoViewport
+            }
             RefreshableLazyColumn(
                 modifier = Modifier.fillMaxSize().then(gridColumns.measureModifier),
                 state = listState,
@@ -3103,9 +3116,7 @@ private fun FavoriteCustomFeedRow(
                         append(pluralStringResource(R.plurals.communities_count, feed.subredditNames.size, feed.subredditNames.size))
                         if (feed.visibility.isNotBlank()) {
                             append(" · ")
-                            append(feed.visibility.replaceFirstChar { character ->
-                                character.uppercase()
-                            })
+                            append(customFeedVisibilityText(feed.visibility))
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -3172,7 +3183,7 @@ private fun CustomFeedRow(
                         append(pluralStringResource(R.plurals.communities_count, feed.subredditNames.size, feed.subredditNames.size))
                         if (feed.visibility.isNotBlank()) {
                             append(" · ")
-                            append(feed.visibility.replaceFirstChar { character -> character.uppercase() })
+                            append(customFeedVisibilityText(feed.visibility))
                         }
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -3801,3 +3812,9 @@ internal fun customFeedManageCloseLocked(phase: CustomFeedManagePhase): Boolean 
     phase == CustomFeedManagePhase.SAVING ||
         phase == CustomFeedManagePhase.DELETING ||
         phase == CustomFeedManagePhase.AUTHORIZING
+
+/** CUSTOMFEEDAUDIT01_CUSTOM_FEED_TEXTS_ARE_RESOURCES_V1: "Private", "Public", "Hidden" in the app's language. */
+@Composable
+internal fun customFeedVisibilityText(apiValue: String): String =
+    customFeedVisibilityLabelRes(apiValue)?.let { stringResource(it) }
+        ?: apiValue.replaceFirstChar { character -> character.uppercase() }

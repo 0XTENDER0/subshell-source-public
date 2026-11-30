@@ -2,6 +2,7 @@ package io.github.brealorg.subshell
 
 import android.app.Application
 import androidx.work.Configuration
+import io.github.brealorg.subshell.media.RemoteImageLoader
 
 /**
  * ISSUE55_WORK_FROM_BEFORE_THE_RENAME_RUNS_V1: WorkManager is set up on demand with
@@ -21,6 +22,29 @@ class SubshellApplication : Application(), Configuration.Provider {
         AfterTheRename.runOnceInTheBackground(this)
         // WIKI03_SUBSHELL_STEPS_ASIDE_WHILE_THE_BROWSER_OPENS_V1
         io.github.brealorg.subshell.ui.components.restoreRedditLinkHandling(this)
+        // ISSUE314_IMAGE_MEMORY_CACHES_FOLLOW_THE_DEVICE_V1
+        val memoryClassMb = getSystemService(android.app.ActivityManager::class.java)?.memoryClass ?: 0
+        if (memoryClassMb > 0) RemoteImageLoader.sizeMemoryCaches(memoryClassMb)
+        // ISSUE318_A_COMMUNITY_IS_HIDDEN_BY_WHAT_IT_SAYS_IT_IS_V1: read lazily, off the first frame.
+        val application = this
+        io.github.brealorg.subshell.topics.CommunityTopics.store = {
+            io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.named(
+                application,
+                io.github.brealorg.subshell.data.privateprefs.SealedKeysPreferences.COMMUNITY_TOPICS_PREFERENCES_NAME,
+            )
+        }
+        // CONTENTFILTERAUDIT01_A_FEED_READS_THE_TEXTS_WITHOUT_WAITING_V1: opened off the main
+        // thread before the first feed filters with it.
+        Thread({ io.github.brealorg.subshell.topics.CommunityTopics.ensureLoaded() }, "community-topics").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    // ISSUE314_IMAGE_MEMORY_IS_RELEASED_ON_TRIM_V1
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        RemoteImageLoader.onTrimMemory(level)
     }
 
     override val workManagerConfiguration: Configuration

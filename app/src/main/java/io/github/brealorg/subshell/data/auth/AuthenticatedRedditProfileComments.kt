@@ -119,7 +119,7 @@ internal interface AuthProfileHistoryCapability {
 }
 
 internal class ConfiguredAuthProfileHistoryCapability(
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val accountCoordinator: AuthAccountSessionCoordinator,
 ) : AuthProfileHistoryCapability {
     override fun bearerTokenProvider(accessToken: String): NetworkBearerTokenProvider =

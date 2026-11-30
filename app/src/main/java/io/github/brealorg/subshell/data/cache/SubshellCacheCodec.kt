@@ -15,6 +15,7 @@ import io.github.brealorg.subshell.model.MessageBubble
 import io.github.brealorg.subshell.model.Poll
 import io.github.brealorg.subshell.model.PollOption
 import io.github.brealorg.subshell.model.Post
+import io.github.brealorg.subshell.model.ScaledImage
 import io.github.brealorg.subshell.model.PostKind
 import io.github.brealorg.subshell.model.ProfileCommentFixture
 import io.github.brealorg.subshell.model.ThreadPlacement
@@ -77,6 +78,9 @@ internal object SubshellCacheCodec {
         // ISSUE295_REMOVED_POST_IS_MARKED_V1: field 37; older payloads end at 36
         // and read as not removed.
         post.removed.toString(),
+        // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: field 38; older
+        // payloads end at 37 and read without scaled copies.
+        encodeList(post.scaledImages, ::encodeScaledImage),
     )
 
     fun decodePost(payload: String): Post {
@@ -85,8 +89,8 @@ internal object SubshellCacheCodec {
                 fields.size == 28 ||
                 fields.size == 30 ||
                 fields.size == 32) || fields.size == 35 || fields.size == 36 ||
-                fields.size == 37 || fields.size == 38) {
-            "Expected 23 through 26, 28, 30, or 32 post cache fields but found ${fields.size}"
+                fields.size == 37 || fields.size == 38 || fields.size == 39) {
+            "Expected 23 through 26, 28, 30, 32 or 35 through 39 post cache fields but found ${fields.size}"
         }
         val mediaFieldOffset = if (fields.size >= 25) 2 else 0
         return Post(
@@ -137,6 +141,9 @@ internal object SubshellCacheCodec {
                 ?.let { decodeList(it, ::decodeFlairRichTextSegment) }
                 .orEmpty(),
             removed = fields.getOrNull(37) == "true",
+            scaledImages = fields.getOrNull(38)
+                ?.let { decodeList(it, ::decodeScaledImage) }
+                .orEmpty(),
         )
     }
 
@@ -374,12 +381,14 @@ internal object SubshellCacheCodec {
         value.localMediaMimeType,
         value.caption,
         value.outboundUrl,
+        // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: field 9.
+        encodeList(value.scaledImages, ::encodeScaledImage),
     )
 
     private fun decodeGalleryItem(payload: String): GalleryItem {
         val fields = unpack(payload)
-        require(fields.size in 4..9) {
-            "Expected 4 to 9 gallery fields but found ${fields.size}"
+        require(fields.size in 4..10) {
+            "Expected 4 to 10 gallery fields but found ${fields.size}"
         }
         return GalleryItem(
             id = fields.required(0),
@@ -391,7 +400,19 @@ internal object SubshellCacheCodec {
             localMediaMimeType = fields.getOrNull(6),
             caption = fields.getOrNull(7).orEmpty(),
             outboundUrl = fields.getOrNull(8).orEmpty(),
+            scaledImages = fields.getOrNull(9)
+                ?.let { decodeList(it, ::decodeScaledImage) }
+                .orEmpty(),
         )
+    }
+
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+    private fun encodeScaledImage(value: ScaledImage): String = pack(value.uri, value.width.toString())
+
+    private fun decodeScaledImage(payload: String): ScaledImage {
+        val fields = unpack(payload)
+        require(fields.size == 2) { "Expected 2 scaled image fields but found ${fields.size}" }
+        return ScaledImage(uri = fields.required(0), width = fields.int(1))
     }
 
     private fun encodeCrosspost(value: CrosspostPreview): String = pack(
@@ -421,12 +442,14 @@ internal object SubshellCacheCodec {
         value.remoteVideoFallbackUri,
         // ISSUE44_POST_FLAIR_RICHTEXT_V1: field 24; older payloads end at 23.
         encodeList(value.flairRichText, ::encodeFlairRichTextSegment),
+        // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: field 25.
+        encodeList(value.scaledImages, ::encodeScaledImage),
     )
 
     private fun decodeCrosspost(payload: String): CrosspostPreview {
         val fields = unpack(payload)
-        require(fields.size == 4 || fields.size in 21..24 || fields.size == 25) {
-            "Expected 4 or 21 through 24 crosspost fields but found ${fields.size}"
+        require(fields.size == 4 || fields.size in 21..26) {
+            "Expected 4 or 21 through 26 crosspost fields but found ${fields.size}"
         }
         return CrosspostPreview(
             community = normalizeCachedCommunityName(fields.required(0)),
@@ -459,6 +482,9 @@ internal object SubshellCacheCodec {
             remoteVideoFallbackUri = fields.getOrNull(23),
             flairRichText = fields.getOrNull(24)
                 ?.let { decodeList(it, ::decodeFlairRichTextSegment) }
+                .orEmpty(),
+            scaledImages = fields.getOrNull(25)
+                ?.let { decodeList(it, ::decodeScaledImage) }
                 .orEmpty(),
         )
     }

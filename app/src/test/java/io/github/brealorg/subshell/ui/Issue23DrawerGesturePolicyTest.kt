@@ -20,8 +20,16 @@ class Issue23DrawerGesturePolicyTest {
     }
 
     @Test
-    fun contextualRoutesNeverExposeDrawerGestures() {
+    fun contextualRoutesNeverOpenTheDrawerByDrag() {
         assertFalse(drawerGesturesEnabled(inContext = true, swipeActionsEnabled = false, drawerOpen = false))
-        assertFalse(drawerGesturesEnabled(inContext = true, swipeActionsEnabled = true, drawerOpen = true))
+        assertFalse(drawerGesturesEnabled(inContext = true, swipeActionsEnabled = true, drawerOpen = false))
+    }
+
+    @Test
+    fun aDrawerLeftOpenOverAContextualRouteCanStillBeClosed() {
+        // NAVAUDIT01_AN_OPEN_DRAWER_CAN_ALWAYS_BE_CLOSED_V1: a link or notification pushed a page
+        // under the open drawer; its scrim tap and drag-to-close must keep working.
+        assertTrue(drawerGesturesEnabled(inContext = true, swipeActionsEnabled = true, drawerOpen = true))
+        assertTrue(drawerGesturesEnabled(inContext = true, swipeActionsEnabled = false, drawerOpen = true))
     }
 }

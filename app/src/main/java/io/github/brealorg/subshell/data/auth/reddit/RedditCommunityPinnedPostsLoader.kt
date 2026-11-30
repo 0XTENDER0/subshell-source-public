@@ -1,13 +1,15 @@
 package io.github.brealorg.subshell.data.auth.reddit
 
+import io.github.brealorg.subshell.data.error.failureDetailsOrNull
 import io.github.brealorg.subshell.data.RepositoryPageRequest
 import io.github.brealorg.subshell.data.account.AccountSessionSource
 import io.github.brealorg.subshell.data.auth.AuthAccountSessionCoordinator
 import io.github.brealorg.subshell.data.auth.AuthSessionResult
 import io.github.brealorg.subshell.data.auth.AuthenticatedRedditCommunityPinnedPostsLoader
 import io.github.brealorg.subshell.data.auth.COMMUNITY_PINNED_POSTS_PAGE_LIMIT
-import io.github.brealorg.subshell.data.auth.OAuthClientMode
-import io.github.brealorg.subshell.data.auth.OAuthProviderConfiguration
+import io.github.brealorg.subshell.data.auth.RedditAccessProfile
+import io.github.brealorg.subshell.data.auth.isLiveCoreReadConfiguration
+import io.github.brealorg.subshell.data.auth.servesLiveReads
 import io.github.brealorg.subshell.data.network.NetworkEndpoint
 import io.github.brealorg.subshell.data.network.NetworkResult
 import io.github.brealorg.subshell.data.network.SubshellHttpClient
@@ -27,7 +29,7 @@ internal class RedditCommunityPinnedPostsLoader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : AuthenticatedRedditCommunityPinnedPostsLoader {
@@ -57,13 +59,14 @@ internal suspend fun readCommunityListingWithAccount(
     callFactory: Call.Factory,
     endpoint: NetworkEndpoint,
     userAgent: String,
-    configuration: OAuthProviderConfiguration,
+    configuration: RedditAccessProfile,
     accountCoordinator: AuthAccountSessionCoordinator,
     ioDispatcher: CoroutineDispatcher,
     accountStableId: String,
     communityName: String,
     sort: RedditListingSort,
     limit: Int,
+    throwOnFailure: Boolean = false,
 ): List<Post>? =
     withContext(ioDispatcher) {
         val client = activeAccountRedditClient(
@@ -82,7 +85,13 @@ internal suspend fun readCommunityListingWithAccount(
             )
         ) {
             is NetworkResult.Success -> result.value.items
-            else -> null
+            else -> if (throwOnFailure) {
+                throw io.github.brealorg.subshell.data.auth.CommunityReadFailure(
+                    requireNotNull(result.failureDetailsOrNull()),
+                )
+            } else {
+                null
+            }
         }
     }
 
@@ -95,13 +104,12 @@ internal suspend fun activeAccountRedditClient(
     callFactory: Call.Factory,
     endpoint: NetworkEndpoint,
     userAgent: String,
-    configuration: OAuthProviderConfiguration,
+    configuration: RedditAccessProfile,
     accountCoordinator: AuthAccountSessionCoordinator,
     accountStableId: String,
 ): SubshellHttpClient? {
     if (
-        configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-        configuration.scopes != RedditOAuth.coreReadScopes
+        !configuration.isLiveCoreReadConfiguration()
     ) {
         return null
     }
@@ -119,9 +127,7 @@ internal suspend fun activeAccountRedditClient(
             as? AuthSessionResult.Authenticated
         )?.session ?: return null
     if (
-        session.clientMode != configuration.clientMode ||
-        session.clientIdFingerprint != configuration.clientIdFingerprint ||
-        !session.tokens.grants(RedditOAuth.coreReadScopes)
+        !session.servesLiveReads(configuration, RedditOAuth.coreReadScopes)
     ) {
         return null
     }

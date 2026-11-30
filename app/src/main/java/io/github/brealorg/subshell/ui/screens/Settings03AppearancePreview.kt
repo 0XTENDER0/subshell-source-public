@@ -55,11 +55,14 @@ internal fun AppearanceSettingsPreview(
     themeMode: ThemeMode,
     dynamicColor: Boolean,
     pureBlack: Boolean = false,
+    palette: io.github.brealorg.subshell.ui.theme.ThemePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(),
     voteControlMode: VoteControlMode,
     voteColorPalette: VoteColorPalette,
     codeFont: CodeFont,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    // APPEARANCE01_THE_PREVIEW_SCROLLS_AWAY_V1: without the title, text and badge row.
+    compact: Boolean = false,
 ) {
     var motionAtEnd by remember { mutableStateOf(false) }
 
@@ -89,7 +92,7 @@ internal fun AppearanceSettingsPreview(
                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                if (!compact) Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,6 +122,7 @@ internal fun AppearanceSettingsPreview(
                     mode = themeMode,
                     dynamicColor = dynamicColor,
                     pureBlack = pureBlack,
+                    palette = palette,
                     // LOWUI8_PREVIEW_TEXT_SIZE_APPLIED_ONCE_V1 (OCB-254): the app's
                     // own SubshellTheme already scales the text; the preview's
                     // nested theme scaled it a second time.
@@ -359,7 +363,7 @@ private fun appearanceVoteTint(
     // primary; the preview showed another colour.
     // ISSUE218_VOTE_TINTS_PER_THEME_V1: the preview reads the same helper as
     // the vote bar (per theme) instead of copies of its colours.
-    AppearanceVoteTone.THEME_ACCENT -> voteDirectionTint(1, VoteColorPalette.NEUTRAL, isDarkScheme())
+    AppearanceVoteTone.THEME_ACCENT -> voteDirectionTint(1, VoteColorPalette.NEUTRAL, isDarkScheme(), MaterialTheme.colorScheme.primary)
     AppearanceVoteTone.UPVOTE -> voteDirectionTint(1, VoteColorPalette.RED_BLUE, isDarkScheme())
     AppearanceVoteTone.DOWNVOTE -> voteDirectionTint(-1, VoteColorPalette.RED_BLUE, isDarkScheme())
 }

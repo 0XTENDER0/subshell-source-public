@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.ui.MutedCommunityDirectViewMode
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 
 @Composable
@@ -239,7 +240,7 @@ private fun MutedCommunityPreviewPost(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                "r/example · $age",
+                "r/example · ${shortAge(age)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

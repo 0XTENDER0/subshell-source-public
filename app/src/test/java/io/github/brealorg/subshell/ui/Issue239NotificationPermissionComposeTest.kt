@@ -149,15 +149,17 @@ class Issue239NotificationPermissionComposeTest {
     }
 
     @Test
-    fun aDontAllowJustChosenIsOnlySaid() {
+    fun aDontAllowJustChosenStillWatchesForActivity() {
         shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         show(AnsweringRegistry(granted = false, dialogShown = true))
 
         turnOn()
 
         assertFalse("no settings opened", openedSettings())
-        assertFalse(state.isWatchingCommunityPosts("pics"))
-        assertEquals("Notifications are not allowed", notices.currentRequest?.presentation?.title?.s)
+        // ISSUE322_ACTIVITY_WORKS_WITHOUT_NOTIFICATIONS_V1 (successor): still watched; its new posts
+        // show in Inbox › Activity.
+        assertTrue(state.isWatchingCommunityPosts("pics"))
+        assertEquals("Watching r/pics without notifications", notices.currentRequest?.presentation?.title?.s)
     }
 
     @Test
@@ -173,11 +175,8 @@ class Issue239NotificationPermissionComposeTest {
         assertEquals(0, registry.asked)
         assertTrue(openedSettings())
         returnToTheApp()
-        assertFalse("still off: not turned on", state.isWatchingCommunityPosts("pics"))
-        assertEquals("Notifications are not allowed", notices.currentRequest?.presentation?.title?.s)
-
-        shadowOf(manager).setNotificationsEnabled(true)
-        turnOn()
+        // ISSUE322 (successor): notifications still off, the community is watched for Activity.
         assertTrue(state.isWatchingCommunityPosts("pics"))
+        assertEquals("Watching r/pics without notifications", notices.currentRequest?.presentation?.title?.s)
     }
 }

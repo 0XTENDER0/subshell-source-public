@@ -58,7 +58,7 @@ internal data class RedditCommentDataDto(
     @SerialName("suggested_sort") val suggestedSort: String? = null,
     val count: Int = 0,
     val children: List<String> = emptyList(),
-    @SerialName("media_metadata") val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
+    @SerialName("media_metadata") @Serializable(with = TolerantMediaMetadataSerializer::class) val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
     // EDITREADBACK01_EDITED_STAMP_V1: false, or epoch seconds of the last edit.
     val edited: JsonElement? = null,
     val replies: JsonElement = JsonNull,

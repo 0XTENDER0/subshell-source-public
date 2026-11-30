@@ -61,8 +61,9 @@ internal fun ModeratorQueueItemSummary(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            val resources = androidx.compose.ui.platform.LocalResources.current
             Text(
-                moderatorQueueItemByline(item),
+                moderatorQueueItemByline(item) { age -> io.github.brealorg.subshell.ui.shortAgeText(age, resources) },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -206,10 +207,13 @@ internal fun moderatorQueueItemIsHeldWithoutReports(item: RedditModeratorQueueIt
 // QUEUEBYLINE01_THE_AGE_COMES_BEFORE_THE_FLAIR_V1: a long user flair
 // ("Platform Ticket Holder :platform_ticket:" in r/astronotyet) pushed the age
 // past the two lines the card shows; the age now follows the community.
-internal fun moderatorQueueItemByline(item: RedditModeratorQueueItem): String =
+internal fun moderatorQueueItemByline(
+    item: RedditModeratorQueueItem,
+    age: (String) -> String = { it },
+): String =
     listOfNotNull(
         "r/${item.communityName}",
-        item.details.ageLabel,
+        item.details.ageLabel?.let(age),
         "u/${item.author}" + (item.details.authorFlair?.let { flair -> " ($flair)" } ?: ""),
         item.details.postFlair,
     ).joinToString(" · ")

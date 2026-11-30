@@ -10,6 +10,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import io.github.brealorg.subshell.harness.ensureWorkManagerInitialized
 import io.github.brealorg.subshell.ui.theme.ThemeMode
+import io.github.brealorg.subshell.data.cache.CachePayloadSeal
+import io.github.brealorg.subshell.data.cache.CipherCachePayloadSeal
+import io.github.brealorg.subshell.data.cache.SoftwareAesCipher
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +33,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp")
 class Step3BackupRestoreCommitComposeTest {
+    // SEALAUDIT01_A_DROPPED_SEALED_VALUE_FAILS_THE_COMMIT_V1: Robolectric has no Keystore, so the
+    // real seal fails; a commit with a private value now says so (it was left out silently). A
+    // software seal stands in, as in the other tests that write sealed values.
+    private val productionSealBefore = CachePayloadSeal.production
+
+    @Before
+    fun softwareSeal() {
+        CachePayloadSeal.production = { CipherCachePayloadSeal(SoftwareAesCipher(keyByte = 1)) }
+    }
+
+    @After
+    fun sealBack() {
+        CachePayloadSeal.production = productionSealBefore
+    }
+
     @get:Rule
     val composeRule = createComposeRule()
 

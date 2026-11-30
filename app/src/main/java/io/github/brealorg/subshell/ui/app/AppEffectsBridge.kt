@@ -65,6 +65,11 @@ internal fun AppEffectsBridge(
     // plain load (stored inbox first) starts following when nothing loaded
     // the inbox yet; Reddit is asked only when the item is not stored.
     val inboxAtNotification = remember(inboxNotificationTarget?.eventKey) { redditInboxState }
+    // ACCOUNTAUDIT01_A_NOTIFICATION_SWITCHES_ONCE_V1 (review 2026-11-23): a notification switches
+    // to its account once. The target waits for that account's inbox; when it never loaded (a
+    // failure, no permission), every later switch away from the account switched straight back.
+    // The reader leaving the account drops the target instead.
+    val switchedForNotification = remember { mutableSetOf<String>() }
     LaunchedEffect(
         inboxNotificationTarget?.eventKey,
         state.activeAccountId,
@@ -72,7 +77,7 @@ internal fun AppEffectsBridge(
         val target = inboxNotificationTarget ?: return@LaunchedEffect
         if (target.accountStableId == state.activeAccountId) {
             onLoadRedditInbox(target.accountStableId, false)
-        } else if (!switchToNotifiedAccount(state, target.accountStableId)) {
+        } else if (!switchedForNotification.add(target.eventKey) || !switchToNotifiedAccount(state, target.accountStableId)) {
             onInboxNotificationConsumed()
         }
     }
@@ -151,7 +156,8 @@ internal fun AppEffectsBridge(
         if (target.accountStableId == state.activeAccountId) {
             state.openInboxNotificationRoot()
             onLoadRedditModmail(target.accountStableId, true)
-        } else if (!switchToNotifiedAccount(state, target.accountStableId)) {
+        } else if (!switchedForNotification.add(target.eventKey) || !switchToNotifiedAccount(state, target.accountStableId)) {
+            // ACCOUNTAUDIT01_A_NOTIFICATION_SWITCHES_ONCE_V1
             redditModmail.onModmailNotificationConsumed()
         }
     }

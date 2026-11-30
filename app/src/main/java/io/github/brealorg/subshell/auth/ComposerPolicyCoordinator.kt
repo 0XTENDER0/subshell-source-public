@@ -83,6 +83,7 @@ internal class ComposerPolicyCoordinator(
         if (normalizedQuery.length < 2) {
             _composerCommunitySearch.value = ComposerCommunitySearchSnapshot(
                 query = normalizedQuery,
+                accountStableId = accountStableId,
             )
             return
         }
@@ -90,12 +91,14 @@ internal class ComposerPolicyCoordinator(
             _composerCommunitySearch.value = ComposerCommunitySearchSnapshot(
                 query = normalizedQuery,
                 status = ComposerCommunitySearchStatus.UNAVAILABLE,
+                accountStableId = accountStableId,
             )
             return
         }
         _composerCommunitySearch.value = ComposerCommunitySearchSnapshot(
             query = normalizedQuery,
             status = ComposerCommunitySearchStatus.LOADING,
+            accountStableId = accountStableId,
         )
         composerCommunitySearchJob = scope.launch {
             when (
@@ -108,12 +111,14 @@ internal class ComposerPolicyCoordinator(
                         query = result.query,
                         status = ComposerCommunitySearchStatus.LOADED,
                         options = result.options,
+                        accountStableId = accountStableId,
                     )
                 AuthenticatedComposerCommunitySearchResult.AuthorizationRequired,
                 AuthenticatedComposerCommunitySearchResult.Unavailable,
                 -> _composerCommunitySearch.value = ComposerCommunitySearchSnapshot(
                     query = normalizedQuery,
                     status = ComposerCommunitySearchStatus.UNAVAILABLE,
+                    accountStableId = accountStableId,
                 )
             }
         }
@@ -127,6 +132,7 @@ internal class ComposerPolicyCoordinator(
             community = community,
             status = ComposerPolicyStatus.LOADING,
             revision = revision,
+            accountStableId = accountStableId,
         )
         composerPolicyJob = scope.launch {
             when (
@@ -140,6 +146,7 @@ internal class ComposerPolicyCoordinator(
                         status = ComposerPolicyStatus.LOADED,
                         policy = result.policy,
                         revision = revision,
+                        accountStableId = accountStableId,
                     )
                 AuthenticatedComposerPolicyResult.AuthorizationRequired,
                 AuthenticatedComposerPolicyResult.Unavailable,
@@ -147,6 +154,7 @@ internal class ComposerPolicyCoordinator(
                     community = community,
                     status = ComposerPolicyStatus.UNAVAILABLE,
                     revision = revision,
+                    accountStableId = accountStableId,
                 )
             }
         }
@@ -161,6 +169,19 @@ internal class ComposerPolicyCoordinator(
         throw cancelled
     } catch (error: Exception) {
         fallback
+    }
+
+    /**
+     * COMPOSERAUDIT01_AN_AUTHORIZATION_THAT_DID_NOT_START_ENDS_THE_CHECK_V1: the composer's
+     * Post check waits for a policy newer than the one that asked for authorization. When the
+     * authorization never started (an earlier record, the account check, a failed begin or
+     * browser), the same policy is handed out again under a new revision, so the check ends
+     * with "posting access required" instead of waiting for good.
+     */
+    fun postRequirementsAuthorizationDidNotStart() {
+        val snapshot = _composerPolicy.value
+        if (snapshot.status != ComposerPolicyStatus.LOADED) return
+        _composerPolicy.value = snapshot.copy(revision = ++composerPolicyRevision)
     }
 
     fun reloadComposerPolicyAfterCapabilityAuthorization() {

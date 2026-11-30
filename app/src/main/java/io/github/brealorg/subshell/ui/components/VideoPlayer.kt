@@ -2,6 +2,7 @@ package io.github.brealorg.subshell.ui.components
 
 import io.github.brealorg.subshell.ui.UiText
 import io.github.brealorg.subshell.R
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.graphics.Bitmap
@@ -61,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.brealorg.subshell.media.remoteMediaDiagnosticScope
@@ -565,7 +567,8 @@ fun LocalVideoPlayer(
         mutableStateOf<FullscreenVideoGestureOverlayState?>(null)
     }
     var fullscreenGestureDismissToken by remember(post.id, presentation) { mutableIntStateOf(0) }
-    var seekHint by remember(post.id, presentation) { mutableStateOf<String?>(null) }
+    // VIDEOAUDIT01_THE_SEEK_HINT_SITS_ON_THE_SIDE_THAT_WAS_TAPPED_V1: true = back (left half).
+    var seekHint by remember(post.id, presentation) { mutableStateOf<Boolean?>(null) }
     var seekHintToken by remember(post.id, presentation) { mutableIntStateOf(0) }
     LaunchedEffect(seekHintToken) {
         if (seekHint != null) {
@@ -1317,13 +1320,14 @@ fun LocalVideoPlayer(
                     .then(
                         if (tapGesturesActive) {
                             Modifier.pointerInput(post.id, doubleTapSeek, holdForDoubleSpeed, videoZoomed) {
-                                var heldForSpeed = false
+                                val holdTapGate = HoldForSpeedTapGate()
                                 detectTapGestures(
                                     onPress = {
+                                        holdTapGate.onPress()
                                         if (holdForDoubleSpeed) {
                                             val hold = fullscreenGestureScope.launch {
                                                 delay(viewConfiguration.longPressTimeoutMillis)
-                                                heldForSpeed = true
+                                                holdTapGate.onHeld()
                                                 coordinator.holdDoubleSpeed(true)
                                             }
                                             tryAwaitRelease()
@@ -1338,16 +1342,14 @@ fun LocalVideoPlayer(
                                             val deltaMs = doubleTapSeekDeltaMs(offset.x, size.width.toFloat())
                                             controlsVisible = true
                                             coordinator.seekBy(playbackOwner, post.id, deltaMs)
-                                            seekHint = if (deltaMs < 0) "−10 s" else "+10 s"
+                                            seekHint = deltaMs < 0
                                             seekHintToken += 1
                                         }
                                     } else {
                                         null
                                     },
                                     onTap = {
-                                        if (heldForSpeed) {
-                                            heldForSpeed = false
-                                        } else if (!modalVisible) {
+                                        if (holdTapGate.takeTap() && !modalVisible) {
                                             controlsVisible = !controlsVisible
                                             controlsShownByReader = controlsVisible
                                         }
@@ -1405,10 +1407,17 @@ fun LocalVideoPlayer(
             )
         }
 
-        seekHint?.let { hint ->
+        seekHint?.let { back ->
+            // VIDEOAUDIT01_THE_SEEK_HINT_SITS_ON_THE_SIDE_THAT_WAS_TAPPED_V1 (code review
+            // 2026-11-24): the side comes from the physical x (doubleTapSeekDeltaMs), so the hint
+            // is placed by the physical side too; CenterStart put "back" on the right in RTL.
+            val hint = stringResource(
+                if (back) R.string.comp_video_seek_back_hint else R.string.comp_video_seek_forward_hint,
+                (VIDEO_TIMELINE_ACCESSIBILITY_STEP_MS / 1_000L).toInt(),
+            )
             Surface(
                 modifier = Modifier
-                    .align(if (hint.startsWith("−")) Alignment.CenterStart else Alignment.CenterEnd)
+                    .align(if (back) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
                     .padding(horizontal = 48.dp),
                 shape = CircleShape,
                 color = Color.Black.copy(alpha = 0.62f),
@@ -1672,7 +1681,8 @@ fun LocalVideoPlayer(
                     }
                     val quickControls: @Composable () -> Unit = {
                         FullscreenQuickControls(
-                            speedLabel = videoSpeedButtonLabel(coordinator.playbackSpeed).takeIf { state.videoSpeedControls },
+                            // ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1: in every video, no setting.
+                            speedLabel = videoSpeedButtonLabel(coordinator.playbackSpeed),
                             showMute = coordinator.silentMediaId != post.id,
                             muted = muted,
                             onSpeed = {
@@ -1882,9 +1892,9 @@ fun LocalVideoPlayer(
                         onQuality = { playbackModal = PlaybackModal.QUALITY },
                         onAudio = { playbackModal = PlaybackModal.AUDIO },
                         onSubtitles = { playbackModal = PlaybackModal.SUBTITLES },
-                        // VIDEO07_PLAYBACK_SPEED_V1: offered only with the setting on.
-                        speedSummary = videoSpeedLabel(coordinator.playbackSpeed)
-                            .takeIf { state.videoSpeedControls },
+                        // VIDEO07_PLAYBACK_SPEED_V1, ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1:
+                        // offered in every video.
+                        speedSummary = videoSpeedLabel(coordinator.playbackSpeed, LocalResources.current),
                         onSpeed = { playbackModal = PlaybackModal.SPEED },
                         mediaActionRows = if (resolvedMediaActions != null) {
                             {
@@ -2001,6 +2011,30 @@ private const val SUBTITLE_PADDING_WITH_CONTROLS = 0.16f
 private const val SUBTITLE_PADDING_WITHOUT_CONTROLS = 0.08f
 
 /** Physical left half goes back 10 s, right half forward. */
+/**
+ * VIDEOAUDIT01_A_HOLD_SWALLOWS_ONLY_ITS_OWN_TAP_V1 (code review 2026-11-24): the release of a hold
+ * for 2x is not a tap. A hold that ended without one (a double tap, a drag taken by the swipe
+ * layer) left the mark set and swallowed the reader's next real tap; every press starts clean.
+ */
+internal class HoldForSpeedTapGate {
+    private var held = false
+
+    fun onPress() {
+        held = false
+    }
+
+    fun onHeld() {
+        held = true
+    }
+
+    /** True when this tap is the reader's; false for the release of a hold. */
+    fun takeTap(): Boolean {
+        if (!held) return true
+        held = false
+        return false
+    }
+}
+
 internal fun doubleTapSeekDeltaMs(x: Float, width: Float): Long =
     if (x < width / 2f) -VIDEO_TIMELINE_ACCESSIBILITY_STEP_MS else VIDEO_TIMELINE_ACCESSIBILITY_STEP_MS
 

@@ -160,15 +160,19 @@ class Step3ReadOnlyPollComposeTest {
     @Test
     fun aReaderWhoNeverComesBackGetsRedditLinksBackLater() {
         installBrowser()
+        io.github.brealorg.subshell.harness.ensureWorkManagerInitialized(context)
         showCard(poll, signedIn())
-        val links = redditLinkComponent(context)
 
         composeRule.onAllNodesWithText("Open on Reddit to vote").onFirst()
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(REDDIT_LINKS_OFF_MILLIS))
 
-        assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, context.packageManager.getComponentEnabledSetting(links))
+        // LINKAUDIT01_THE_LINK_BACKSTOP_SURVIVES_THE_PROCESS_V1: the backstop is work Android keeps
+        // (and runs even after a process death), no longer a Handler in memory.
+        val backstop = androidx.work.WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(REDDIT_LINKS_BACKSTOP_WORK).get().single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, backstop.state)
+        assertEquals(REDDIT_LINKS_OFF_MILLIS, backstop.initialDelayMillis)
     }
 
     @Test

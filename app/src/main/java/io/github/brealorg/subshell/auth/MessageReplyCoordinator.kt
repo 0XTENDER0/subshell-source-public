@@ -63,8 +63,6 @@ internal class MessageReplyCoordinator(
             )
             return
         }
-        if (_messageReplyUiState.value.blocksSend) return
-
         val writer = messageReplyWriter
         if (writer == null) {
             _messageReplyUiState.value = MessageReplyUiState(
@@ -183,6 +181,33 @@ internal class MessageReplyCoordinator(
                             optimisticMediaUri = current.optimisticMediaUri,
                             optimisticMediaMimeType = current.optimisticMediaMimeType,
                             sentMatrixMediaId = result.sentMatrixMediaId,
+                            sentMatrixEventId = null,
+                            completedAtEpochSeconds = dispatchedAtEpochSeconds,
+                            completionRevision = current.completionRevision + 1L,
+                        )
+                        loadRedditInbox(normalized.accountStableId, true)
+                    } else if (
+                        phase == MessageReplyPhase.OUTCOME_UNKNOWN && normalized.media != null
+                    ) {
+                        // WRITEAUDIT01_AN_UNKNOWN_MEDIA_REPLY_IS_READ_BACK_V1 (review 2026-11-23):
+                        // a message reply with a picture (no Matrix media id) whose answer was
+                        // lost kept nothing to recognise it by and never reloaded the inbox, so
+                        // the warning stayed until dismissed and the next Send could post it
+                        // twice. It is read back like a text reply: the text went with the
+                        // picture, so the conversation recognises the message by it.
+                        _messageReplyUiState.value = current.copy(
+                            phase = phase,
+                            failureKind = result.kind,
+                            message = messageReplyFailureMessage(result.kind),
+                            retryable = false,
+                            failureDetails = messageReplyFailureDetails(result),
+                            sentText = null,
+                            sentDraftText = normalized.text,
+                            sentHadMedia = true,
+                            sentMediaUri = result.sentMediaUri,
+                            optimisticMediaUri = current.optimisticMediaUri,
+                            optimisticMediaMimeType = current.optimisticMediaMimeType,
+                            sentMatrixMediaId = null,
                             sentMatrixEventId = null,
                             completedAtEpochSeconds = dispatchedAtEpochSeconds,
                             completionRevision = current.completionRevision + 1L,

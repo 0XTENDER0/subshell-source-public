@@ -7,7 +7,7 @@ class Profile01a2LiveUserPostsUiPolicyTest {
     @Test
     fun localActiveProfileUsesInlinePrivateDestinations() {
         assertEquals(
-            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading", "Following"),
             profileTabsForSession(
                 username = "root",
                 activeAccountUsername = "ROOT",
@@ -31,7 +31,7 @@ class Profile01a2LiveUserPostsUiPolicyTest {
     @Test
     fun authenticatedOwnProfileUsesInlinePrivateDestinations() {
         assertEquals(
-            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading", "Following"),
             profileTabsForSession(
                 username = "reddit_user",
                 activeAccountUsername = "REDDIT_USER",

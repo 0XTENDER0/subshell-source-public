@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.model.Post
 import io.github.brealorg.subshell.ui.ScreenMargin
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 
 internal const val COMMUNITY_HIGHLIGHTS_TEST_TAG = "community-highlights"
@@ -50,7 +51,7 @@ internal fun CommunityHighlightsRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(posts, key = Post::id) { post ->
-                val pinnedDescription = stringResource(R.string.comp_pinned_post_description, post.title, post.age)
+                val pinnedDescription = stringResource(R.string.comp_pinned_post_description, post.title, shortAge(post.age))
                 OutlinedCard(
                     onClick = { onOpen(post) },
                     modifier = Modifier
@@ -69,7 +70,7 @@ internal fun CommunityHighlightsRow(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                             Text(
-                                stringResource(R.string.comp_pinned_age, post.age),
+                                stringResource(R.string.comp_pinned_age, shortAge(post.age)),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

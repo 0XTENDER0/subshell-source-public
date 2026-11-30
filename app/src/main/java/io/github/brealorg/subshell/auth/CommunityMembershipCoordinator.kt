@@ -8,6 +8,7 @@ import io.github.brealorg.subshell.data.account.CommunityMembershipUiState
 import io.github.brealorg.subshell.data.account.NOT_CHECKED_MEMBERSHIP_MESSAGE
 import io.github.brealorg.subshell.data.account.normalizedCommunityMembershipRequest
 import io.github.brealorg.subshell.data.account.normalizeCommunityMembershipName
+import io.github.brealorg.subshell.data.account.stateFor
 import io.github.brealorg.subshell.data.auth.AuthBrowserLaunchResult
 import io.github.brealorg.subshell.data.auth.AuthCustomFeedWriteCapability
 import io.github.brealorg.subshell.data.auth.AuthCustomFeedWriteCapabilityFailureKind
@@ -40,12 +41,57 @@ internal class CommunityMembershipCoordinator(
     val uiState: StateFlow<CommunityMembershipUiState> =
         mutableUiState.asStateFlow()
 
+    // COMMUNITYAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_THE_NEXT_COMMUNITY_V1 (code review 2026-11-26):
+    // there was one state, so a join of r/b replaced r/a's lost answer (or its success) while r/a
+    // was still being read back: r/a's guard and its "Joined" went with it, and r/a could be sent
+    // again unread. Such a state is kept here, per community, until a list settles it or its read
+    // back ends, and every published state carries them in `earlier`.
+    private val unresolved = LinkedHashMap<String, CommunityMembershipUiState>()
+
+    private var shown: CommunityMembershipUiState
+        get() = mutableUiState.value
+        set(value) {
+            setAside(before = mutableUiState.value, next = value)
+            mutableUiState.value = value.copy(
+                earlier = unresolved.values.filterNot { earlier ->
+                    earlier.accountStableId == value.accountStableId &&
+                        earlier.communityName == value.communityName
+                },
+            )
+        }
+
+    /** The state of [communityName]'s latest write: the shown one or one still being read back. */
+    fun stateFor(accountStableId: String, communityName: String): CommunityMembershipUiState? =
+        shown.stateFor(accountStableId, communityName)
+
+    private fun CommunityMembershipUiState.awaitsReadBack(): Boolean =
+        phase == CommunityMembershipPhase.SUCCEEDED ||
+            (
+                phase == CommunityMembershipPhase.FAILED &&
+                    failureKind == CommunityMembershipFailureKind.OUTCOME_UNKNOWN
+            )
+
+    private fun unresolvedKey(accountStableId: String?, communityName: String?): String =
+        "${accountStableId.orEmpty()}\u0000${communityName.orEmpty().lowercase()}"
+
+    // Keeps the shown state aside when another community's state takes its place; a cleared state
+    // (no community: the shown one was settled or cancelled) sets nothing aside.
+    private fun setAside(before: CommunityMembershipUiState, next: CommunityMembershipUiState) {
+        val nextCommunity = next.communityName ?: return
+        val nextKey = unresolvedKey(next.accountStableId, nextCommunity)
+        unresolved.remove(nextKey)
+        val beforeCommunity = before.communityName ?: return
+        if (before.awaitsReadBack() && unresolvedKey(before.accountStableId, beforeCommunity) != nextKey) {
+            unresolved[unresolvedKey(before.accountStableId, beforeCommunity)] = before.copy(earlier = emptyList())
+        }
+    }
+
     suspend fun update(request: CommunityMembershipRequest) {
         val normalized = try {
             request.normalizedCommunityMembershipRequest()
         } catch (_: IllegalArgumentException) {
             pendingRequest = null
-            mutableUiState.value = failure(
+            shown = failure(
                 request = request,
                 kind = CommunityMembershipFailureKind.VALIDATION,
             )
@@ -55,7 +101,7 @@ internal class CommunityMembershipCoordinator(
         mutationMutex.withLock {
             if (activeAccountStableId()?.trim() != normalized.accountStableId) {
                 pendingRequest = null
-                mutableUiState.value = failure(
+                shown = failure(
                     request = normalized,
                     kind = CommunityMembershipFailureKind.ACCOUNT_CHANGED,
                 )
@@ -65,7 +111,7 @@ internal class CommunityMembershipCoordinator(
             val configuredWriter = writer
             if (configuredWriter == null) {
                 pendingRequest = null
-                mutableUiState.value = failure(
+                shown = failure(
                     request = normalized,
                     kind = CommunityMembershipFailureKind.CONFIGURATION,
                 )
@@ -74,7 +120,7 @@ internal class CommunityMembershipCoordinator(
 
             pendingRequest = normalized
             listDisagreed = false
-            mutableUiState.value = state(
+            shown = state(
                 phase = CommunityMembershipPhase.SENDING,
                 request = normalized,
             )
@@ -99,7 +145,7 @@ internal class CommunityMembershipCoordinator(
                     pendingRequest = null
                     val nextRevision =
                         mutableUiState.value.completionRevision + 1L
-                    mutableUiState.value = CommunityMembershipUiState(
+                    shown = CommunityMembershipUiState(
                         phase = CommunityMembershipPhase.SUCCEEDED,
                         accountStableId = result.request.accountStableId,
                         communityName = result.request.communityName,
@@ -111,7 +157,7 @@ internal class CommunityMembershipCoordinator(
 
                 AuthenticatedCommunityMembershipResult.AuthorizationRequired -> {
                     pendingRequest = normalized
-                    mutableUiState.value = state(
+                    shown = state(
                         phase = CommunityMembershipPhase.AUTHORIZATION_REQUIRED,
                         request = normalized,
                     )
@@ -119,7 +165,7 @@ internal class CommunityMembershipCoordinator(
 
                 is AuthenticatedCommunityMembershipResult.Failed -> {
                     pendingRequest = null
-                    mutableUiState.value = failure(
+                    shown = failure(
                         request = normalized,
                         kind = result.kind,
                         retryable = result.retryable,
@@ -152,7 +198,7 @@ internal class CommunityMembershipCoordinator(
             configuredCapability == null ||
             configuredClientMode == null
         ) {
-            mutableUiState.value = failure(
+            shown = failure(
                 request = request,
                 kind = CommunityMembershipFailureKind.CONFIGURATION,
             )
@@ -161,14 +207,14 @@ internal class CommunityMembershipCoordinator(
 
         if (activeAccountStableId()?.trim() != request.accountStableId) {
             pendingRequest = null
-            mutableUiState.value = failure(
+            shown = failure(
                 request = request,
                 kind = CommunityMembershipFailureKind.ACCOUNT_CHANGED,
             )
             return AuthBrowserLaunchResult.NotStarted
         }
 
-        mutableUiState.value = state(
+        shown = state(
             phase = CommunityMembershipPhase.AUTHORIZING,
             request = request,
         )
@@ -178,7 +224,7 @@ internal class CommunityMembershipCoordinator(
                 configuredCapability.beginAuthorization(
                     request.accountStableId,
                 )
-            mutableUiState.value = state(
+            shown = state(
                 phase = CommunityMembershipPhase.AWAITING_CALLBACK,
                 request = request,
             )
@@ -186,9 +232,19 @@ internal class CommunityMembershipCoordinator(
                 authorizationUrl = authorizationUrl,
                 clientMode = configuredClientMode,
             )
+        } catch (cancelled: CancellationException) {
+            // COMMUNITYAUDIT01_A_CANCELLED_MEMBERSHIP_AUTHORIZATION_START_IS_RETHROWN_V1 (code review
+            // 2026-11-26): the activity that started it went away (a rotation); the change waits
+            // for Authorize again instead of failing, as MODAUDIT01 does for the moderator flows.
+            configuredCapability.cancelPendingAuthorization()
+            shown = state(
+                phase = CommunityMembershipPhase.AUTHORIZATION_REQUIRED,
+                request = request,
+            )
+            throw cancelled
         } catch (_: Exception) {
             configuredCapability.cancelPendingAuthorization()
-            mutableUiState.value = failure(
+            shown = failure(
                 request = request,
                 kind = CommunityMembershipFailureKind.AUTHORIZATION,
                 retryable = true,
@@ -200,7 +256,7 @@ internal class CommunityMembershipCoordinator(
     fun browserLaunchFailed() {
         val request = pendingRequest ?: return
         capability?.cancelPendingAuthorization()
-        mutableUiState.value = failure(
+        shown = failure(
             request = request,
             kind = CommunityMembershipFailureKind.BROWSER_LAUNCH,
             retryable = true,
@@ -226,7 +282,7 @@ internal class CommunityMembershipCoordinator(
 
         if (configuredCapability == null) {
             pendingRequest = null
-            mutableUiState.value = if (request == null) {
+            shown = if (request == null) {
                 CommunityMembershipUiState(
                     completionRevision =
                         mutableUiState.value.completionRevision,
@@ -243,7 +299,7 @@ internal class CommunityMembershipCoordinator(
         if (!configuredCapability.hasStoredCallback()) {
             configuredCapability.cancelPendingAuthorization()
             pendingRequest = null
-            mutableUiState.value = if (request == null) {
+            shown = if (request == null) {
                 CommunityMembershipUiState(
                     completionRevision =
                         mutableUiState.value.completionRevision,
@@ -284,33 +340,56 @@ internal class CommunityMembershipCoordinator(
         val account = accountStableId.trim()
         if (account.isEmpty()) return
 
+        // COMMUNITYAUDIT01_AN_UNKNOWN_OUTCOME_SURVIVES_THE_NEXT_COMMUNITY_V1: the list settles the
+        // earlier writes of the account too.
+        val earlierKeys = unresolved.filterValues { earlier -> earlier.accountStableId == account }.keys.toList()
+        earlierKeys.forEach { key ->
+            when (val read = unresolved.getValue(key).readAgainst(joinedCommunityNames)) {
+                ListRead.Agrees -> unresolved.remove(key)
+                is ListRead.Disagrees -> unresolved[key] = read.state
+                ListRead.NotSettled -> Unit
+            }
+        }
+
         val current = mutableUiState.value
-        val target = current.communityName ?: return
-        val action = current.action ?: return
+        if (current.accountStableId != account) {
+            if (earlierKeys.isNotEmpty()) shown = current
+            return
+        }
+        when (val read = current.readAgainst(joinedCommunityNames)) {
+            ListRead.Agrees -> resetUiState()
+            is ListRead.Disagrees -> shown = read.state
+            ListRead.NotSettled -> if (earlierKeys.isNotEmpty()) shown = current
+        }
+    }
+
+    private sealed interface ListRead {
+        data object Agrees : ListRead
+        data object NotSettled : ListRead
+        data class Disagrees(val state: CommunityMembershipUiState) : ListRead
+    }
+
+    private fun CommunityMembershipUiState.readAgainst(joinedCommunityNames: Set<String>): ListRead {
+        val target = communityName ?: return ListRead.NotSettled
+        val action = action ?: return ListRead.NotSettled
 
         val reconciliable =
-            current.phase == CommunityMembershipPhase.SUCCEEDED ||
+            phase == CommunityMembershipPhase.SUCCEEDED ||
                 (
-                    current.phase == CommunityMembershipPhase.FAILED &&
+                    phase == CommunityMembershipPhase.FAILED &&
                         (
-                            current.failureKind ==
+                            failureKind ==
                                 CommunityMembershipFailureKind.OUTCOME_UNKNOWN ||
-                                current.failureKind ==
+                                failureKind ==
                                 CommunityMembershipFailureKind.NOT_CONFIRMED
                         )
                 )
-
-        if (
-            !reconciliable ||
-            current.accountStableId != account
-        ) {
-            return
-        }
+        if (!reconciliable) return ListRead.NotSettled
 
         val normalizedTarget =
             runCatching {
                 normalizeCommunityMembershipName(target)
-            }.getOrNull() ?: return
+            }.getOrNull() ?: return ListRead.NotSettled
 
         val authoritativeJoined =
             joinedCommunityNames.any { candidate ->
@@ -322,17 +401,15 @@ internal class CommunityMembershipCoordinator(
         val expectedJoined =
             action == CommunityMembershipAction.JOIN
 
-        if (authoritativeJoined == expectedJoined) {
-            resetUiState()
-            return
-        }
+        if (authoritativeJoined == expectedJoined) return ListRead.Agrees
         listDisagreed = true
 
         // ISSUE43_UNCONFIRMED_MEMBERSHIP_STAYS_PENDING_V1: a list that still
         // disagrees leaves an unknown outcome in place; only a confirming
         // list or reconciliationExhausted() ends it.
-        if (current.phase == CommunityMembershipPhase.SUCCEEDED) {
-            mutableUiState.value = current.copy(
+        if (phase != CommunityMembershipPhase.SUCCEEDED) return ListRead.NotSettled
+        return ListRead.Disagrees(
+            copy(
                 phase = CommunityMembershipPhase.FAILED,
                 failureKind =
                     CommunityMembershipFailureKind.OUTCOME_UNKNOWN,
@@ -341,8 +418,8 @@ internal class CommunityMembershipCoordinator(
                 message =
                     "Reddit has not confirmed the membership change yet. " +
                         "subshell is still checking.",
-            )
-        }
+            ),
+        )
     }
 
     /**
@@ -352,6 +429,11 @@ internal class CommunityMembershipCoordinator(
      * agrees still clears the state.
      */
     fun reconciliationExhausted(request: CommunityMembershipRequest) {
+        // An earlier write's read back ended: it stops blocking (its message went with the next write).
+        if (unresolved.remove(unresolvedKey(request.accountStableId.trim(), request.communityName)) != null) {
+            shown = mutableUiState.value
+            return
+        }
         val current = mutableUiState.value
         if (
             !current.matches(request.accountStableId, request.communityName) ||
@@ -360,7 +442,7 @@ internal class CommunityMembershipCoordinator(
         ) {
             return
         }
-        mutableUiState.value = current.copy(
+        shown = current.copy(
             failureKind = CommunityMembershipFailureKind.NOT_CONFIRMED,
             failureRetryable = false,
             failureStatusCode = null,
@@ -374,7 +456,7 @@ internal class CommunityMembershipCoordinator(
         val request = pendingRequest
 
         if (request != null) {
-            mutableUiState.value = state(
+            shown = state(
                 phase = CommunityMembershipPhase.AUTHORIZING,
                 request = request,
             )
@@ -396,7 +478,7 @@ internal class CommunityMembershipCoordinator(
                     activeAccountStableId()?.trim() != request.accountStableId
                 ) {
                     pendingRequest = null
-                    mutableUiState.value = failure(
+                    shown = failure(
                         request = request,
                         kind =
                             CommunityMembershipFailureKind.ACCOUNT_CHANGED,
@@ -404,7 +486,7 @@ internal class CommunityMembershipCoordinator(
                     return
                 }
 
-                mutableUiState.value = state(
+                shown = state(
                     phase = CommunityMembershipPhase.IDLE,
                     request = request,
                 )
@@ -419,7 +501,7 @@ internal class CommunityMembershipCoordinator(
                 }
 
                 pendingRequest = null
-                mutableUiState.value = failure(
+                shown = failure(
                     request = request,
                     kind = result.kind.toCommunityMembershipFailureKind(),
                     retryable = result.retryable,
@@ -468,7 +550,7 @@ internal class CommunityMembershipCoordinator(
         )
 
     private fun resetUiState() {
-        mutableUiState.value = CommunityMembershipUiState(
+        shown = CommunityMembershipUiState(
             completionRevision =
                 mutableUiState.value.completionRevision,
         )

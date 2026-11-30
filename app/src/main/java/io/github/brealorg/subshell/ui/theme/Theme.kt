@@ -146,6 +146,7 @@ data class SubshellThemeSettings(
     val pureBlack: Boolean = false,
     val textScale: Float = 1f,
     val uiScale: Float = 1f,
+    val palette: ThemePalette = ThemePalette(),
 )
 
 // M3221_SURFACE_LEVELS_ARE_COLOUR_ROLES_V1 (#221): a level is chosen with the
@@ -162,6 +163,8 @@ fun SubshellTheme(
     pureBlack: Boolean = false,
     textScale: Float = 1f,
     uiScale: Float = 1f,
+    // ISSUE317: the colour, style and contrast used while wallpaper colours are off.
+    palette: ThemePalette = ThemePalette(),
     codeFontFamily: FontFamily = FontFamily.Monospace,
     manageSystemBarContrast: Boolean = true,
     reduceMotion: Boolean = false,
@@ -177,8 +180,12 @@ fun SubshellTheme(
     val colors = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
-        dark -> DarkColors
-        else -> LightColors
+        else -> {
+            // ISSUE317_CONTRAST_FOLLOWS_THE_SYSTEM_V1: wallpaper colours take Android's
+            // contrast from the system palette itself; a basic colour is made at it.
+            val contrastLevel = palette.contrast.levelWith(rememberSystemContrastLevel())
+            remember(palette, dark, contrastLevel) { basicColourScheme(palette, dark, contrastLevel) }
+        }
     }.let { scheme -> if (dark && pureBlack) pureBlackColorScheme(scheme) else scheme }
 
     if (manageSystemBarContrast && !view.isInEditMode) {

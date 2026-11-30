@@ -83,6 +83,12 @@ internal class InboxCoordinator(
     // read or an append runs is kept and runs when that work ends.
     private val pendingForcedReloadAccounts = linkedSetOf<String>()
 
+    // INBOXAUDIT01_PAGING_ASKED_FOR_DURING_A_READ_MARK_RUNS_AFTER_IT_V1 (code review 2026-11-24): a
+    // next page or a return refresh asked for while a read mark runs was dropped; the screen asks
+    // only once (its cursor did not change), so paging stopped. Kept and run when the mark ends.
+    private val pendingRefreshAccounts = linkedSetOf<String>()
+    private val pendingAppendAccounts = linkedSetOf<String>()
+
     val redditInboxUiState: StateFlow<RedditInboxUiState> =
         _redditInboxUiState.asStateFlow()
 
@@ -144,6 +150,7 @@ internal class InboxCoordinator(
      * cancelled or never completed leaves the inbox asking for permission.
      */
     fun failPendingInboxAuthorization() {
+        if (!pendingAuthorizationOwnsTheScreen()) return
         _redditInboxUiState.value =
             _redditInboxUiState.value.copy(
                 authorizing = false,
@@ -158,6 +165,7 @@ internal class InboxCoordinator(
      * inbox asks for permission again, with no failure to report.
      */
     fun cancelPendingInboxAuthorization() {
+        if (!pendingAuthorizationOwnsTheScreen()) return
         _redditInboxUiState.value =
             _redditInboxUiState.value.copy(
                 authorizing = false,
@@ -179,13 +187,20 @@ internal class InboxCoordinator(
         // account are dropped when this account's inbox loads.
         deferredReadItemIds.retainAll { (deferredAccount, _) -> deferredAccount == account }
         pendingForcedReloadAccounts.retainAll { it == account }
+        pendingRefreshAccounts.retainAll { it == account }
+        pendingAppendAccounts.retainAll { it == account }
         val current = _redditInboxUiState.value
         if (
             current.matches(account) &&
             (current.loading || current.appending || current.authorizing || current.readMutationInProgress)
         ) {
-            if (forceRefresh && (current.appending || current.readMutationInProgress)) {
+            // INBOXAUDIT01_A_FORCED_RELOAD_DURING_A_LOAD_RUNS_AFTER_IT_V1 (code review 2026-11-24): a
+            // reply or a new chat asks for a forced reload; the load already running may have read
+            // Reddit before the reply existed, so the reload waits for it instead of being dropped.
+            if (forceRefresh && !current.authorizing) {
                 pendingForcedReloadAccounts += account
+            } else if (current.readMutationInProgress && !current.loading && !current.appending) {
+                pendingRefreshAccounts += account
             }
             return
         }
@@ -234,7 +249,7 @@ internal class InboxCoordinator(
                     is AuthenticatedRedditInboxResult.Loaded -> {
                         _redditInboxUiState.value = _redditInboxUiState.value.copy(
                             items = cached.snapshot.items,
-                            locallySeenIds = cached.snapshot.locallySeenIds,
+                            locallySeenIds = cached.snapshot.locallySeenIds + deferredSeen(account),
                             nextCursor = cached.snapshot.nextCursor,
                             fromCache = true,
                             loaded = true,
@@ -274,7 +289,7 @@ internal class InboxCoordinator(
                     )
                     _redditInboxUiState.value.copy(
                         items = refreshed.snapshot.items,
-                        locallySeenIds = refreshed.snapshot.locallySeenIds,
+                        locallySeenIds = refreshed.snapshot.locallySeenIds + deferredSeen(account),
                         nextCursor = refreshed.snapshot.nextCursor,
                         loading = false,
                         fromCache = false,
@@ -328,9 +343,12 @@ internal class InboxCoordinator(
             !current.matches(account) ||
             current.loading ||
             current.appending ||
-            current.authorizing ||
-            current.readMutationInProgress
+            current.authorizing
         ) {
+            return
+        }
+        if (current.readMutationInProgress) {
+            pendingAppendAccounts += account
             return
         }
         val loader = redditInboxLoader ?: return
@@ -397,10 +415,23 @@ internal class InboxCoordinator(
     fun keepBackgroundSyncScheduled(account: String) = backgroundSyncKeeper.keep(account)
 
     private fun runPendingForcedReload(account: String) {
-        if (pendingForcedReloadAccounts.remove(account)) {
-            loadRedditInbox(account, forceRefresh = true)
+        when {
+            pendingForcedReloadAccounts.remove(account) -> {
+                pendingRefreshAccounts.remove(account)
+                loadRedditInbox(account, forceRefresh = true)
+            }
+            pendingRefreshAccounts.remove(account) -> loadRedditInbox(account, forceRefresh = false)
+            pendingAppendAccounts.remove(account) -> appendRedditInbox(account)
         }
     }
+
+    // INBOXAUDIT01_AN_ITEM_OPENED_DURING_THE_STORED_STEP_STAYS_SEEN_V1 (code review 2026-11-24): an
+    // item opened while a load runs is seen at once and its read mark waits; the stored or fresh
+    // snapshot that load brings does not know it yet and made it unread again.
+    private fun deferredSeen(account: String): Set<String> =
+        deferredReadItemIds
+            .filter { (deferredAccount, _) -> deferredAccount == account }
+            .mapTo(linkedSetOf()) { (_, itemId) -> itemId }
 
     // INBOX01_READ_DURING_LOAD_IS_DEFERRED_V1: an item opened while the inbox
     // loads or appends is sent once that finishes, if it is still unread.
@@ -581,6 +612,20 @@ internal class InboxCoordinator(
         }
     }
 
+    /**
+     * ACCOUNTAUDIT01_AN_INBOX_AUTHORIZATION_ANSWERS_ONLY_ITS_ACCOUNT_V1 (review 2026-11-23): the
+     * account the browser authorization was started for. Its answer (granted, failed, cancelled)
+     * marked whichever inbox was on screen, so after a switch it told the other account that it
+     * needed permission. Read once per answer.
+     */
+    private var authorizationAccountId: String? = null
+
+    private fun pendingAuthorizationOwnsTheScreen(): Boolean {
+        val owner = authorizationAccountId.also { authorizationAccountId = null } ?: return true
+        val shown = _redditInboxUiState.value.accountStableId ?: return true
+        return shown == owner
+    }
+
     suspend fun beginInboxAuthorization(accountStableId: String): AuthBrowserLaunchResult {
         val account = accountStableId.trim()
         val capability = inboxReadCapability
@@ -609,6 +654,7 @@ internal class InboxCoordinator(
             authorizationRequired = true,
             contentRevision = current?.contentRevision ?: 0L,
         )
+        authorizationAccountId = account
         return try {
             // MOD01A221_ACCOUNT_PINNED_INBOX_AUTH_LAUNCH_V1
             AuthBrowserLaunchResult.Ready(
@@ -630,6 +676,7 @@ internal class InboxCoordinator(
 
     fun inboxAuthorizationBrowserLaunchFailed() {
         inboxReadCapability?.cancelPendingAuthorization()
+        if (!pendingAuthorizationOwnsTheScreen()) return
         _redditInboxUiState.value = _redditInboxUiState.value.copy(
             authorizing = false,
             authorizationRequired = true,
@@ -641,6 +688,12 @@ internal class InboxCoordinator(
     suspend fun completeInboxAuthorization(
         capability: AuthInboxReadCapability,
     ) {
+        if (!pendingAuthorizationOwnsTheScreen()) {
+            // Another account's inbox is on screen: the grant is still stored for the account
+            // that asked (its inbox reads with it next time); this screen is left alone.
+            capability.completePendingAuthorization()
+            return
+        }
         val expectedAccountId = _redditInboxUiState.value.accountStableId
             ?: accountSessionDirectory?.snapshot()?.activeAccountId
         _redditInboxUiState.value = _redditInboxUiState.value.copy(

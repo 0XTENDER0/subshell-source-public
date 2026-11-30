@@ -83,7 +83,6 @@ class SettingsStateCharacterisationTest {
         Setter("updateLoopVideos", listOf(true, false), { s, v -> s.updateLoopVideos(v as Boolean) }, { it.loopVideos }, { v -> SubshellSettings.LOOP_VIDEOS to v.toString() }),
         Setter("updateWifiVideoQuality", VideoQuality.entries, { s, v -> s.updateWifiVideoQuality(v as VideoQuality) }, { it.wifiVideoQuality }, { v -> SubshellSettings.VIDEO_QUALITY_WIFI to (v as VideoQuality).name }),
         Setter("updateMobileVideoQuality", VideoQuality.entries, { s, v -> s.updateMobileVideoQuality(v as VideoQuality) }, { it.mobileVideoQuality }, { v -> SubshellSettings.VIDEO_QUALITY_MOBILE to (v as VideoQuality).name }),
-        Setter("updateVideoSpeedControls", listOf(true, false), { s, v -> s.updateVideoSpeedControls(v as Boolean) }, { it.videoSpeedControls }, { v -> SubshellSettings.VIDEO_SPEED_CONTROLS to v.toString() }),
         Setter("updateVideoDoubleTapSeek", listOf(true, false), { s, v -> s.updateVideoDoubleTapSeek(v as Boolean) }, { it.videoDoubleTapSeek }, { v -> SubshellSettings.VIDEO_DOUBLE_TAP_SEEK to v.toString() }),
         Setter("updateVideoHoldForDoubleSpeed", listOf(true, false), { s, v -> s.updateVideoHoldForDoubleSpeed(v as Boolean) }, { it.videoHoldForDoubleSpeed }, { v -> SubshellSettings.VIDEO_HOLD_FOR_DOUBLE_SPEED to v.toString() }),
         Setter("updateVideoPinchToZoom", listOf(true, false), { s, v -> s.updateVideoPinchToZoom(v as Boolean) }, { it.videoPinchToZoom }, { v -> SubshellSettings.VIDEO_PINCH_TO_ZOOM to v.toString() }),
@@ -97,13 +96,12 @@ class SettingsStateCharacterisationTest {
         Setter("updateLandscapeVideoGesturesEnabled", listOf(true, false), { s, v -> s.updateLandscapeVideoGesturesEnabled(v as Boolean) }, { it.landscapeVideoGesturesEnabled }, { v -> SubshellSettings.LANDSCAPE_VIDEO_GESTURES_ENABLED to v.toString() }),
         Setter("updateLandscapeBrightnessGestureEnabled", listOf(true, false), { s, v -> s.updateLandscapeBrightnessGestureEnabled(v as Boolean) }, { it.landscapeBrightnessGestureEnabled }, { v -> SubshellSettings.LANDSCAPE_BRIGHTNESS_GESTURE_ENABLED to v.toString() }),
         Setter("updateLandscapeVolumeGestureEnabled", listOf(true, false), { s, v -> s.updateLandscapeVolumeGestureEnabled(v as Boolean) }, { it.landscapeVolumeGestureEnabled }, { v -> SubshellSettings.LANDSCAPE_VOLUME_GESTURE_ENABLED to v.toString() }),
-        Setter("updateReduceMotion", listOf(true, false), { s, v -> s.updateReduceMotion(v as Boolean) }, { it.reduceMotion }, { v -> "reduce_motion" to v.toString() }),
         Setter("updateFeedPreviewState", FeedPreviewState.entries, { s, v -> s.updateFeedPreviewState(v as FeedPreviewState) }, { it.feedPreviewState }, { v -> SubshellSettings.FEED_PREVIEW_STATE to (v as FeedPreviewState).name }),
     )
 
     @Test
     fun everySetterUpdatesItsFieldAndPersistsExactlyOnePreferenceWithTheExpectedKeyAndValue() {
-        assertEquals(73, setters.size)
+        assertEquals(62, setters.size) // #311: the playback speed setter is gone; APPEARANCE01: reduce motion too
         setters.forEach { setter ->
             val writes = mutableListOf<Pair<String, String>>()
             val state = state(writes)
@@ -172,7 +170,7 @@ class SettingsStateCharacterisationTest {
             initialInteractionSideConfigured = true,
             initialInteractionSide = InteractionSide.LEFT,
             initialVideoTimelineSize = VideoTimelineSize.entries.last(),
-            initialReduceMotion = true,
+            initialSystemRemovesAnimations = true,
             initialFeedPreviewState = FeedPreviewState.entries.last(),
         )
         assertEquals(ThemeMode.entries.last(), state.themeMode)
@@ -180,7 +178,7 @@ class SettingsStateCharacterisationTest {
         assertEquals(InteractionSide.LEFT, state.interactionSide)
         assertFalse(state.commentActionOnboardingVisible)
         assertEquals(VideoTimelineSize.entries.last(), state.videoTimelineSize)
-        assertTrue(state.reduceMotion)
+        assertTrue(state.motionReduced)
         assertEquals(FeedPreviewState.entries.last(), state.feedPreviewState)
         assertEquals("", state.settingsQuery)
     }

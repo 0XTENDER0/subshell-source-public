@@ -62,7 +62,10 @@ class SettingsBackupStore(
                     return@mapNotNull cached.snapshot
                 }
                 val snapshot = runCatching {
-                    SettingsSnapshotCodec.decode(file.readText(), nowEpochMillis = nowEpochMillis)
+                    // BACKUP10_A_STORED_BACKUP_READS_THE_SAME_EVERY_TIME_V1: decoded as the folder decodes it
+                    // (expired mutes kept), so an expiring mute does not make it look changed and
+                    // re-uploaded; a restore still drops expired mutes (requireSnapshot).
+                    SettingsSnapshotCodec.decode(file.readText())
                 }.getOrNull()
                 decodedFiles[file.name] = DecodedFile(length, lastModified, nowEpochMillis, snapshot)
                 snapshot
@@ -86,6 +89,36 @@ class SettingsBackupStore(
     ): SettingsSnapshot = createSnapshot(
         name = validateSnapshotName(name),
         kind = SnapshotKind.MANUAL,
+        settings = settings,
+        joinedCommunityIdsByAccount = joinedCommunityIdsByAccount,
+        favoriteCommunityNamesByAccount = favoriteCommunityNamesByAccount,
+        favoriteCustomFeedPathsByAccount = favoriteCustomFeedPathsByAccount,
+        hiddenCommunityNamesByAccount = hiddenCommunityNamesByAccount,
+        communityMutesByAccount = communityMutesByAccount,
+        postComposerDraftsByAccount = postComposerDraftsByAccount,
+        moderatorSavedResponses = moderatorSavedResponses,
+        userTagsByAccount = userTagsByAccount,
+        savedSearchesByAccount = savedSearchesByAccount,
+        watchedCommunityNamesByAccount = watchedCommunityNamesByAccount,
+    )
+
+    /** SYNC01: what this device had before a sync changed it, so it can be undone like a restore. */
+    fun saveSafetySnapshot(
+        name: String,
+        settings: SubshellSettings,
+        joinedCommunityIdsByAccount: Map<String, Set<String>>?,
+        favoriteCommunityNamesByAccount: Map<String, Set<String>>?,
+        favoriteCustomFeedPathsByAccount: Map<String, Set<String>>?,
+        hiddenCommunityNamesByAccount: Map<String, Set<String>>?,
+        communityMutesByAccount: Map<String, List<PortableCommunityMute>>?,
+        postComposerDraftsByAccount: Map<String, List<PortablePostComposerDraft>>?,
+        moderatorSavedResponses: List<PortableModeratorSavedResponse>?,
+        userTagsByAccount: Map<String, Map<String, PortableUserTag>>?,
+        savedSearchesByAccount: Map<String, List<SavedSearch>>?,
+        watchedCommunityNamesByAccount: Map<String, Set<String>>?,
+    ): SettingsSnapshot = createSnapshot(
+        name = name,
+        kind = SnapshotKind.SAFETY,
         settings = settings,
         joinedCommunityIdsByAccount = joinedCommunityIdsByAccount,
         favoriteCommunityNamesByAccount = favoriteCommunityNamesByAccount,
@@ -166,7 +199,11 @@ class SettingsBackupStore(
         )
     }
 
-    fun importSnapshot(json: String): SettingsSnapshot {
+    /**
+     * BACKUP10_AN_IMPORT_KEEPS_THE_PRIVACY_SWITCHES_V1: a module this device keeps off backups
+     * ([kept] says false) is left out of the imported copy, which reaches the shared folder.
+     */
+    fun importSnapshot(json: String, kept: (PrivacyModule) -> Boolean = { true }): SettingsSnapshot {
         require(json.length <= MAX_IMPORT_CHARACTERS) { "Backup file is too large" }
         val imported = SettingsSnapshotCodec.decode(json, nowEpochMillis = now())
         return createSnapshot(
@@ -176,11 +213,11 @@ class SettingsBackupStore(
             joinedCommunityIdsByAccount = imported.joinedCommunityIdsByAccount,
             favoriteCommunityNamesByAccount = imported.favoriteCommunityNamesByAccount,
             favoriteCustomFeedPathsByAccount = imported.favoriteCustomFeedPathsByAccount,
-            hiddenCommunityNamesByAccount = imported.hiddenCommunityNamesByAccount,
-            communityMutesByAccount = imported.communityMutesByAccount,
-            postComposerDraftsByAccount = imported.postComposerDraftsByAccount,
-            moderatorSavedResponses = imported.moderatorSavedResponses,
-            userTagsByAccount = imported.userTagsByAccount,
+            hiddenCommunityNamesByAccount = imported.hiddenCommunityNamesByAccount.takeIf { kept(PrivacyModule.HIDDEN_COMMUNITIES) },
+            communityMutesByAccount = imported.communityMutesByAccount.takeIf { kept(PrivacyModule.COMMUNITY_MUTES) },
+            postComposerDraftsByAccount = imported.postComposerDraftsByAccount.takeIf { kept(PrivacyModule.POST_DRAFTS) },
+            moderatorSavedResponses = imported.moderatorSavedResponses.takeIf { kept(PrivacyModule.MODERATOR_RESPONSES) },
+            userTagsByAccount = imported.userTagsByAccount.takeIf { kept(PrivacyModule.USER_TAGS) },
             savedSearchesByAccount = imported.savedSearchesByAccount,
             watchedCommunityNamesByAccount = imported.watchedCommunityNamesByAccount,
             sourceAppVersion = imported.appVersion,
@@ -308,6 +345,10 @@ class SettingsBackupStore(
             userTagsByAccount = currentUserTagsByAccount,
             savedSearchesByAccount = currentSavedSearchesByAccount,
             watchedCommunityNamesByAccount = currentWatchedCommunityNamesByAccount,
+            // BACKUP10_A_RESTORE_NEVER_PRUNES_ITS_OWN_BACKUP_V1: the safety backup's pruning used to
+            // delete the backup being restored (the oldest safety backup at the limit) before the
+            // restore was written.
+            keep = setOf(target.id),
         )
         return target
     }
@@ -316,8 +357,8 @@ class SettingsBackupStore(
         retentionPolicy = policy
     }
 
-    fun pruneHistory(): Int {
-        val ids = snapshotIdsToPrune(listSnapshots(), retentionPolicy, ownDeviceId = deviceId, nowEpochMillis = now())
+    fun pruneHistory(keep: Set<String> = emptySet()): Int {
+        val ids = snapshotIdsToPrune(listSnapshots(), retentionPolicy, ownDeviceId = deviceId, nowEpochMillis = now()) - keep
         if (ids.isNotEmpty()) mergeTombstones(ids.associateWith { now() })
         ids.forEach { id ->
             val file = snapshotFile(id)
@@ -346,6 +387,7 @@ class SettingsBackupStore(
         sourceDeviceId: String = deviceId,
         settingsKeysIncluded: Set<String> = SubshellSettings.storageKeys,
         unreadSettings: Map<String, String> = emptyMap(),
+        keep: Set<String> = emptySet(),
     ): SettingsSnapshot {
         val snapshot = SettingsSnapshot(
             id = UUID.randomUUID().toString(),
@@ -380,7 +422,7 @@ class SettingsBackupStore(
             unreadSettings = unreadSettings,
         )
         writeSnapshot(snapshot)
-        pruneHistory()
+        pruneHistory(keep = keep)
         return snapshot
     }
 
@@ -398,10 +440,22 @@ class SettingsBackupStore(
     private fun writeSnapshot(snapshot: SettingsSnapshot) {
         check(directory.exists() || directory.mkdirs()) { "Could not create backup storage" }
         val target = snapshotFile(snapshot.id)
+        val encoded = SettingsSnapshotCodec.encode(snapshot)
+        // BACKUP10_A_BACKUP_KEEPS_EVERY_ITEM_V1: nothing is cut to fit; a backup larger than a
+        // reader takes is refused with its reason, never written to be unreadable later.
+        if (encoded.length > BACKUP_IMPORT_MAX_CHARACTERS) {
+            throw BackupFailureException(
+                io.github.brealorg.subshell.data.error.FailureDetails(
+                    retryable = false,
+                    localKind = io.github.brealorg.subshell.data.error.LocalFailureKind.STORAGE,
+                    providerCode = io.github.brealorg.subshell.data.error.SafeFailureText.fromUntrusted("BACKUP_TOO_LARGE"),
+                ),
+            )
+        }
         val temporary = File(directory, "${snapshot.id}.tmp")
         try {
             temporary.outputStream().bufferedWriter().use { writer ->
-                writer.write(SettingsSnapshotCodec.encode(snapshot))
+                writer.write(encoded)
             }
             try {
                 Files.move(
@@ -1159,3 +1213,6 @@ internal val SNAPSHOT_ID_PATTERN = Regex("[a-zA-Z0-9-]{1,80}")
 // Not a .json file, so listSnapshots never reads it as a backup.
 private const val DECODED_SNAPSHOT_REUSE_MILLIS = 60_000L
 private const val BACKUP_TOMBSTONE_FILE_NAME = "deleted-snapshots.tombstones"
+
+/** BACKUP10: the backup modules that have a privacy switch. */
+enum class PrivacyModule { HIDDEN_COMMUNITIES, COMMUNITY_MUTES, POST_DRAFTS, MODERATOR_RESPONSES, USER_TAGS }

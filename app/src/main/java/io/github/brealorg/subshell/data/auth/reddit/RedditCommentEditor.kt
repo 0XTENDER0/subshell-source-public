@@ -123,7 +123,12 @@ internal class ConfiguredRedditCommentEditor(
                     AuthenticatedCommentEditResult.Edited(
                         accountStableId = normalized.accountStableId,
                         commentFullname = normalized.commentFullname,
-                        text = normalized.text,
+                        // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1 (review 2026-11-23):
+                        // Reddit's answer carries no body; what it stored can differ from what
+                        // was sent (its own normalisation, a picture still processing). The
+                        // comment is read once and shown as stored; the sent text if unreadable.
+                        text = (dataSource.readBack(normalized.commentFullname) as? RedditCommentEditReadback.Body)
+                            ?.text ?: normalized.text,
                         metadata = result.metadata,
                     )
 
@@ -277,7 +282,8 @@ internal class ConfiguredRedditCommentEditor(
                 return AuthenticatedCommentEditResult.Edited(
                     accountStableId = normalized.accountStableId,
                     commentFullname = normalized.commentFullname,
-                    text = normalized.text,
+                    // WRITEAUDIT01_A_SAVED_EDIT_SHOWS_WHAT_REDDIT_STORED_V1
+                    text = readBack.text,
                     metadata = readBack.metadata,
                 )
             }

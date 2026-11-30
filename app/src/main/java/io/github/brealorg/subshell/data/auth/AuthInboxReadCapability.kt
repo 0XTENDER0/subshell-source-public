@@ -138,8 +138,7 @@ internal class ConfiguredAuthInboxReadCapability(
             runCatching { store.session(pinnedAccountId) }.getOrNull()
         } ?: return false
         return session.identity != null &&
-            session.clientMode == configuration.clientMode &&
-            constantTimeEquals(session.clientIdFingerprint, configuration.clientIdFingerprint) &&
+            session.belongsTo(configuration) &&
             session.tokens.grants(configuration.scopes)
     }
 }

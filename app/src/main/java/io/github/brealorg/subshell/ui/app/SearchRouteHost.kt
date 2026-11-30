@@ -65,6 +65,7 @@ internal fun SearchRouteHost(
                             redditCommunityDiscoveryState,
                         onLoadRedditCommunityDiscovery =
                             onLoadRedditCommunityDiscovery,
+                        onSuggestPeople = redditCommunity.onSuggestPeople,
                         onRefreshRedditFeed = onRefreshRedditFeed,
                         onRefreshRedditSearch = onRefreshRedditSearch,
                         onAppendRedditSearch = onAppendRedditSearch,
@@ -83,8 +84,8 @@ internal fun SearchRouteHost(
                             // (OCB-121): Communities and People results are not posts.
                             text = when {
                                 state.searchSubmittedQuery.isBlank() -> stringResource(R.string.all_search_for_a_post)
-                                state.searchScope == SearchScope.COMMUNITIES -> "Select a community"
-                                state.searchScope == SearchScope.USERS -> "Select a person"
+                                state.searchScope == SearchScope.COMMUNITIES -> stringResource(R.string.search_select_a_community)
+                                state.searchScope == SearchScope.USERS -> stringResource(R.string.search_select_a_person)
                                 else -> stringResource(R.string.all_select_a_post)
                             },
                             style = MaterialTheme.typography.titleMedium,
@@ -109,6 +110,7 @@ internal fun SearchRouteHost(
                         redditCommunityDiscoveryState,
                     onLoadRedditCommunityDiscovery =
                         onLoadRedditCommunityDiscovery,
+                    onSuggestPeople = redditCommunity.onSuggestPeople,
                     onRefreshRedditFeed = onRefreshRedditFeed,
                     onRefreshRedditSearch = onRefreshRedditSearch,
                     onAppendRedditSearch = onAppendRedditSearch,

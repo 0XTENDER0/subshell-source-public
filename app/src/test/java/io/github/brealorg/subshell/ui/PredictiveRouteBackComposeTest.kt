@@ -52,9 +52,15 @@ class PredictiveRouteBackComposeTest {
             initialAccountSessions = listOf(account),
             initialActiveAccountId = account.stableId,
             initialInteractionSideConfigured = true,
-            initialReduceMotion = reduceMotion,
+            initialSystemRemovesAnimations = reduceMotion,
         )
         val context = ApplicationProvider.getApplicationContext<Application>()
+        // APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1: reduced motion is Android's Remove animations.
+        android.provider.Settings.Global.putFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            if (reduceMotion) 0f else 1f,
+        )
         ensureWorkManagerInitialized(context)
         lateinit var dispatcher: OnBackPressedDispatcher
         composeRule.setContent {

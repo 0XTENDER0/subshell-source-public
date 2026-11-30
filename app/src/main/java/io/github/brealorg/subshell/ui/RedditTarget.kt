@@ -89,6 +89,21 @@ internal sealed interface RedditTarget {
     ) : RedditTarget
 }
 
+/**
+ * LINKAUDIT01_A_LINK_FROM_RECENTS_IS_NOT_REPLAYED_V1 (code review 2026-11-24): a Reddit link that
+ * started Subshell's task stays its root intent; a relaunch from Recents (after the activity
+ * finished) carried it again and reopened the old post. Shares and shortcuts already refuse such
+ * a replay (OCB-572).
+ */
+internal fun takeRedditViewIntentLaunch(
+    candidate: android.content.Intent?,
+    requestId: Long,
+): RedditIntentLaunch? {
+    if (candidate == null) return null
+    if (candidate.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    return redditViewIntentLaunchOrNull(candidate.action, candidate.dataString, requestId)
+}
+
 internal fun redditViewIntentLaunchOrNull(
     action: String?,
     rawUri: String?,
@@ -161,7 +176,9 @@ internal fun resolveRedditTarget(raw: String?): RedditTarget? {
         return null
     }
 
-    if (pathSegments.isEmpty()) return null
+    // WIDGETAUDIT01_REDDITS_FRONT_PAGE_IS_HOME_V1 (code review 2026-11-29): reddit.com itself is
+    // the reader's Home (a Home Posts widget's header opens it); a bare relative "/" stays nothing.
+    if (pathSegments.isEmpty()) return if (host != null) RedditTarget.Feed(FeedSource.HOME) else null
 
     if (pathSegments.first().equals("link", ignoreCase = true)) {
         return inlineVideoTargetOrNull(pathSegments)
@@ -425,7 +442,7 @@ private fun communityTargetOrNull(pathSegments: List<String>): RedditTarget? {
         feed == null && rest.first().lowercase() in REDDIT_COMMUNITY_WIKI_SEGMENTS ->
             RedditTarget.Community(
                 community,
-                wikiPage = rest.drop(1).joinToString("/").lowercase(),
+                wikiPage = redditWikiLinkPage(rest.drop(1)),
             )
         // REDDITURL01_COMMUNITY_PAGE_LINK_V1: about pages open the community.
         feed == null && rest.first().lowercase() in REDDIT_COMMUNITY_PAGE_SEGMENTS ->
@@ -460,8 +477,10 @@ internal fun unwrapRedditLink(raw: String): String {
             uri.rawQuery
                 ?.split('&')
                 ?.firstNotNullOfOrNull { parameter ->
+                    // LINKAUDIT01_AN_ENCODED_APP_LINK_REDIRECT_IS_UNWRAPPED_V1 (code review
+                    // 2026-11-24): the name usually arrives encoded (%24og_redirect).
                     parameter.split('=', limit = 2)
-                        .takeIf { it.size == 2 && it[0] == REDDIT_APP_LINK_REDIRECT_PARAMETER }
+                        .takeIf { it.size == 2 && decodedUrlComponentOrNull(it[0]) == REDDIT_APP_LINK_REDIRECT_PARAMETER }
                         ?.get(1)
                 }
                 ?.let(::decodedUrlComponentOrNull)
@@ -513,25 +532,29 @@ internal fun redditTargetMatchesPost(
     targetPostId: String,
     postId: String,
 ): Boolean {
-    val target = normalizedRedditPostTargetId(targetPostId) ?: return false
-    val post = normalizedRedditPostTargetId(postId) ?: return false
-    return target == post
+    val target = redditPostTargetKey(targetPostId) ?: return false
+    return redditPostTargetKey(postId) == target
 }
+
+/** A post id as targets compare it (lowercase, no `t3_`), or null when it is not a Reddit id. */
+internal fun redditPostTargetKey(value: String): String? = normalizedRedditPostTargetId(value)
 
 private fun normalizedRedditPostTargetId(value: String): String? = value
     .trim()
-    .lowercase()
-    .removePrefix("t3_")
-    .takeIf(::validRedditThingId)
+    .takeIf { id -> id.length <= REDDIT_ID_MAX_LENGTH + 3 }
+    ?.lowercase()
+    ?.removePrefix("t3_")
+    ?.takeIf(::validRedditThingId)
 
 internal fun redditCommentFullname(commentId: String): String =
     "t1_" + commentId.trim().removePrefix("t1_")
 
 private fun normalizedRedditCommentTargetId(value: String): String? = value
     .trim()
-    .lowercase()
-    .removePrefix("t1_")
-    .takeIf(::validRedditThingId)
+    .takeIf { id -> id.length <= REDDIT_ID_MAX_LENGTH + 3 }
+    ?.lowercase()
+    ?.removePrefix("t1_")
+    ?.takeIf(::validRedditThingId)
 
 private fun normalizedRedditCommunityTargetName(value: String): String? = value
     .trim()
@@ -558,8 +581,17 @@ private fun normalizedRedditUsernameTargetName(value: String): String? = value
             }
     }
 
+/**
+ * SEC320_A_REDDIT_ID_HAS_A_REDDIT_LENGTH_V1 (#320): Reddit's ids are short ASCII strings (base36
+ * post and comment ids up to 13 characters, share and media ids about as long). A 100 000-character
+ * id from a link was taken as a post and froze the main thread while it was compared with every
+ * post in memory.
+ */
 private fun validRedditThingId(value: String): Boolean =
-    value.isNotEmpty() && value.all { char -> char.isLetterOrDigit() }
+    value.length in 1..REDDIT_ID_MAX_LENGTH &&
+        value.all { char -> char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' }
+
+private const val REDDIT_ID_MAX_LENGTH = 32
 
 private val REDDIT_WEB_SCHEMES = setOf("http", "https")
 private val REDDIT_WEB_HOSTS = setOf(
@@ -586,6 +618,21 @@ private const val GOOGLE_AMP_PREFIX = "/amp/s/"
 private val REDDIT_PATH_VIEW_SUFFIXES = listOf(".json", ".xml", ".compact")
 private val REDDIT_COMMUNITY_PAGE_SEGMENTS = setOf("about")
 private val REDDIT_COMMUNITY_WIKI_SEGMENTS = setOf("wiki", "w")
+
+// WIKIAUDIT01_REDDITS_OWN_WIKI_ADDRESSES_ARE_NOT_PAGES_V1: /wiki/pages is the page list and
+// revisions/, edit/, settings/ and discussions/ name views of a page; each was read as a page name
+// (/wiki/pages asked Reddit's page list as a page and failed to read).
+private val REDDIT_WIKI_PAGE_VIEW_SEGMENTS = setOf("revisions", "edit", "settings", "discussions")
+
+/** The wiki page a link opens: "" for the page list. */
+internal fun redditWikiLinkPage(segments: List<String>): String {
+    val path = segments.map(String::lowercase).filter(String::isNotEmpty)
+    return when {
+        path.isEmpty() || path == listOf("pages") -> ""
+        path.first() in REDDIT_WIKI_PAGE_VIEW_SEGMENTS -> path.drop(1).joinToString("/")
+        else -> path.joinToString("/")
+    }
+}
 private const val REDDIT_COMMUNITY_NAME_MAX = 21
 private const val REDDIT_USERNAME_MAX = 20
 private const val REDDIT_USERNAME_MIN = 3

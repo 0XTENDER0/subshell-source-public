@@ -112,6 +112,7 @@ import io.github.brealorg.subshell.ui.components.RemoteIdentityImage
 import io.github.brealorg.subshell.ui.components.RemoteImage
 import io.github.brealorg.subshell.ui.components.rememberComposerMediaPicker
 import io.github.brealorg.subshell.ui.error.presentNotice
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.theme.groupedRowShape
 import java.time.Instant
@@ -560,6 +561,18 @@ fun ConversationScreen(
             confirmedReplyVisible
         ) {
             onResetMessageReplyState()
+        } else if (
+            // WRITEAUDIT01_AN_UNKNOWN_MEDIA_REPLY_IS_READ_BACK_V1: a message reply with a
+            // picture (no Matrix media id) went as one message with its text; once Reddit
+            // lists it the text is cleared and the warning goes, as for a text reply.
+            scopedReplyState.phase == MessageReplyPhase.OUTCOME_UNKNOWN &&
+            scopedReplyState.sentHadMedia &&
+            scopedReplyState.sentMatrixMediaId.isNullOrBlank() &&
+            confirmedReplyVisible
+        ) {
+            val sent = scopedReplyState.sentDraftText
+            if (sent != null && replyText.trim() == sent.trim()) onReplyTextChange("")
+            onResetMessageReplyState()
         }
     }
 
@@ -827,10 +840,14 @@ fun ConversationScreen(
 
                 if (startsNewDay) {
                     ConversationDayDivider(
-                        label = conversationDayLabel(
-                            firstMessage,
-                            todayLabel = stringResource(R.string.scr_conversation_today),
-                            yesterdayLabel = stringResource(R.string.scr_conversation_yesterday),
+                        // PRERELEASE01_THE_DAY_DIVIDER_READS_ITS_AGE_IN_THE_APPS_LANGUAGE_V1: a message
+                        // without a time shows its stored age, translated as SHORTAGE01 does.
+                        label = shortAge(
+                            conversationDayLabel(
+                                firstMessage,
+                                todayLabel = stringResource(R.string.scr_conversation_today),
+                                yesterdayLabel = stringResource(R.string.scr_conversation_yesterday),
+                            ),
                         ),
                     )
                 }
@@ -1015,6 +1032,11 @@ private fun MessageConversationComposer(
         mutableStateOf<ComposerMediaAttachment?>(null)
     }
     val latestOnTextChange by rememberUpdatedState(onTextChange)
+    io.github.brealorg.subshell.ui.app.HoldSharedMediaWhileShown(
+        media?.uri,
+        pendingMediaReplacement?.uri,
+        mediaHeldWhileUnclear?.uri,
+    )
 
     fun updateMedia(next: ComposerMediaAttachment?) {
         media = next
@@ -2399,7 +2421,9 @@ internal fun conversationDayLabel(
 @Composable
 private fun conversationTimeLabel(message: MessageBubble): String {
     val use24Hour = DateFormat.is24HourFormat(LocalContext.current)
-    return conversationTimeLabel(message, use24Hour)
+    return conversationTimeLabel(message, use24Hour).let { label ->
+        if (label == message.age) shortAge(label) else label
+    }
 }
 
 internal fun conversationTimeLabel(message: MessageBubble, use24Hour: Boolean): String {

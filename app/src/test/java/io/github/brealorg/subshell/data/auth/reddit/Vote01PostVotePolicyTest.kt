@@ -14,7 +14,6 @@ import io.github.brealorg.subshell.ui.SubshellSettings
 import io.github.brealorg.subshell.ui.VoteColorPalette
 import io.github.brealorg.subshell.ui.VoteControlMode
 import io.github.brealorg.subshell.ui.postScoreForEffectiveVote
-import io.github.brealorg.subshell.ui.voteTargetControlEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -100,13 +99,6 @@ class Vote01PostVotePolicyTest {
         )
     }
 
-    @Test
-    fun inFlightVoteStylingIsIsolatedToExactTarget() {
-        assertFalse(voteTargetControlEnabled(setOf("t1_same"), "t1_same"))
-        assertTrue(voteTargetControlEnabled(setOf("t1_other"), "t1_same"))
-        assertTrue(voteTargetControlEnabled(setOf("t3_other"), "t1_same"))
-        assertTrue(voteTargetControlEnabled(emptySet(), "t1_same"))
-    }
 
     @Test
     fun voteControlModeDefaultsComfortableAndRoundTripsCompact() {

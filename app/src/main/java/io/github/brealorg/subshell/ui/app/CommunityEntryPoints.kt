@@ -11,7 +11,6 @@ import io.github.brealorg.subshell.data.account.RedditCommunityInfoUiState
 import io.github.brealorg.subshell.data.account.RedditCommunityWikiUiState
 import io.github.brealorg.subshell.data.account.RedditPeopleSearchUiState
 import io.github.brealorg.subshell.model.CommunityDiscoverySort
-import io.github.brealorg.subshell.model.RandomNsfwCommunityPick
 
 /**
  * The community runtime as SubshellApp receives it from MainActivity: the
@@ -67,6 +66,9 @@ data class CommunityEntryPoints(
     // from Reddit (account, query), apart from the Search workspace's people.
     val redditMentionSearchState: RedditPeopleSearchUiState = RedditPeopleSearchUiState(),
     val onSearchMentions: (String, String) -> Unit = { _, _ -> },
+    // SEARCHAUDIT01_ONLY_A_SUBMITTED_SEARCH_LOOKS_UP_THE_EXACT_NAME_V1: people suggested while typing
+    // in Search (account, query); null asks through onLoadRedditCommunityDiscovery as before.
+    val onSuggestPeople: ((String, String) -> Unit)? = null,
     // REDDITFAV02_FAVORITE_WRITE_V1
     val redditFavoriteState: RedditFavoriteUiState = RedditFavoriteUiState(),
     val onUpdateRedditFavorite: (String, String, Boolean) -> Unit = { _, _, _ -> },
@@ -77,6 +79,8 @@ data class CommunityEntryPoints(
     // ISSUE211_QUARANTINE_OPT_IN_V1: "View anyway" on a quarantined community.
     val onViewQuarantinedCommunity:
         (suspend (String, String) -> io.github.brealorg.subshell.data.account.QuarantineOptInResult)? = null,
-    // ISSUE211_RANDOM_NSFW_COMMUNITY_V1: a random NSFW community for an account.
-    val randomNsfwCommunity: (suspend (String) -> RandomNsfwCommunityPick)? = null,
+    // ISSUE211/ISSUE319: a random community of a kind for an account, and the
+    // pool filled ahead of a tap.
+    val randomCommunity: RandomCommunityPicker? = null,
+    val prefillRandomCommunity: RandomCommunityPrefill? = null,
 )

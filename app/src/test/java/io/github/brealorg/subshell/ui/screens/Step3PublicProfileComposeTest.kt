@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -188,6 +189,8 @@ class Step3PublicProfileComposeTest {
         assertEquals(0, shown("No public profile posts"))
     }
 
+    // ISSUE321 (successor): Block is in the profile's one "Follow ▾" menu; it still asks first
+    // and sends one request, and your own profile still has no actions.
     @Test
     fun blockAsksFirstAndSendsOneRequestAndYourOwnProfileHasNoBlock() {
         val state = signedIn().also { it.selectUserProfileTab("alice", 0) }
@@ -199,24 +202,27 @@ class Step3PublicProfileComposeTest {
         )
         val username = mutableStateOf("alice")
         showProfile(state) { username.value }
-        assertEquals(0, shown("Follow"))
+        assertEquals(0, shown("Block"))
 
+        click(hasText("Follow") and hasClickAction())
         click(hasText("Block") and hasClickAction())
         assertEquals(1, shown("Block u/alice?"))
         click(hasText("Cancel") and hasAnyAncestor(isDialog()))
         assertEquals(0, shown("Block u/alice?"))
         assertTrue(blocks.isEmpty())
 
-        click(hasText("Block") and hasClickAction() and !hasAnyAncestor(isDialog()))
+        click(hasText("Follow") and hasClickAction())
+        click(hasText("Block") and hasClickAction())
         click(hasText("Block") and hasAnyAncestor(isDialog()))
         assertEquals(listOf(RedditUserBlockRequest(accountStableId = "reddit:me", username = "alice", blocked = true)), blocks.toList())
 
         composeRule.runOnIdle { username.value = "me_user" }
         composeRule.waitForIdle()
-        assertEquals(0, shown("Block"))
-        assertEquals(0, shown("Unblock"))
+        assertEquals(0, shown("Follow"))
+        assertEquals(0, shown("Following"))
     }
 
+    // ISSUE321 (successor): a local account's Follow is the menu's first row; no Block.
     @Test
     fun aLocalAccountFollowsInsteadOfBlocking() {
         ensureWorkManagerInitialized(context)
@@ -229,9 +235,10 @@ class Step3PublicProfileComposeTest {
         ).also { it.selectUserProfileTab("alice", 0) }
         showProfile(state)
 
-        assertEquals(0, shown("Block"))
         assertFalse(state.isFollowingUser("alice"))
         click(hasText("Follow") and hasClickAction())
+        assertEquals(0, shown("Block"))
+        click(hasText("Follow") and hasClickAction() and hasAnyAncestor(isPopup()))
 
         assertTrue(state.isFollowingUser("alice"))
         assertEquals(1, shown("Following"))

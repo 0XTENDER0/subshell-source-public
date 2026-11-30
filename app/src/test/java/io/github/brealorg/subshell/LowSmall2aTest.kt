@@ -90,9 +90,11 @@ class LowSmall2aTest {
 
     @Test
     fun aShortcutRelaunchedFromRecentsIsNotReplayed() {
+        // SEC320: as Subshell's shortcut forwarder hands it to MainActivity (with the process token).
         fun shortcut() = Intent(LAUNCHER_SHORTCUT_ACTION)
             .putExtra(LAUNCHER_SHORTCUT_KIND_EXTRA, "inbox")
             .putExtra(LAUNCHER_SHORTCUT_ACCOUNT_EXTRA, "reddit:redreader_compatibility:t2_me")
+            .putExtra(EXTRA_EXTERNAL_LAUNCH_TOKEN, ExternalLaunchToken.value)
         assertNotNull(takeLauncherShortcutTarget(shortcut(), requestId = 1L))
         val fromRecents = shortcut().addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         assertNull(takeLauncherShortcutTarget(fromRecents, requestId = 2L))

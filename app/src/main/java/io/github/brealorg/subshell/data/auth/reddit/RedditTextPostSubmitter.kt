@@ -2,6 +2,7 @@ package io.github.brealorg.subshell.data.auth.reddit
 
 import io.github.brealorg.subshell.data.error.redditWriteRetryAfterMs
 import io.github.brealorg.subshell.data.network.reddit.RedditSubmitReconciliationKind
+import io.github.brealorg.subshell.data.network.reddit.readRedditSubmittedPostMarks
 import io.github.brealorg.subshell.data.network.reddit.RedditSubmitReconciliationDataSource
 import io.github.brealorg.subshell.data.network.reddit.RedditSubmitReconciliationCandidate
 import io.github.brealorg.subshell.data.network.reddit.RedditSubmitReconciliationListing
@@ -15,6 +16,7 @@ import io.github.brealorg.subshell.data.auth.toFailureDetails
 import io.github.brealorg.subshell.data.error.FailureDetails
 import io.github.brealorg.subshell.data.error.redditWriteHttpFailureDetails
 import io.github.brealorg.subshell.data.error.redditWriteProtocolFailureDetails
+import io.github.brealorg.subshell.data.error.SafeFailureText
 import io.github.brealorg.subshell.data.error.redditWriteProviderFailureDetails
 import io.github.brealorg.subshell.data.error.redditWriteTransportFailureDetails
 import io.github.brealorg.subshell.data.network.NetworkClock
@@ -232,7 +234,7 @@ internal class ConfiguredRedditTextPostSubmitter(
             val dataSource = RedditTextPostSubmitNetworkDataSource(
                 httpClient = redditHttpClient,
             )
-            if (normalized.galleryItems.isNotEmpty()) {
+            val submitted = if (normalized.galleryItems.isNotEmpty()) {
                 submitGallery(
                     request = normalized,
                     redditHttpClient = redditHttpClient,
@@ -261,6 +263,19 @@ internal class ConfiguredRedditTextPostSubmitter(
                         crosspostFullname = normalized.crosspostFullname,
                     ),
                 )
+            }
+            // WRITEAUDIT01_A_NEW_POST_SHOWS_REDDITS_OWN_MARKS_V1: the post as Reddit set it.
+            if (submitted is AuthenticatedTextPostSubmitResult.Submitted) {
+                val marks = try {
+                    redditHttpClient.readRedditSubmittedPostMarks(submitted.post.fullname)
+                } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (marks != null) submitted.copy(post = submitted.post.copy(redditMarks = marks)) else submitted
+            } else {
+                submitted
             }
         } finally {
             submitMutex.unlock()
@@ -1015,6 +1030,7 @@ internal class ConfiguredRedditTextPostSubmitter(
         val providerError = result.errors.firstOrNull()
         val failureDetails = redditWriteProviderFailureDetails(
             code = providerError?.code,
+            message = providerError?.message,
             retryAfterMs = retryAfterMs,
         )
         return when {
@@ -1377,7 +1393,16 @@ internal fun RedditTextPostApiError.toAuthenticatedValidationIssue():
                 "The post doesn't meet this community's posting requirements"
         }
     }
-    return AuthenticatedTextPostValidationIssue(field = target, message = message)
+    // COMPOSERERR01_COMMUNITY_REQUIREMENTS_USE_REDDITS_WORDS_V1: a community's own
+    // posting requirement (SUBMIT_VALIDATION_*) is best told in Reddit's words,
+    // which name the rule ("Title must contain [OC]"); flair keeps its own flow.
+    val redditWords = this.message
+        ?.takeIf {
+            code?.startsWith("SUBMIT_VALIDATION_") == true &&
+                code != "SUBMIT_VALIDATION_FLAIR_REQUIRED"
+        }
+        ?.let { words -> SafeFailureText.fromUntrusted(words)?.value }
+    return AuthenticatedTextPostValidationIssue(field = target, message = redditWords ?: message)
 
 
 }

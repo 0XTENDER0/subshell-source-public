@@ -36,8 +36,8 @@ class Issue295RemovedPostMarkTest {
         assertFalse(postShowsRemoved(post(removed = true, community = "android"), moderatorOfSubshell))
         assertFalse(postShowsRemoved(post(removed = true), null))
         assertFalse(postShowsRemoved(post(removed = false), moderatorOfSubshell))
-        assertEquals(listOf("REMOVED", "SPOILER"), postLabels(post(removed = true).copy(spoiler = true), showRemoved = true))
-        assertEquals(listOf("SPOILER"), postLabels(post(removed = true).copy(spoiler = true), showRemoved = false))
+        assertEquals(listOf(PostLabel.REMOVED, PostLabel.SPOILER), postLabels(post(removed = true).copy(spoiler = true), showRemoved = true))
+        assertEquals(listOf(PostLabel.SPOILER), postLabels(post(removed = true).copy(spoiler = true), showRemoved = false))
     }
 
     @Test

@@ -77,7 +77,7 @@ class Video12FullscreenLayoutTest {
 
     @Test
     fun theTopKeepsBackTheTitleAndOneMenu() {
-        val state = SubshellState(initialVideoSpeedControls = true)
+        val state = SubshellState()
         state.playVideo(video.id)
         show(state)
 

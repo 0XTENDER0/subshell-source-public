@@ -35,7 +35,7 @@ class Issue295RemovedPostCacheTest {
 
     @Test
     fun payloadsWrittenBeforeTheFieldReadAsNotRemoved() {
-        val fields = SubshellCacheCodec.decodeMutationFields(SubshellCacheCodec.encodePost(post), expectedSize = 38)
+        val fields = SubshellCacheCodec.decodeMutationFields(SubshellCacheCodec.encodePost(post), expectedSize = 39)
         listOf(37, 36).forEach { size ->
             val historical = SubshellCacheCodec.encodeMutationFields(*fields.take(size).toTypedArray())
             assertEquals(post.copy(removed = false), SubshellCacheCodec.decodePost(historical))

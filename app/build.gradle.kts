@@ -191,7 +191,10 @@ private val AUTH05C_TEST_APPLICATION_ID =
 private val AUTH05C_COMPONENT_NAMESPACE = "io.github.brealorg.subshell"
 
 // TRANSLATE10_RELEASE_SHIPS_ONLY_FINISHED_LANGUAGES_V1: the languages a release ships.
-private val SUBSHELL_RELEASE_LOCALE_FILTER = listOf("-c", "en")
+// TRANSLATE16_RELEASE_SHIPS_NORWEGIAN_AND_SPANISH_V1 (owner 2026-11-28): English, Norwegian
+// (proofread by the owner) and Latin American Spanish (a draft nobody has proofread yet; the
+// changelog says so and asks for corrections). aapt2 takes resource qualifiers.
+private val SUBSHELL_RELEASE_LOCALE_FILTER = listOf("-c", "en,nb,b+es+419")
 
 // Optional parallel debug installations. Canonical debug remains the default.
 private val subshellDebugSlots = setOf("dev1", "dev2")
@@ -520,6 +523,9 @@ private val subshellReleaseVersionOverrideConfigured = when {
 android {
     namespace = AUTH05C_COMPONENT_NAMESPACE
     compileSdk = 37
+    // Compose 1.13 (BOM 2026.11.01) needs compileSdk 37.1 or later; 37.2 is the newest stable
+    // platform (1.0.5 tool update, 2026-11-19). targetSdk stays 37.
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = AUTH05C_FINAL_APPLICATION_ID
@@ -1024,10 +1030,10 @@ androidComponents {
                 requireNotNull(subshellReleaseVersionNameOverride)
         }
     }
-    // TRANSLATE10_RELEASE_SHIPS_ONLY_FINISHED_LANGUAGES_V1 (owner 2026-11-15): the
-    // Norwegian translation (#299) is not finished, and Android would show it
-    // to every phone set to Norwegian, so the release (and the benchmark build,
-    // which measures the release) keeps English resources only: aapt2's config
+    // TRANSLATE10_RELEASE_SHIPS_ONLY_FINISHED_LANGUAGES_V1 (owner 2026-11-15): a
+    // language a release does not ship would still show to every phone set to it,
+    // so the release (and the benchmark build, which measures the release) keeps
+    // only the shipped languages' resources (TRANSLATE16: en, nb, es-419): aapt2's config
     // filter, the mechanism AGP's own locale filter uses (AGP has no locale
     // filter per build type). Debug and lane builds and unit tests keep every
     // language. src/release and src/benchmark give Android's per-app language

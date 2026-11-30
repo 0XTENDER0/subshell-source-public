@@ -3,6 +3,7 @@ package io.github.brealorg.subshell.update
 import io.github.brealorg.subshell.R
 import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +74,8 @@ internal data class UpdatesScreenState(
 // these English keys (tests read them); the screen shows the resource.
 internal const val UPDATES_CHECK_FAILED = "Couldn't reach the update information. Try again later."
 internal const val UPDATES_UP_TO_DATE = "You have the latest version."
+// APPLOCKAUDIT01_A_REJECTED_MANIFEST_IS_NOT_UP_TO_DATE_V1
+internal const val UPDATES_CHECK_UNUSABLE = "The update information couldn't be read. Try again later."
 internal const val UPDATE_WAITING_FOR_YOU = "Android is waiting for you to confirm the update."
 internal const val UPDATES_OFF_IN_THIS_BUILD = "Update checks are off in this build."
 
@@ -79,7 +83,16 @@ internal const val UPDATES_OFF_IN_THIS_BUILD = "Update checks are off in this bu
 private fun updatesMessageShown(message: String): String = when (message) {
     UPDATES_CHECK_FAILED -> stringResource(R.string.upd_couldn_t_reach_the_update_information)
     UPDATES_UP_TO_DATE -> stringResource(R.string.upd_you_have_the_latest_version)
+    UPDATES_CHECK_UNUSABLE -> stringResource(R.string.upd_the_update_information_couldn_t_be_read)
     else -> message
+}
+
+/** APPLOCKAUDIT01_A_REJECTED_MANIFEST_IS_NOT_UP_TO_DATE_V1: what "Check now" says. */
+internal fun updatesCheckMessage(outcome: UpdateCheckOutcome, available: UpdateManifestRelease?): String? = when {
+    outcome == UpdateCheckOutcome.FAILED -> UPDATES_CHECK_FAILED
+    available != null -> null
+    outcome == UpdateCheckOutcome.UNUSABLE -> UPDATES_CHECK_UNUSABLE
+    else -> UPDATES_UP_TO_DATE
 }
 
 @Composable
@@ -87,6 +100,9 @@ internal fun UpdatesScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     runtimeEnabled: Boolean = UpdateRuntimePolicy.enabled(BuildConfig.APPLICATION_ID, BuildConfig.DEBUG),
+    checkNow: suspend (Context) -> UpdateCheckOutcome = { context ->
+        UpdateCheckCoordinator.checkOutcome(context, force = true)
+    },
 ) {
     val activityContext = LocalContext.current
     val appContext = activityContext.applicationContext
@@ -97,7 +113,10 @@ internal fun UpdatesScreen(
     var checking by remember { mutableStateOf(false) }
     var checkMessage by remember { mutableStateOf<String?>(null) }
     var permissionNeededFor by remember { mutableStateOf<UpdateManifestRelease?>(null) }
-    var resumeAfterPermission by remember { mutableStateOf<UpdateManifestRelease?>(null) }
+    // APPLOCKAUDIT01_THE_UPDATE_GOES_ON_AFTER_A_RECREATION_V1 (code review 2026-11-25): the
+    // activity may be recreated on the way back from "Install unknown apps" (a configuration or
+    // permission change); the release to go on with was forgotten and the update stopped there.
+    var resumeAfterPermissionVersion by rememberSaveable { mutableIntStateOf(0) }
 
     fun startUpdate(release: UpdateManifestRelease) {
         if (updateInstallAllowed(appContext)) {
@@ -125,9 +144,12 @@ internal fun UpdatesScreen(
                 revision++
                 // ISSUE45_UPDATE_CONFIRMATION_IS_NEVER_LOST_V1: Android's question may not have opened while away.
                 UpdateInstallCoordinator.showConfirmation(activityContext, onlyIfNotShown = true)
-                resumeAfterPermission?.let { release ->
-                    resumeAfterPermission = null
-                    if (updateInstallAllowed(appContext)) UpdateInstallCoordinator.start(appContext, release)
+                if (resumeAfterPermissionVersion > 0) {
+                    val version = resumeAfterPermissionVersion
+                    resumeAfterPermissionVersion = 0
+                    store.availableRelease(BuildConfig.VERSION_CODE)
+                        ?.takeIf { release -> release.versionCode == version && updateInstallAllowed(appContext) }
+                        ?.let { release -> UpdateInstallCoordinator.start(appContext, release) }
                 }
             }
         }
@@ -157,18 +179,14 @@ internal fun UpdatesScreen(
             checking = true
             checkMessage = null
             scope.launch {
-                val checked = UpdateCheckCoordinator.check(appContext, force = true)
+                val outcome = checkNow(appContext)
                 val available = store.availableRelease(BuildConfig.VERSION_CODE)
                 // This screen shows the release itself, so the dialog does not open over it.
                 available?.let { release ->
                     UpdatePresentationCoordinator.withdrawAvailable()
                     store.markUpdatePresented(release.versionCode)
                 }
-                checkMessage = when {
-                    !checked -> UPDATES_CHECK_FAILED
-                    available == null -> UPDATES_UP_TO_DATE
-                    else -> null
-                }
+                checkMessage = updatesCheckMessage(outcome, available)
                 checking = false
                 revision++
             }
@@ -193,7 +211,7 @@ internal fun UpdatesScreen(
                         permissionNeededFor = null
                         try {
                             activityContext.startActivity(updateInstallPermissionIntent(activityContext))
-                            resumeAfterPermission = release
+                            resumeAfterPermissionVersion = release.versionCode
                         } catch (_: ActivityNotFoundException) {
                             // No settings page to open; View release still works.
                         }

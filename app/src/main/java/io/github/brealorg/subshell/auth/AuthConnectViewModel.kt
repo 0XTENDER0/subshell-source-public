@@ -117,6 +117,8 @@ internal class AuthConnectViewModel internal constructor(
                     }
                     // INBOX08_LOGOUT_FORGETS_ACCOUNT_NOTIFICATIONS_V1 (#147)
                     forgetInboxNotificationsForAccount(application, removed)
+                    // NOTIFAUDIT01_LOGOUT_FORGETS_COMMUNITY_NOTIFICATIONS_V1
+                    io.github.brealorg.subshell.communityposts.forgetCommunityPostNotificationsForAccount(application, removed)
                     // REDDITFAV03_LOGOUT_FORGETS_REDDIT_FAVORITES_V1
                     SharedPreferencesRedditFavoriteCommunityStore(application)
                         .remove(removed)

@@ -39,6 +39,9 @@ import io.github.brealorg.subshell.auth.ModerationViewModel
 import io.github.brealorg.subshell.auth.PostComposerViewModel
 import io.github.brealorg.subshell.auth.ReadingViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import io.github.brealorg.subshell.applock.ExternalIntentGate
+import io.github.brealorg.subshell.applock.externalIntentsMayRun
 import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
@@ -53,6 +56,7 @@ import io.github.brealorg.subshell.applock.AppLockViewModel
 import io.github.brealorg.subshell.applock.LocalAppLock
 import io.github.brealorg.subshell.applock.LocalAppLocked
 import io.github.brealorg.subshell.applock.LocalAppLockedNow
+import io.github.brealorg.subshell.applock.startsAnExemptAppLockTrip
 import io.github.brealorg.subshell.ui.theme.SubshellTheme
 import io.github.brealorg.subshell.ui.theme.SubshellThemeSettings
 import io.github.brealorg.subshell.ui.theme.UiScaleContext
@@ -79,7 +83,7 @@ import io.github.brealorg.subshell.ui.RedditLinkHandlingState
 import io.github.brealorg.subshell.ui.RedditLinkHandlingStatus
 import io.github.brealorg.subshell.ui.openRedditLinkHandlingSettings
 import io.github.brealorg.subshell.ui.readRedditLinkHandlingState
-import io.github.brealorg.subshell.ui.redditViewIntentLaunchOrNull
+import io.github.brealorg.subshell.ui.takeRedditViewIntentLaunch
 import io.github.brealorg.subshell.ui.SubshellApp
 import io.github.brealorg.subshell.ui.debugFocusedCommentLaunchOrNull
 import io.github.brealorg.subshell.ui.app.AccountDirectoryGate
@@ -185,12 +189,14 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     private val appLockLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             appLock.onStarted(SystemClock.elapsedRealtime())
+            externalIntents.release(externalIntentsMayRunNow())
         }
 
         override fun onResume(owner: LifecycleOwner) {
             appLock.onResumed()
             deviceUnlockAvailable = canUseDeviceUnlock()
             promptAppUnlockIfLocked()
+            externalIntents.release(externalIntentsMayRunNow())
         }
 
         override fun onStop(owner: LifecycleOwner) {
@@ -238,8 +244,23 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     private var inboxNotificationTarget by mutableStateOf<InboxNotificationTarget?>(null)
     private var modmailNotificationTarget by mutableStateOf<ModmailNotificationTarget?>(null)
     private var debugFocusedCommentLaunch by mutableStateOf<DebugFocusedCommentLaunch?>(null)
-    private var redditIntentLaunch by mutableStateOf<RedditIntentLaunch?>(null)
-    private var launcherShortcutTarget by mutableStateOf<LauncherShortcutTarget?>(null)
+    // LINKAUDIT01_A_PENDING_LINK_SURVIVES_A_RECREATION_V1 (code review 2026-11-24): a link or
+    // shortcut still waiting (a post link before an account is ready, a share link before Reddit
+    // answers, a custom feed before the feed list) lived in the activity and was lost to a
+    // night-mode, language or font-scale recreation; it lives in a ViewModel, as the share does.
+    private val pendingLaunches: PendingLaunchViewModel by lazy {
+        ViewModelProvider(this)[PendingLaunchViewModel::class.java]
+    }
+    private var redditIntentLaunch: RedditIntentLaunch?
+        get() = pendingLaunches.redditIntentLaunch
+        set(value) {
+            pendingLaunches.redditIntentLaunch = value
+        }
+    private var launcherShortcutTarget: LauncherShortcutTarget?
+        get() = pendingLaunches.launcherShortcutTarget
+        set(value) {
+            pendingLaunches.launcherShortcutTarget = value
+        }
     // ISSUE33_SHARE_INTO_SUBSHELL_V1
     private val shareImport: io.github.brealorg.subshell.share.ShareImportViewModel by lazy {
         ViewModelProvider(this)[io.github.brealorg.subshell.share.ShareImportViewModel::class.java]
@@ -261,6 +282,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         mutableStateOf(RedditLinkHandlingState())
     private var redditLinkHandlingPromptSeen by
         mutableStateOf(true)
+    // STARTUP02_A_SEEN_LINK_PROMPT_STAYS_SEEN_V1
+    @Volatile private var redditLinkPromptDismissedThisRun = false
     private var legacyStorageWriteResult: ((Boolean) -> Unit)? = null
     private val authTabLauncher: ActivityResultLauncher<Intent> =
         AuthTabIntent.registerActivityResultLauncher(this) { result ->
@@ -333,14 +356,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     }
 
     private fun canUseDeviceUnlock(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BiometricManager.from(applicationContext).canAuthenticate(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-            ) == BiometricManager.BIOMETRIC_SUCCESS
-        } else {
-            applicationContext.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
-        }
+        io.github.brealorg.subshell.applock.deviceUnlockAvailable(applicationContext)
 
     // ISSUE38_APP_LOCK_V1: once per lock and return; the lock screen's button asks again.
     private fun promptAppUnlockIfLocked() {
@@ -359,12 +375,14 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         requestDeviceUnlock(
             title = this@MainActivity.getString(R.string.biometric_unlock_app_title),
             subtitle = this@MainActivity.getString(R.string.biometric_unlock_app_subtitle),
-        ) { unlocked ->
-            appUnlockPromptGate.onPromptFinished(unlocked)
-            if (unlocked) {
-                appLock.unlock()
-            }
-        }
+            onResult = appUnlockResult,
+        )
+    }
+
+    /** The app unlock's answer; [deliverDeviceUnlock] also tells it whether Android closed the prompt. */
+    private val appUnlockResult: (Boolean) -> Unit = { unlocked ->
+        appUnlockPromptGate.onPromptFinished(unlocked)
+        if (unlocked) appLock.unlock()
     }
 
     private fun changeAppLockSettings(settings: AppLockSettings) {
@@ -387,12 +405,17 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         }
     }
 
-    // ISSUE38_APP_LOCK_V1: every activity Subshell starts itself (browser login,
-    // pickers, backup files, share sheets) is an exempt trip out of the app.
+    // ISSUE38_APP_LOCK_V1: a trip Subshell starts and waits to come back from
+    // (sign-in, pickers, backup files) is an exempt trip out of the app.
+    // APPLOCKAUDIT01_ONLY_A_TRIP_THAT_COMES_BACK_IS_EXEMPT_V1 (code review 2026-11-25, owner): every
+    // start counted, a link in the browser or a share sheet too, so with "Immediately" the app
+    // stayed open for ten minutes from Recents after the reader went from the browser to Home.
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        appLock.onExternalTripStarted(SystemClock.elapsedRealtime())
+        if (startsAnExemptAppLockTrip(requestCode, intent, packageName, authorizationLaunchInProgress)) {
+            appLock.onExternalTripStarted(SystemClock.elapsedRealtime())
+        }
         try {
             super.startActivityForResult(intent, requestCode, options)
         } catch (failure: RuntimeException) {
@@ -447,16 +470,43 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     // result with no request here (opened before a recreation) can only be the
     // app unlock, which this instance finishes on the retained controller.
     private var pendingDeviceUnlock: ((Boolean) -> Unit)? = null
+
+    /** APPLOCKAUDIT01_ONLY_A_TRIP_THAT_COMES_BACK_IS_EXEMPT_V1: sign-in in a plain browser comes back too. */
+    private var authorizationLaunchInProgress = false
+
+    private fun launchAuthorizationBrowser(
+        authorizationUrl: String,
+        clientMode: io.github.brealorg.subshell.data.auth.OAuthClientMode,
+        freshAccountSession: Boolean = false,
+    ) {
+        authorizationLaunchInProgress = true
+        try {
+            AuthBrowserLauncher.launch(
+                context = this,
+                launcher = authTabLauncher,
+                authorizationUrl = authorizationUrl,
+                clientMode = clientMode,
+                freshAccountSession = freshAccountSession,
+            )
+        } finally {
+            authorizationLaunchInProgress = false
+        }
+    }
     private lateinit var deviceUnlockPrompt: BiometricPrompt
 
-    private fun deliverDeviceUnlock(unlocked: Boolean) {
+    private fun deliverDeviceUnlock(unlocked: Boolean, closedByAndroid: Boolean = false) {
         val pending = pendingDeviceUnlock
         pendingDeviceUnlock = null
         if (pending != null) {
-            pending(unlocked)
+            if (pending === appUnlockResult) {
+                appUnlockPromptGate.onPromptFinished(unlocked, closedByAndroid)
+                if (unlocked) appLock.unlock()
+            } else {
+                pending(unlocked)
+            }
             return
         }
-        appUnlockPromptGate.onPromptFinished(unlocked)
+        appUnlockPromptGate.onPromptFinished(unlocked, closedByAndroid)
         if (unlocked && appLock.locked) appLock.unlock()
     }
 
@@ -471,6 +521,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         io.github.brealorg.subshell.language.ContentLanguages.install(applicationContext)
         // ISSUE265_SAVE_FOR_OFFLINE_V1
         RemoteImageLoader.offlineImageStore = OfflineImageStore.forContext(applicationContext)
+        RemoteImageLoader.imageDiskCache = OfflineImageStore.forImageCache(applicationContext)
         ListingSkipReports.install(applicationContext)
         installDebugUriGrantCheck(BuildConfig.DEBUG)
         installDebugMainThreadCheck(BuildConfig.DEBUG)
@@ -493,13 +544,16 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                     errString: CharSequence,
                 ) {
                     super.onAuthenticationError(errorCode, errString)
-                    deliverDeviceUnlock(false)
+                    // APPLOCKAUDIT01_A_PROMPT_ANDROID_CLOSED_ASKS_AGAIN_V1
+                    deliverDeviceUnlock(false, closedByAndroid = errorCode == BiometricPrompt.ERROR_CANCELED)
                 }
             },
         )
         // ISSUE38_APP_LOCK_V1: registered before any composition, so the lock
         // state is current before video and other observers see ON_START.
         lifecycle.addObserver(appLockLifecycleObserver)
+        // SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1: what waited for the unlock runs now.
+        appLock.onUnlocked = unlockedListener
         deviceUnlockAvailable = canUseDeviceUnlock()
         applyAppLockToRecents()
         // UPDATE01A1A_GITHUB_BETA_UPDATE_AWARENESS_FOUNDATION_V1
@@ -539,6 +593,22 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
 
     private var authRuntimeReady = false
     private val intentsBeforeAuthRuntime = mutableListOf<Intent>()
+
+    // SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1 (#320): links, shares, shortcuts and
+    // notification taps wait until the runtime is ready, the activity started and the lock off.
+    private class HeldIntent(val intent: Intent, val cold: Boolean)
+
+    private val externalIntents = ExternalIntentGate<HeldIntent> { held ->
+        if (held.cold) handleLaunchIntent(held.intent) else handleNewIntent(held.intent)
+    }
+
+    private val unlockedListener: () -> Unit = { externalIntents.release(externalIntentsMayRunNow()) }
+
+    private fun externalIntentsMayRunNow(): Boolean = externalIntentsMayRun(
+        runtimeReady = authRuntimeReady,
+        started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+        locked = appLock.locked,
+    )
 
     private fun onAuthRuntimeReady(savedInstanceState: Bundle?, launchIntent: Intent) {
         authRuntimeReady = true
@@ -736,7 +806,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                     ),
                     redditCommunity = CommunityEntryPoints(
                         onViewQuarantinedCommunity = communitiesViewModel::optInToQuarantinedCommunity,
-                        randomNsfwCommunity = communitiesViewModel::randomNsfwCommunity,
+                        randomCommunity = communitiesViewModel::randomCommunity,
+                        prefillRandomCommunity = communitiesViewModel::prefillRandomCommunity,
                         onRefreshRedditCommunityFeed =
                             readingViewModel::refreshRedditCommunityFeed,
                         onAppendRedditCommunityFeed =
@@ -763,6 +834,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                             communitiesViewModel::loadRedditCommunityDiscovery,
                         redditMentionSearchState = redditMentionSearchState,
                         onSearchMentions = communitiesViewModel::loadRedditMentionSearch,
+                        onSuggestPeople = communitiesViewModel::loadRedditPeopleSuggestions,
                         redditFavoriteState = redditFavoriteState,
                         onUpdateRedditFavorite =
                             communitiesViewModel::updateRedditFavorite,
@@ -1024,6 +1096,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                     pureBlack = appThemeSettings.pureBlack,
                     textScale = appThemeSettings.textScale,
                     uiScale = appThemeSettings.uiScale,
+                    palette = appThemeSettings.palette,
                     manageSystemBarContrast = false,
                 ) {
                     AppLockOverlay(
@@ -1049,26 +1122,32 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         // a notification, shortcut, share, link or auth token fired again on
         // top of the restored screen. A restored activity has handled it.
         val launchIntentHandled = savedInstanceState != null
-        if (!launchIntentHandled) {
-            consumeUpdatePresentationIntent(
-                context = this,
-                intent = launchIntent,
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                debug = BuildConfig.DEBUG,
-            )
-            consumeDebugFocusedCommentIntent(launchIntent)
-            consumeInboxNotificationIntent(launchIntent)
-            consumeModmailNotificationIntent(launchIntent)
-            consumeLauncherShortcutIntent(launchIntent)
-            consumeShareIntent(launchIntent)
-            consumeRedditViewIntent(launchIntent, delivery = "cold")
-        }
-        if (launchIntentHandled || !consumeAuthCallbackIntent(launchIntent)) {
+        if (launchIntentHandled) {
             authConnectViewModel.resumeStoredCallbackIfPresent()
+        } else {
+            externalIntents.offer(HeldIntent(launchIntent, cold = true), externalIntentsMayRunNow())
         }
         val queued = intentsBeforeAuthRuntime.toList()
         intentsBeforeAuthRuntime.clear()
-        queued.forEach(::handleNewIntent)
+        queued.forEach { intent -> externalIntents.offer(HeldIntent(intent, cold = false), externalIntentsMayRunNow()) }
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent) {
+        consumeUpdatePresentationIntent(
+            context = this,
+            intent = launchIntent,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            debug = BuildConfig.DEBUG,
+        )
+        consumeDebugFocusedCommentIntent(launchIntent)
+        consumeInboxNotificationIntent(launchIntent)
+        consumeModmailNotificationIntent(launchIntent)
+        consumeLauncherShortcutIntent(launchIntent)
+        consumeShareIntent(launchIntent)
+        consumeRedditViewIntent(launchIntent, delivery = "cold")
+        if (!consumeAuthCallbackIntent(launchIntent)) {
+            authConnectViewModel.resumeStoredCallbackIfPresent()
+        }
     }
 
     override fun onStart() {
@@ -1114,6 +1193,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
     // NOTIFY01A2_ACTIVITY_OWNED_RECONCILIATION_DESTROY_V2
     override fun onDestroy() {
         notificationReadReconciliationJob.cancel()
+        // The controller outlives this activity in its view model; the listener must not.
+        if (appLock.onUnlocked === unlockedListener) appLock.onUnlocked = null
         super.onDestroy()
     }
 
@@ -1125,7 +1206,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
             intentsBeforeAuthRuntime += intent
             return
         }
-        handleNewIntent(intent)
+        externalIntents.offer(HeldIntent(intent, cold = false), externalIntentsMayRunNow())
     }
 
     private fun handleNewIntent(intent: Intent) {
@@ -1173,7 +1254,10 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                 current to promptSeen
             }
             redditLinkHandlingState = current
-            redditLinkHandlingPromptSeen = promptSeen
+            // STARTUP02_A_SEEN_LINK_PROMPT_STAYS_SEEN_V1: this read ran on IO while Skip or Start
+            // could mark the prompt seen; writing the older false back showed the link screen
+            // right after setup. A prompt dismissed in this run stays seen.
+            redditLinkHandlingPromptSeen = promptSeen || redditLinkPromptDismissedThisRun
             if (BuildConfig.DEBUG) {
                 Log.d(
                     "SubshellDeepLink",
@@ -1191,6 +1275,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
 
     private fun dismissRedditLinkPrompt() {
         redditLinkHandlingPromptStore.markSeen()
+        redditLinkPromptDismissedThisRun = true
         redditLinkHandlingPromptSeen = true
     }
 
@@ -1223,9 +1308,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         onLaunchFailed: () -> Unit,
     ) {
         dispatchAuthBrowserLaunch(launch, onLaunchFailed) { launch ->
-            AuthBrowserLauncher.launch(
-                context = this,
-                launcher = authTabLauncher,
+            launchAuthorizationBrowser(
                 authorizationUrl = launch.authorizationUrl,
                 clientMode = launch.clientMode,
                 freshAccountSession = launch.freshAccountSession && propagateFreshAccountSession,
@@ -1338,9 +1421,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         launch: AuthBrowserLaunchResult,
     ): Boolean = when (launch) {
         is AuthBrowserLaunchResult.Ready -> runCatching {
-            AuthBrowserLauncher.launch(
-                context = this,
-                launcher = authTabLauncher,
+            launchAuthorizationBrowser(
                 authorizationUrl = launch.authorizationUrl,
                 clientMode = launch.clientMode,
             )
@@ -1352,7 +1433,12 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
                 false
             },
         )
-        AuthBrowserLaunchResult.NotStarted -> false
+        AuthBrowserLaunchResult.NotStarted -> {
+            // COMPOSERAUDIT01_AN_AUTHORIZATION_THAT_DID_NOT_START_ENDS_THE_CHECK_V1: the
+            // composer was told "asked to begin"; it now learns that nothing started.
+            postComposerViewModel.composerPostRequirementsAuthorizationDidNotStart()
+            false
+        }
     }
 
     private fun launchComposerFlairAuthorization(accountStableId: String) {
@@ -1391,9 +1477,7 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         when (launch) {
             is AuthBrowserLaunchResult.Ready -> {
                 runCatching {
-                    AuthBrowserLauncher.launch(
-                        context = this,
-                        launcher = authTabLauncher,
+                    launchAuthorizationBrowser(
                         authorizationUrl = launch.authorizationUrl,
                         clientMode = launch.clientMode,
                     )
@@ -1604,10 +1688,8 @@ class MainActivity : FragmentActivity(), LegacyStorageWritePermissionRequester {
         candidate: Intent?,
         delivery: String,
     ): Boolean {
-        val rawUri = candidate?.dataString
-        val target = redditViewIntentLaunchOrNull(
-            action = candidate?.action,
-            rawUri = rawUri,
+        val target = takeRedditViewIntentLaunch(
+            candidate = candidate,
             requestId = SystemClock.elapsedRealtimeNanos(),
         ) ?: return false
         redditIntentLaunch = target

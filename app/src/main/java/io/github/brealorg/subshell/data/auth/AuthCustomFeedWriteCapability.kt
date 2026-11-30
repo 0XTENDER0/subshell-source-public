@@ -147,8 +147,7 @@ internal class ConfiguredAuthCustomFeedWriteCapability(
         } ?: return null
         return session.takeIf { stored ->
             stored.identity != null &&
-                stored.clientMode == configuration.clientMode &&
-                constantTimeEquals(stored.clientIdFingerprint, configuration.clientIdFingerprint) &&
+                stored.belongsTo(configuration) &&
                 stored.tokens.grants(configuration.scopes)
         }
     }
@@ -178,8 +177,7 @@ internal class ConfiguredAuthCustomFeedWriteCapability(
             return AuthSessionResult.ReauthenticationRequired
         }
         if (
-            stored.clientMode != configuration.clientMode ||
-            !constantTimeEquals(stored.clientIdFingerprint, configuration.clientIdFingerprint)
+            !stored.belongsTo(configuration)
         ) {
             return AuthSessionResult.ClientConfigurationMismatch
         }

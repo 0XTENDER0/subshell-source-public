@@ -248,6 +248,7 @@ internal class RoomSubshellCacheStore(
 
     private fun readPostPageLocked(request: RepositoryPageRequest): CachedPostPage? {
         val query = dao.queryMetadata(request.queryKey.value) ?: return null
+        readInThisProcess += request.queryKey.value
         val offset = when (val cursor = request.cursor) {
             null -> 0
             else -> cursor.toIntOrNull()?.coerceAtLeast(0)
@@ -296,6 +297,7 @@ internal class RoomSubshellCacheStore(
         queryKey: RepositoryQueryKey,
     ): CachedPostFeedSnapshot? {
         val query = dao.queryMetadata(queryKey.value) ?: return null
+        readInThisProcess += queryKey.value
         val totalEntries = dao.queryEntryCount(queryKey.value)
         val entities = dao.queryPosts(
             queryKey = queryKey.value,
@@ -1762,10 +1764,17 @@ internal class RoomSubshellCacheStore(
         }
     }
 
+    // FEEDAUDIT01_A_FEED_IN_USE_IS_NEVER_EVICTED_V1 (code review 2026-11-23): the limit covers
+    // every feed, sort, search and linked post of every account. A list read in this process (a
+    // feed on screen, or one the reader can go back to) is never evicted: Home was, and then read
+    // back as nothing, so the screen went blank and a page further reported the end of the feed.
+    // The limit applies to the rest; the next process starts with nothing read.
+    private val readInThisProcess: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     private fun evictLeastRecentlyUsedQueriesLocked() {
         val queryKeys = dao.queryKeysByLeastRecentAccess()
         val removeCount = (queryKeys.size - maxQueryCount).coerceAtLeast(0)
-        queryKeys.take(removeCount).forEach(dao::deleteQuery)
+        queryKeys.filterNot(readInThisProcess::contains).take(removeCount).forEach(dao::deleteQuery)
     }
 
     private fun <T> databaseCall(block: () -> T): T {

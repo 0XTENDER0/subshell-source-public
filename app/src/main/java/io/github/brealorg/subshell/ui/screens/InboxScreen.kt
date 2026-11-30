@@ -1,5 +1,12 @@
 package io.github.brealorg.subshell.ui.screens
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import io.github.brealorg.subshell.inbox.isCommunityActivityId
+import io.github.brealorg.subshell.inbox.toInboxItem
+import io.github.brealorg.subshell.ui.shortAge
+import io.github.brealorg.subshell.widget.widgetAge
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.pluralStringResource
 import io.github.brealorg.subshell.ui.UiText
 import io.github.brealorg.subshell.R
@@ -212,6 +219,10 @@ fun InboxScreen(
     modmailNotificationTarget: ModmailNotificationTarget? = null,
     onModmailNotificationConsumed: () -> Unit = {},
     onContextualSelectionChanged: (InboxContextualSelection?) -> Unit = {},
+    // TABLETAUDIT01_NO_SELECTION_WITHOUT_ITS_ACTIONS_V1 (code review 2026-11-29): the list
+    // beside a post or conversation has no bar for the selection's actions; a long press
+    // there started a selection nobody could act on or leave except with Back.
+    activitySelectionEnabled: Boolean = true,
     // NEXT01A3A_CONTROLLED_INBOX_PRIMARY_TAB_V1
     selectedPrimaryTab: InboxPrimaryTab? = null,
     // NEXT01A3C_CONTROLLED_MOD_SECTION_V1
@@ -237,7 +248,12 @@ fun InboxScreen(
     val accountStableId = state.activeAccountId
     val liveStateMatches = authenticated && redditInboxState.matches(accountStableId)
     val liveItems = if (liveStateMatches) redditInboxState.items else emptyList()
-    val sourceItems = if (authenticated) liveItems else state.inboxItems
+    // ISSUE322_ACTIVITY_LISTS_WHAT_WATCHED_COMMUNITIES_BROUGHT_V1: what watched communities
+    // brought, kept by the app, beside Reddit's own items; newest first in Activity.
+    val communityGroups = rememberCommunityActivityGroups(state)
+    val communityGroupsById = communityGroups.associateBy { group -> group.id }
+    val sourceItems = (if (authenticated) liveItems else state.inboxItems) +
+        communityGroups.map { group -> group.toInboxItem() }
     val locallySeenIds = if (authenticated) {
         if (liveStateMatches) redditInboxState.locallySeenIds else emptySet()
     } else {
@@ -400,6 +416,11 @@ fun InboxScreen(
         mutableStateOf(InboxFilter.ALL)
     }
     var selectedActivityIds by remember(accountStableId) { mutableStateOf<Set<String>>(emptySet()) }
+    // ISSUE322: a row with several posts opens their list.
+    val inboxContext = LocalContext.current.applicationContext
+    val communityActivityScope = rememberCoroutineScope()
+    var openCommunityGroupId by remember(accountStableId) { mutableStateOf<String?>(null) }
+    val nowEpochSecondsForRows = remember(communityGroups) { System.currentTimeMillis() / 1000 }
     // LOWUI6_INBOX_UNDO_BELONGS_TO_ITS_ACCOUNT_V1 (OCB-317): the undo offer is
     // kept per account (another account never undoes this one's clear),
     // survives a configuration change and goes away after INBOX_UNDO_VISIBLE_MS.
@@ -436,7 +457,7 @@ fun InboxScreen(
     val visibleActivity = sourceItems.filter { item ->
         item.kind != ActivityKind.MESSAGE &&
             !item.hiddenByActivityLifecycle(dismissedIds, clearBoundary)
-    }
+    }.sortedByDescending { item -> item.createdEpochSeconds ?: 0L }
     val clearedActivity = sourceItems.filter { item ->
         item.kind != ActivityKind.MESSAGE &&
             item.hiddenByActivityLifecycle(dismissedIds, clearBoundary)
@@ -587,8 +608,14 @@ fun InboxScreen(
     // ISSUE106_TAB_MARK_READ_STAYS_IN_ITS_TAB_V1: an item seen here whose own
     // read never reached Reddit is still unread there; it is sent again.
     fun markInboxItemsRead(items: List<InboxItem>) {
-        items
-            .filter { item -> item.unread }
+        // ISSUE322: the app's own rows are marked read here, never on Reddit.
+        val (local, reddit) = items.filter { item -> item.unread }
+            .partition { item -> isCommunityActivityId(item.id) }
+        val localEntries = local.mapNotNull { item -> communityGroupsById[item.id] }.flatMap { it.entries }
+        if (localEntries.isNotEmpty()) {
+            communityActivityScope.launch { markCommunityActivityRead(inboxContext, accountStableId, localEntries) }
+        }
+        reddit
             .forEach { item ->
                 if (authenticated) {
                     onMarkRedditInboxRead(accountStableId, item.id)
@@ -825,7 +852,25 @@ fun InboxScreen(
         }
     }
 
+    // ISSUE322: one post or comment a watched community brought: opened like a Reddit item's
+    // target (a removed post opens its removed view), marked read here and its notification
+    // taken away; nothing is sent to Reddit.
+    fun openCommunityEntry(entry: io.github.brealorg.subshell.communityposts.CommunityActivityEntry) {
+        val item = entry.toInboxItem()
+        communityActivityScope.launch { markCommunityActivityRead(inboxContext, accountStableId, listOf(entry)) }
+        val postId = item.targetPostId ?: return
+        resolveTargetThenOpen(item.id, postId, onResolveRedditInboxTarget) { resolvedPost ->
+            onOpenItemSelection?.invoke(item, resolvedPost, false)
+                ?: state.openInboxItem(item = item, resolvedPost = resolvedPost, allowFallbackDetail = false)
+        }
+    }
+
     fun openItem(item: InboxItem) {
+        communityGroupsById[item.id]?.let { group ->
+            val single = group.entries.singleOrNull()
+            if (single != null) openCommunityEntry(single) else openCommunityGroupId = group.id
+            return
+        }
         if (!authenticated) {
             // A11Y01A4_INBOX_LIST_DETAIL_SELECTION_V1
             onOpenItemSelection?.invoke(
@@ -880,6 +925,20 @@ fun InboxScreen(
                 ) ?: state.openInboxItem(item, allowFallbackDetail = true)
                 onMarkRedditInboxRead(accountStableId, item.id)
             }
+        }
+    }
+
+    openCommunityGroupId?.let { id ->
+        communityGroupsById[id]?.let { group ->
+            CommunityActivityGroupSheet(
+                state = state,
+                group = group,
+                onOpen = { entry ->
+                    openCommunityGroupId = null
+                    openCommunityEntry(entry)
+                },
+                onDismiss = { openCommunityGroupId = null },
+            )
         }
     }
 
@@ -1269,6 +1328,23 @@ fun InboxScreen(
                             }
                             items(sectionItems, key = InboxItem::id) { item ->
                                 val read = !item.unread || item.id in locallySeenIds
+                                val communityGroup = communityGroupsById[item.id]
+                                if (communityGroup != null) {
+                                    OpeningTargetOverlay(opening = item.id in openingTargetKeys) {
+                                        CommunityActivityRow(
+                                            state = state,
+                                            group = communityGroup,
+                                            read = read,
+                                            age = widgetAge(item.createdEpochSeconds, nowEpochSecondsForRows).orEmpty(),
+                                            selectionMode = selectionMode,
+                                            selected = item.id in selectedActivityIds,
+                                            onToggleSelected = { toggleActivitySelection(item.id) },
+                                            onOpen = { openItem(item) },
+                                            onLongPress = { if (activitySelectionEnabled) selectedActivityIds = selectedActivityIds + item.id },
+                                        )
+                                    }
+                                    return@items
+                                }
                                 OpeningTargetOverlay(opening = item.id in openingTargetKeys) {
                                     ActivityRow(
                                         state = state,
@@ -1281,8 +1357,10 @@ fun InboxScreen(
                                         },
                                         onOpen = { openItem(item) },
                                         onLongPress = {
-                                            selectedActivityIds =
-                                                selectedActivityIds + item.id
+                                            if (activitySelectionEnabled) {
+                                                selectedActivityIds =
+                                                    selectedActivityIds + item.id
+                                            }
                                         },
                                     )
                                 }
@@ -1976,7 +2054,7 @@ private fun ActivityRow(
             },
             trailingContent = {
                 Text(
-                    item.age,
+                    shortAge(item.age),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2186,7 +2264,7 @@ private fun InboxMessageRow(
             },
             trailingContent = {
                 Text(
-                    item.age,
+                    shortAge(item.age),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2305,6 +2383,8 @@ private fun InboxItem.activityVerbLabel(): String = when (kind) {
     ActivityKind.MENTION -> stringResource(R.string.scr_activityVerbLabel_3)
     ActivityKind.MOD -> title.ifBlank { stringResource(R.string.scr_activityVerbLabel_4) }
     ActivityKind.MESSAGE -> stringResource(R.string.scr_activityVerbLabel_5)
+    ActivityKind.COMMUNITY_POSTS -> stringResource(R.string.notif_community_new_posts)
+    ActivityKind.COMMUNITY_COMMENTS -> stringResource(R.string.notif_community_new_comments)
 }
 
 private fun InboxItem.activityContextLabel(): String? {
@@ -2325,6 +2405,8 @@ private fun ActivityKind.icon(): ImageVector = when (this) {
     ActivityKind.MENTION -> Symbols.AlternateEmail
     ActivityKind.MESSAGE -> Symbols.Mail
     ActivityKind.MOD -> Symbols.Security
+    ActivityKind.COMMUNITY_POSTS -> Symbols.Article
+    ActivityKind.COMMUNITY_COMMENTS -> Symbols.ChatBubble
 }
 
 // NEXT01A3D_SHARED_MODMAIL_THREAD_SURFACE_V1

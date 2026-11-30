@@ -174,8 +174,9 @@ class Issue267WidgetContentTest {
     fun anInboxItemTapIsTakenAsANotificationTapAndOpensAgainNextTime() {
         val actions = InboxWidgetActions(context)
 
-        val first = actions.openItem("reddit:me", "t1_a")
-        val again = actions.openItem("reddit:me", "t1_a")
+        // SEC320: the row carries no key; the in-process forward makes the notification tap.
+        val first = inboxWidgetItemForward(context, actions.openItem("reddit:me", "t1_a"))!!
+        val again = inboxWidgetItemForward(context, actions.openItem("reddit:me", "t1_a"))!!
         val target = takeInboxNotificationTarget(context, Intent(first))
 
         assertEquals("reddit:me", target?.accountStableId)
@@ -191,7 +192,9 @@ class Issue267WidgetContentTest {
 
     @Test
     fun theInboxHeaderOpensTheInboxOfItsAccount() {
-        val target = takeLauncherShortcutTarget(InboxWidgetActions(context).openInbox("reddit:me"), requestId = 7L)
+        // SEC320: the header goes through the shortcut forwarder, which adds the process token.
+        val forwarded = io.github.brealorg.subshell.shortcuts.launcherShortcutForward(context, InboxWidgetActions(context).openInbox("reddit:me"))
+        val target = takeLauncherShortcutTarget(forwarded, requestId = 7L)
 
         assertTrue(target is LauncherShortcutTarget.Inbox)
         assertEquals("reddit:me", target?.accountStableId)

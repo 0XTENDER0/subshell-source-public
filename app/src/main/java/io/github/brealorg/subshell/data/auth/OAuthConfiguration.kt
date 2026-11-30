@@ -5,17 +5,17 @@ import java.util.Base64
 import okhttp3.HttpUrl
 
 internal data class OAuthProviderConfiguration(
-    val provider: OAuthProvider,
+    override val provider: OAuthProvider,
     val authorizationEndpoint: HttpUrl,
     val tokenEndpoint: HttpUrl,
     val revokeEndpoint: HttpUrl,
     val clientId: String,
     val clientSecret: String = "",
     val redirectUri: String,
-    val scopes: Set<String>,
+    override val scopes: Set<String>,
     val permanentAccess: Boolean,
-    val clientMode: OAuthClientMode = OAuthClientMode.NATIVE_PRODUCTION,
-) {
+    override val clientMode: OAuthClientMode = OAuthClientMode.NATIVE_PRODUCTION,
+) : RedditAccessProfile {
     init {
         require(authorizationEndpoint.isHttps) { "OAuth authorization endpoint must use HTTPS" }
         require(tokenEndpoint.isHttps) { "OAuth token endpoint must use HTTPS" }
@@ -28,7 +28,7 @@ internal data class OAuthProviderConfiguration(
         }
     }
 
-    val clientIdFingerprint: String
+    override val clientIdFingerprint: String
         get() = oauthClientIdFingerprint(clientId)
 
     val scopeFingerprint: String

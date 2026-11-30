@@ -329,6 +329,8 @@ class AuthApplicationRuntimeFactoryTest {
         "redditModmailWriter=ConfiguredRedditModmailWriter",
         "redditMutedUsersReader=RedditModeratorMutedUsersReader",
         "redditProfileCommentsLoader=RedditProfileCommentsLoader",
+        // ISSUE319_A_RANDOM_COMMUNITY_IS_DRAWN_FROM_SEVERAL_SOURCES_V1
+        "redditRandomCommunityLoader=RedditRandomCommunityLoader",
         "redditSavedHistoryLoader=RedditSavedHistoryLoader",
         "redditSubscriptionsLoader=RedditSubscriptionsLoader",
         // ISSUE240: the selected user agent, for the identity lookups.

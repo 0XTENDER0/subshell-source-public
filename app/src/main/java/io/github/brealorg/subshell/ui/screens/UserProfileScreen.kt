@@ -58,6 +58,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.brealorg.subshell.ui.noticeFailure
+import io.github.brealorg.subshell.ui.error.LocalViewportErrorHostState
+import io.github.brealorg.subshell.ui.error.presentNotice
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -91,6 +95,7 @@ import io.github.brealorg.subshell.ui.canAppendRedditFeed
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.FeedScrollAnchor
 import io.github.brealorg.subshell.ui.rememberFeedScrollState
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import io.github.brealorg.subshell.ui.uiDebugLog
 import io.github.brealorg.subshell.ui.userFeedScrollKey
@@ -108,6 +113,7 @@ import io.github.brealorg.subshell.ui.components.ErrorNotice
 import io.github.brealorg.subshell.ui.error.ErrorPresentation
 import io.github.brealorg.subshell.ui.error.ErrorPresentationKind
 import io.github.brealorg.subshell.ui.error.ErrorActionKind
+import io.github.brealorg.subshell.ui.error.redditSubscriptionsErrorPresentation
 import io.github.brealorg.subshell.ui.error.ErrorAction
 import io.github.brealorg.subshell.ui.error.ReportViewportError
 import io.github.brealorg.subshell.ui.error.redditFeedAppendErrorPresentation
@@ -161,6 +167,11 @@ private const val PROFILE_DRAFTS_TAB = 7
 // ISSUE268_YOUR_READING_PAGE_V1: You › Library › Reading, shown only while
 // "Your reading" is on (local counts, no Reddit data).
 internal const val PROFILE_READING_TAB = 8
+// ISSUE321_USERS_YOU_FOLLOW_ARE_A_LIBRARY_TAB_V1 (#321, owner: in You): the users
+// followed, from Reddit's subscriptions list (signed out: the local list).
+private const val PROFILE_FOLLOWING_TAB = 9
+// The tab's key in the label lists (shown through profileTabText, not as is).
+private const val PROFILE_FOLLOWING_KEY = "Following"
 private const val PROFILE_HISTORY_FIRST_TAB = PROFILE_SAVED_TAB
 private const val PROFILE_HISTORY_LAST_TAB = PROFILE_HIDDEN_TAB
 
@@ -185,6 +196,7 @@ internal val PROFILE_OWN_DESTINATION_LABELS = listOf(
     "Blocked",
     "Drafts",
     "Reading",
+    PROFILE_FOLLOWING_KEY,
 )
 
 // LIBRARY02A1_NESTED_COMPACT_YOU_LIBRARY_V1
@@ -204,6 +216,7 @@ internal val PROFILE_LIBRARY_DESTINATION_TABS = listOf(
     PROFILE_DOWNVOTES_TAB,
     PROFILE_HIDDEN_TAB,
     PROFILE_BLOCKED_TAB,
+    PROFILE_FOLLOWING_TAB,
     PROFILE_DRAFTS_TAB,
     PROFILE_READING_TAB,
 )
@@ -281,6 +294,7 @@ internal fun profileTabText(key: String): String = when (key) {
     "Blocked" -> stringResource(R.string.scr_profile_tab_blocked)
     "Drafts" -> stringResource(R.string.scr_profile_tab_drafts)
     "Reading" -> stringResource(R.string.scr_profile_tab_reading)
+    PROFILE_FOLLOWING_KEY -> stringResource(R.string.scr_profile_tab_following)
     "Library" -> stringResource(R.string.scr_profile_tab_library)
     else -> key
 }
@@ -304,6 +318,7 @@ private fun profileDestinationIcon(tab: Int): ImageVector = when (tab) {
     PROFILE_BLOCKED_TAB -> Symbols.PersonOff
     PROFILE_DRAFTS_TAB -> Symbols.Edit
     PROFILE_READING_TAB -> Symbols.Schedule
+    PROFILE_FOLLOWING_TAB -> Symbols.Group
     else -> Symbols.Article
 }
 
@@ -350,6 +365,8 @@ fun UserProfileScreen(
     // NEXT01A4A_YOU_CONTENT_SELECTION_OVERRIDE_V1
     onOpenContentSelection: ((Post, String?) -> Unit)? = null,
     onProfileTabSelected: ((Int) -> Unit)? = null,
+    // ISSUE321: following people on Reddit, and the users this account follows.
+    follows: ProfileFollowEntryPoints = ProfileFollowEntryPoints(),
     contentPadding: PaddingValues = PaddingValues(
         start = ScreenMargin,
         top = 4.dp,
@@ -476,6 +493,7 @@ fun UserProfileScreen(
         if (
             tab != PROFILE_DRAFTS_TAB &&
                 tab != PROFILE_BLOCKED_TAB &&
+                tab != PROFILE_FOLLOWING_TAB &&
                 tab != PROFILE_READING_TAB &&
                 (
                     !authenticated ||
@@ -564,6 +582,10 @@ fun UserProfileScreen(
         }
     }
     // USERACTION01A2_AUTHORITATIVE_BLOCKED_LIST_ENTRY_REFRESH_V1
+    // PROFILEAUDIT01_A_FAILED_BLOCKED_LIST_IS_NOT_ASKED_FOR_AGAIN_AND_AGAIN_V1: a load that failed
+    // for this account is asked for again only once per visit; after that the error's Retry does
+    // it (each failed load ended `inProgress`, which ran this effect again, forever).
+    var blockedEntryRefreshAskedFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(
         authenticatedRedditBlockedAccounts,
         state.activeAccountId,
@@ -574,11 +596,15 @@ fun UserProfileScreen(
         // ISSUE118_BLOCKED_LIST_SURVIVES_ACCOUNT_SWITCH_V1: only a load for
         // this account holds the entry refresh back, and the effect looks
         // again when a load ends.
+        val failedHere = blockedAccountsState.matches(state.activeAccountId) &&
+            blockedAccountsState.failureKind != null
         if (
             authenticatedRedditBlockedAccounts &&
             !(blockedAccountsState.inProgress && blockedAccountsState.matches(state.activeAccountId)) &&
-            (!blockedAccountsState.matches(state.activeAccountId) || !blockedAccountsState.loaded)
+            (!blockedAccountsState.matches(state.activeAccountId) || !blockedAccountsState.loaded) &&
+            !(failedHere && blockedEntryRefreshAskedFor == state.activeAccountId)
         ) {
+            blockedEntryRefreshAskedFor = state.activeAccountId
             onRefreshBlockedAccounts(state.activeAccountId)
         }
     }
@@ -681,6 +707,9 @@ fun UserProfileScreen(
         identityProfileUnavailable || submittedProfileUnavailable || commentsProfileUnavailable
     val following =
         !isOwnProfile && !profileUnavailable && state.isFollowingUser(user.username)
+    if (authenticated && (!isOwnProfile || tab == PROFILE_FOLLOWING_TAB)) {
+        ReadFollowedUsersOnce(follows, state.activeAccountId)
+    }
     val blocked =
         authenticated && !isOwnProfile && !profileUnavailable &&
             state.isUserBlocked(user.username)
@@ -697,28 +726,23 @@ fun UserProfileScreen(
         submittedPostsFailure != null &&
         profilePosts.isNotEmpty()
     ) {
-        val base = if (activeRedditFeedState.failedOperation == RepositoryLoadOperation.APPEND) {
+        val profilePostsKept = UiText.Resource(R.string.error_read_profile_posts_already_loaded_remain_visible)
+        if (activeRedditFeedState.failedOperation == RepositoryLoadOperation.APPEND) {
             redditFeedAppendErrorPresentation(
                 failureKind = submittedPostsFailure,
                 details = activeRedditFeedState.failureDetails,
                 retryable = activeRedditFeedState.failureRetryable,
-            ).copy(title = UiText.Plain(stringResource(R.string.all_couldn_t_load_more_profile_posts)))
+                cachedMessage = profilePostsKept,
+            ).copy(title = UiText.Resource(R.string.all_couldn_t_load_more_profile_posts))
         } else {
             redditFeedErrorPresentation(
                 failureKind = submittedPostsFailure,
                 details = activeRedditFeedState.failureDetails,
                 retryable = activeRedditFeedState.failureRetryable,
                 showingCachedContent = true,
-            ).copy(title = UiText.Plain(stringResource(R.string.all_couldn_t_refresh_posts)))
+                cachedMessage = profilePostsKept,
+            ).copy(title = UiText.Resource(R.string.all_couldn_t_refresh_posts))
         }
-        base.copy(
-            message = UiText.Plain(
-                (base.message as UiText.Plain).value.replace(
-                    stringResource(R.string.all_posts_already_loaded),
-                    stringResource(R.string.all_profile_posts_already_loaded),
-                ),
-            ),
-        )
     } else {
         null
     }
@@ -849,6 +873,7 @@ fun UserProfileScreen(
             authenticatedRedditMixedSaved ||
             tab == PROFILE_COMMENTS_TAB ||
             tab == PROFILE_BLOCKED_TAB ||
+            tab == PROFILE_FOLLOWING_TAB ||
             tab == PROFILE_DRAFTS_TAB ||
             tab == PROFILE_READING_TAB
     ) {
@@ -864,6 +889,15 @@ fun UserProfileScreen(
     val keyedVisibleBlockedNames = keyedBlockedAccounts.items
         .filter { account -> state.showsAuthoritativeBlockedAccount(account.username) }
         .map { account -> account.username.lowercase() }
+    // ISSUE321_USERS_YOU_FOLLOW_ARE_A_LIBRARY_TAB_V1: who this account follows, by name;
+    // null while Reddit's list has not been read this run.
+    val followedUserNames: List<String>? = if (authenticated) {
+        follows.subscriptions.takeIf { it.matches(state.activeAccountId) }
+            ?.followedUsernames
+            ?.let { names -> usersYouFollow(names, state.activeAccountUsername) }
+    } else {
+        state.followedUsernames.sorted()
+    }
     val feedItemKeys = remember(
         username,
         onBack != null,
@@ -877,6 +911,7 @@ fun UserProfileScreen(
         profileDrafts,
         blockedAccountsState,
         keyedVisibleBlockedNames,
+        followedUserNames,
         pagingFooterKey,
         showRedditPagingStatus,
         showProfileCommentsStatus,
@@ -949,6 +984,14 @@ fun UserProfileScreen(
                     else addAll(profileDrafts.map { draft -> "profile-draft-${draft.id}" })
                 }
             PROFILE_READING_TAB -> if (isOwnProfile) add("reading-stats")
+            PROFILE_FOLLOWING_TAB -> if (isOwnProfile) {
+                    val names = followedUserNames
+                    when {
+                        names == null -> add("following-loading")
+                        names.isEmpty() -> add("following-empty")
+                        else -> addAll(names.map { name -> "following-${name.lowercase()}" })
+                    }
+                }
             }
             if (showProfileCommentsStatus) {
                 add("profile-comments-status")
@@ -1310,68 +1353,49 @@ fun UserProfileScreen(
                 onBack = if (showBackButton) onBack else null,
                 actions = {
                     if (!isOwnProfile && !profileUnavailable) {
-                        if (authenticated) {
-                            if (blocked) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        state.setUserBlocked(
-                                            username = user.username,
-                                            blocked = false,
-                                        )
-                                    },
-                                    enabled = state.userBlockControlEnabled(user.username),
-                                    modifier = Modifier.height(40.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
-                                ) {
-                                    Icon(
-                                        Symbols.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (userBlockInProgress) stringResource(R.string.all_blocking) else stringResource(R.string.all_unblock))
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { showBlockConfirmation = true },
-                                    enabled = state.userBlockControlEnabled(user.username),
-                                    modifier = Modifier.height(40.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
-                                ) {
-                                    Icon(
-                                        Symbols.Block,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (userBlockInProgress) stringResource(R.string.all_unblocking) else stringResource(R.string.all_block))
-                                }
-                            }
-                        } else if (following) {
-                            FilledTonalButton(
-                                onClick = { state.toggleFollowUser(user.username) },
-                                enabled = state.localMutationsAllowed,
-                                modifier = Modifier.height(40.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp),
-                            ) {
-                                Icon(
-                                    Symbols.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.scr_following))
-                            }
+                        // ISSUE321_ONE_BUTTON_OPENS_THE_PROFILE_ACTIONS_V1
+                        val follow = if (authenticated) {
+                            follows.followStateFor(state.activeAccountId, user.username)
                         } else {
-                            Button(
-                                onClick = { state.toggleFollowUser(user.username) },
-                                enabled = state.localMutationsAllowed,
-                                modifier = Modifier.height(40.dp),
-                                contentPadding = PaddingValues(horizontal = 17.dp),
-                            ) {
-                                Text(stringResource(R.string.scr_follow))
-                            }
+                            null
                         }
+                        val context = LocalContext.current
+                        val notices = LocalViewportErrorHostState.current
+                        // A follow Reddit refused or did not confirm is said once, as
+                        // every other write's notice.
+                        val followError = follow?.error
+                        LaunchedEffect(followError) {
+                            followError?.let { presentation -> notices.noticeFailure(presentation.title, presentation.message) }
+                        }
+                        ProfileActionsButton(
+                            username = user.username,
+                            authenticated = authenticated,
+                            following = if (authenticated) follow?.followed == true else following,
+                            followEnabled = if (authenticated) {
+                                follow?.enabled == true || follow?.authorizationRequired == true
+                            } else {
+                                state.localMutationsAllowed
+                            },
+                            followInProgress = follow?.inProgress == true,
+                            blocked = blocked,
+                            blockEnabled = state.userBlockControlEnabled(user.username),
+                            blockInProgress = userBlockInProgress,
+                            onFollow = {
+                                when {
+                                    !authenticated -> state.toggleFollowUser(user.username)
+                                    follow?.authorizationRequired == true -> follows.onAuthorize()
+                                    follow != null -> follows.onChangeMembership(
+                                        state.activeAccountId,
+                                        followedUserProfileName(user.username),
+                                        follow.action,
+                                    )
+                                }
+                            },
+                            onMessage = { state.openNewMessageTo(user.username) },
+                            onBlock = { showBlockConfirmation = true },
+                            onUnblock = { state.setUserBlocked(username = user.username, blocked = false) },
+                            onShare = { shareUserProfile(context, user.username, notices) },
+                        )
                     }
                 },
             )
@@ -1453,7 +1477,7 @@ fun UserProfileScreen(
                     }
                 }
                 authenticated -> null
-                else -> if (tab != PROFILE_DRAFTS_TAB && tab != PROFILE_BLOCKED_TAB) {
+                else -> if (tab != PROFILE_DRAFTS_TAB && tab != PROFILE_BLOCKED_TAB && tab != PROFILE_FOLLOWING_TAB) {
                     { state.refreshPostPaging(pagingKey) }
                 } else {
                     null
@@ -1677,7 +1701,10 @@ fun UserProfileScreen(
                                 Modifier.padding(horizontal = 8.dp),
                             )
                             ProfileStat(
-                                if (profileUnavailable) "—" else followerCountLabel(user.followers, following),
+                                // PROFILEAUDIT01_REDDITS_FOLLOWER_COUNT_IS_SHOWN_AS_IS_V1: signed in, the
+                                // count is Reddit's and already holds Reddit's follows; a local follow
+                                // from signed-out use is not added to it.
+                                if (profileUnavailable) "—" else followerCountLabel(user.followers, following && !authenticated),
                                 stringResource(R.string.profile_stat_followers),
                                 Modifier.padding(horizontal = 8.dp),
                             )
@@ -2233,10 +2260,18 @@ fun UserProfileScreen(
                             key = { "profile-draft-${it.id}" },
                         ) { draft ->
                             // NEXT01A4C_DRAFT_CARD_ADAPTIVE_SELECTION_V1
+                            val draftNotices = LocalViewportErrorHostState.current
                             ProfileDraftCard(
                                 draft = draft,
                                 onOpen = {
-                                    if (
+                                    if (!state.postComposerDraftCanReopen(draft.id)) {
+                                        // YOUAUDIT01_A_DRAFT_THAT_CANNOT_REOPEN_SAYS_WHY_V1
+                                        draftNotices?.presentNotice(
+                                            scopeKey = "draft-cannot-reopen",
+                                            title = io.github.brealorg.subshell.ui.UiText.Resource(R.string.you_draft_cannot_reopen_title),
+                                            message = io.github.brealorg.subshell.ui.UiText.Resource(R.string.you_draft_cannot_reopen_message),
+                                        )
+                                    } else if (
                                         !state.replaceCurrentPostComposerDraftSelection(
                                             draft.id,
                                         )
@@ -2251,6 +2286,65 @@ fun UserProfileScreen(
                                         )
                                     ) {
                                         state.deletePostComposerDraft(draft.id)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                PROFILE_FOLLOWING_TAB -> if (isOwnProfile) {
+                    val names = followedUserNames
+                    when {
+                        names == null -> item("following-loading") {
+                            val failure = if (authenticated) follows.followedUsersFailure(state.activeAccountId) else null
+                            if (failure != null) {
+                                // PROFILEAUDIT01_WHO_YOU_FOLLOW_IS_READ_UNTIL_IT_IS_KNOWN_V1: a failed
+                                // read says so and offers Retry (it said "Loading…" for good).
+                                ErrorNotice(
+                                    presentation = redditSubscriptionsErrorPresentation(
+                                        failureKind = failure,
+                                        details = follows.subscriptions.failureDetails,
+                                        retryable = true,
+                                        showingCachedContent = false,
+                                    ).copy(title = UiText.Resource(R.string.profile_following_couldn_t_load)),
+                                    diagnosticScopeKey = "profile_following",
+                                    onAction = { action ->
+                                        if (action == ErrorActionKind.RETRY) follows.onRefresh(state.activeAccountId, true)
+                                    },
+                                )
+                            } else {
+                                EmptyProfileTab(
+                                    stringResource(R.string.profile_following_loading),
+                                    stringResource(R.string.profile_following_loading_detail),
+                                )
+                            }
+                        }
+                        names.isEmpty() -> item("following-empty") {
+                            EmptyProfileTab(
+                                stringResource(R.string.profile_following_empty),
+                                stringResource(R.string.profile_following_empty_detail),
+                            )
+                        }
+                        else -> items(names, key = { name -> "following-${name.lowercase()}" }) { name ->
+                            val follow = if (authenticated) follows.followStateFor(state.activeAccountId, name) else null
+                            FollowedUserRow(
+                                username = name,
+                                followed = if (authenticated) follow?.followed != false else state.isFollowingUser(name),
+                                enabled = if (authenticated) follow?.enabled == true else state.localMutationsAllowed,
+                                inProgress = follow?.inProgress == true,
+                                onOpen = onOpenBlockedAccount?.let { open -> { open(name) } }
+                                    ?: { state.openUser(name) },
+                                onToggle = {
+                                    if (authenticated) {
+                                        follow?.let { current ->
+                                            follows.onChangeMembership(
+                                                state.activeAccountId,
+                                                followedUserProfileName(name),
+                                                current.action,
+                                            )
+                                        }
+                                    } else {
+                                        state.toggleFollowUser(name)
                                     }
                                 },
                             )
@@ -2565,6 +2659,53 @@ private fun BlockedAccountRow(
                 contentPadding = PaddingValues(horizontal = 14.dp),
             ) {
                 Text(if (inProgress) stringResource(R.string.all_unblocking) else stringResource(R.string.all_unblock))
+            }
+        },
+    )
+}
+
+// ISSUE321_USERS_YOU_FOLLOW_ARE_A_LIBRARY_TAB_V1: a followed user; Unfollow
+// stays on the row as Follow, so a mistaken tap is undone in place.
+@Composable
+private fun FollowedUserRow(
+    username: String,
+    followed: Boolean,
+    enabled: Boolean,
+    inProgress: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    ListCard(
+        headline = stringResource(R.string.scr_u, username),
+        supporting = null,
+        onClick = onOpen,
+        shape = MaterialTheme.shapes.large,
+        leading = {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                RedditDefaultProfileAvatar(
+                    seed = username,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        },
+        trailing = {
+            OutlinedButton(
+                onClick = onToggle,
+                enabled = enabled && !inProgress,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Text(
+                    when {
+                        inProgress && followed -> stringResource(R.string.profile_unfollowing)
+                        inProgress -> stringResource(R.string.profile_following_in_progress)
+                        followed -> stringResource(R.string.profile_unfollow)
+                        else -> stringResource(R.string.scr_follow)
+                    },
+                )
             }
         },
     )
@@ -3075,7 +3216,7 @@ internal fun ProfileComment(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "@${comment.author} · ${comment.age}",
+                        text = "@${comment.author} · ${shortAge(comment.age)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

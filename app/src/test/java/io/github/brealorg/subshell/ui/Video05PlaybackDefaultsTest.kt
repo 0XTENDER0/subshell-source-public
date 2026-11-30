@@ -126,18 +126,18 @@ class Video05PlaybackDefaultsTest {
                     state = state,
                     backupRepository = SettingsBackupRepository(context, "test"),
                     onBack = {},
-                    initialDestinationName = SettingsDestination.MEDIA.name,
+                    // SETTINGSMAP01_VIDEO_IS_A_PAGE_UNDER_MEDIA_V1: the video choices have their own page.
+                    initialDestinationName = SettingsDestination.VIDEO.name,
                 )
             }
         }
         composeRule.waitForIdle()
+        // The page title is Video; its first group needs no heading of the same name.
         listOf(
-            "Video",
             "Subtitles",
             "Audio language",
             "Playback options button",
             "Video quality on mobile data",
-            "Gallery captions",
         ).forEach { text ->
             composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
             composeRule.waitForIdle()
@@ -150,6 +150,8 @@ class Video05PlaybackDefaultsTest {
         composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Post + full screen"))
         assertTrue(composeRule.onAllNodesWithText("Post and full screen").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Auto · when the video marks them").fetchSemanticsNodes().isEmpty())
+        // On the Video page the row above can scroll out of view; bring it back first.
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Video's own"))
         assertTrue(composeRule.onAllNodesWithText("Video's own").fetchSemanticsNodes().isNotEmpty())
     }
 }

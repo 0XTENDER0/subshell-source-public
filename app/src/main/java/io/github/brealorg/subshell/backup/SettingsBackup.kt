@@ -273,8 +273,11 @@ private fun keepNewestOfOneDevice(
     retained.mapTo(keepIds, SettingsSnapshot::id)
 }
 
-internal const val BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS = 64
-internal const val BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT = 500
+// BACKUP10_A_BACKUP_KEEPS_EVERY_ITEM_V1 (owner 2026-11-22: "Gjenoppretting burde jo få med seg
+// alt"): a restore replaces whole lists, so a backup that cut a list at a count lost the rest
+// for good, its safety backup too. Lists are no longer cut by count (accounts, items per
+// account, tags, drafts); single values keep their length checks, and a backup too large to
+// read back is refused with a reason instead (BACKUP10_MAX_SNAPSHOT_CHARS).
 private const val BACKUP03C_MAX_PORTABLE_ACCOUNT_ID_LENGTH = 256
 private const val BACKUP03C_MAX_PORTABLE_VALUE_LENGTH = 512
 
@@ -295,9 +298,6 @@ internal fun normalizePortableStableIdValuesByAccount(
                 }
                 ?: return@forEach
 
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
 
             val normalizedValues = (get(account).orEmpty() + rawValues)
                 .asSequence()
@@ -311,7 +311,6 @@ internal fun normalizePortableStableIdValuesByAccount(
                 .values
                 .asSequence()
                 .mapNotNull { variants -> variants.minOrNull() }
-                .take(BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT)
                 .toCollection(linkedSetOf())
 
             put(account, normalizedValues)
@@ -333,9 +332,6 @@ internal fun normalizePortableOpaqueStableIdValuesByAccount(
                 }
                 ?: return@forEach
 
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
 
             val normalizedValues = (get(account).orEmpty() + rawValues)
                 .asSequence()
@@ -349,7 +345,6 @@ internal fun normalizePortableOpaqueStableIdValuesByAccount(
                 .values
                 .asSequence()
                 .mapNotNull { variants -> variants.minOrNull() }
-                .take(BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT)
                 .toCollection(linkedSetOf())
 
             put(account, normalizedValues)
@@ -373,9 +368,6 @@ internal fun normalizePortableCommunityMutesByAccount(
                 }
                 ?: return@forEach
 
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
 
             val incoming = rawMutes
                 .asSequence()
@@ -416,15 +408,12 @@ internal fun normalizePortableCommunityMutesByAccount(
                         PortableCommunityMute::communityName,
                     ),
                 )
-                .take(BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT)
                 .toList()
 
             put(account, normalized)
         }
 }
 
-internal const val BACKUP04A3_MAX_PORTABLE_DRAFTS_TOTAL = 100
-internal const val BACKUP04A3_MAX_PORTABLE_DRAFT_CONTENT_CHARS = 600_000
 private const val BACKUP04A3_MAX_DRAFT_ID_LENGTH = 256
 private const val BACKUP04A3_MAX_COMMUNITY_LENGTH = 100
 private const val BACKUP04A3_MAX_TITLE_LENGTH = 300
@@ -530,27 +519,6 @@ private fun PortablePostComposerDraft.normalizedForBackup04a3(): PortablePostCom
     )
 }
 
-private fun PortablePostComposerDraft.backup04a3CharacterCost(): Int =
-    id.length +
-        community.length +
-        type.length +
-        title.length +
-        body.length +
-        linkUrl.length +
-        inputMode.length +
-        (flair?.let { value ->
-            value.templateId.length +
-                value.text.length +
-                value.textColor.orEmpty().length +
-                value.backgroundColor.orEmpty().length +
-                value.richText.sumOf { item ->
-                    item.elementType.length +
-                        item.text.orEmpty().length +
-                        item.emojiRef.orEmpty().length +
-                        item.imageUrl.orEmpty().length
-                }
-        } ?: 0)
-
 internal fun normalizePortablePostComposerDraftsByAccount(
     value: Map<String, List<PortablePostComposerDraft>>,
 ): Map<String, List<PortablePostComposerDraft>> {
@@ -565,9 +533,6 @@ internal fun normalizePortablePostComposerDraftsByAccount(
                         it.length <= BACKUP03C_MAX_PORTABLE_ACCOUNT_ID_LENGTH
                 }
                 ?: return@forEach
-            if (!rows.containsKey(account) && rows.size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
             // LOW_BACKUP_SAME_ACCOUNT_KEYS_MERGE_V1 (OCB-451): two keys that trim
             // to one account merge instead of the later dropping the earlier.
             rows[account] = (rows[account].orEmpty() + rawDrafts
@@ -579,7 +544,6 @@ internal fun normalizePortablePostComposerDraftsByAccount(
         }
 
     val acceptedById = linkedMapOf<String, Pair<String, PortablePostComposerDraft>>()
-    var characterBudget = 0
     rows.entries
         .flatMap { (account, drafts) -> drafts.map { account to it } }
         .sortedWith(
@@ -588,14 +552,8 @@ internal fun normalizePortablePostComposerDraftsByAccount(
                 .thenBy { it.first },
         )
         .forEach { (account, draft) ->
-            if (acceptedById.size >= BACKUP04A3_MAX_PORTABLE_DRAFTS_TOTAL) return@forEach
             if (acceptedById.containsKey(draft.id)) return@forEach
-            val cost = draft.backup04a3CharacterCost()
-            if (characterBudget + cost > BACKUP04A3_MAX_PORTABLE_DRAFT_CONTENT_CHARS) {
-                return@forEach
-            }
             acceptedById[draft.id] = account to draft
-            characterBudget += cost
         }
 
     return buildMap {
@@ -649,7 +607,6 @@ data class PortableUserTag(
     val note: String,
 )
 
-internal const val BACKUP04A5_MAX_TAGS_PER_ACCOUNT = 2_000
 
 internal fun PortableUserTag.toUserTag(): UserTag {
     val (known, unknownColorName) = userTagColorFromStoredName(color)
@@ -678,9 +635,6 @@ internal fun normalizeWatchedCommunityNamesByAccount(
                         it.length <= BACKUP03C_MAX_PORTABLE_ACCOUNT_ID_LENGTH
                 }
                 ?: return@forEach
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
             put(account, normalizeWatchedCommunityNames(get(account).orEmpty() + rawNames).toSet())
         }
 }
@@ -698,9 +652,6 @@ internal fun normalizeSavedSearchesByAccount(
                         it.length <= BACKUP03C_MAX_PORTABLE_ACCOUNT_ID_LENGTH
                 }
                 ?: return@forEach
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
             put(account, normalizeSavedSearches(get(account).orEmpty() + rawSearches))
         }
 }
@@ -718,9 +669,6 @@ internal fun normalizePortableUserTagsByAccount(
                         it.length <= BACKUP03C_MAX_PORTABLE_ACCOUNT_ID_LENGTH
                 }
                 ?: return@forEach
-            if (!containsKey(account) && size >= BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS) {
-                return@forEach
-            }
             val merged = get(account).orEmpty().mapValues { (_, tag) -> tag.toUserTag() } +
                 rawTags.mapValues { (_, tag) -> tag.toUserTag() }
             put(
@@ -728,7 +676,6 @@ internal fun normalizePortableUserTagsByAccount(
                 normalizeUserTags(merged)
                     .toSortedMap()
                     .entries
-                    .take(BACKUP04A5_MAX_TAGS_PER_ACCOUNT)
                     .associate { (username, tag) -> username to tag.toPortableUserTag() },
             )
         }

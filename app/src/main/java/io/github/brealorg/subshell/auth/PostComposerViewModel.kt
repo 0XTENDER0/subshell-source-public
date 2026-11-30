@@ -341,6 +341,12 @@ internal class PostComposerViewModel internal constructor(
 
     fun composerPostRequirementsAuthorizationBrowserLaunchFailed() {
         composerPostRequirementsAuthorizationCoordinator.capabilityBrowserLaunchFailed()
+        composerPolicyCoordinator.postRequirementsAuthorizationDidNotStart()
+    }
+
+    /** COMPOSERAUDIT01_AN_AUTHORIZATION_THAT_DID_NOT_START_ENDS_THE_CHECK_V1 */
+    fun composerPostRequirementsAuthorizationDidNotStart() {
+        composerPolicyCoordinator.postRequirementsAuthorizationDidNotStart()
     }
 
     init {

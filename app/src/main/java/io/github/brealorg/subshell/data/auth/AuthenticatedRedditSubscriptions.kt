@@ -17,6 +17,8 @@ internal sealed interface AuthenticatedRedditSubscriptionsResult {
         val communities: List<Community>,
         val fromCache: Boolean,
         val favoriteCommunityNames: Set<String> = emptySet(),
+        /** ISSUE321: the users followed, read from Reddit; null from the cache (not kept there). */
+        val followedUsernames: Set<String>? = null,
     ) : AuthenticatedRedditSubscriptionsResult
 
     data object NotCached : AuthenticatedRedditSubscriptionsResult

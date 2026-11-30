@@ -54,6 +54,14 @@ private enum class SwipeActionChoiceTarget {
     COMMENT_RIGHT,
 }
 
+/**
+ * SWIPEAUDIT01_THE_SWIPE_SUMMARY_READS_LEFT_TO_RIGHT_V1: "← left · right →" names physical
+ * sides, so it is isolated left to right (U+2066 ... U+2069); in a right-to-left paragraph
+ * the arrows went to the opposite ends and a translated pair would swap places.
+ */
+internal fun physicalSwipeSummary(left: String, right: String): String =
+    "\u2066← $left · $right →\u2069"
+
 @Composable
 internal fun SwipeActionsSettingsSummary(
     enabled: Boolean,
@@ -118,7 +126,7 @@ internal fun SwipeActionsSettingsSummary(
 
             SwipeSummaryRow(
                 label = stringResource(R.string.set_posts),
-                value = "← ${stringResource(postLeftAction.labelRes)} · ${stringResource(postRightAction.labelRes)} →",
+                value = physicalSwipeSummary(stringResource(postLeftAction.labelRes), stringResource(postRightAction.labelRes)),
                 expanded = expandedTarget == SwipeActionSettingsTarget.POSTS,
                 onClick = {
                     onExpandedTargetChange(
@@ -148,7 +156,7 @@ internal fun SwipeActionsSettingsSummary(
 
             SwipeSummaryRow(
                 label = stringResource(R.string.set_comments),
-                value = "← ${stringResource(commentLeftAction.labelRes)} · ${stringResource(commentRightAction.labelRes)} →",
+                value = physicalSwipeSummary(stringResource(commentLeftAction.labelRes), stringResource(commentRightAction.labelRes)),
                 expanded = expandedTarget == SwipeActionSettingsTarget.COMMENTS,
                 onClick = {
                     onExpandedTargetChange(

@@ -95,7 +95,7 @@ internal class ConfiguredCustomFeedReader(
     private val callFactory: Call.Factory,
     private val endpoint: NetworkEndpoint,
     private val userAgent: String,
-    private val configuration: OAuthProviderConfiguration,
+    private val configuration: RedditAccessProfile,
     private val accountCoordinator: AuthAccountSessionCoordinator,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val postStore: RoomSubshellCacheStore? = null,
@@ -145,8 +145,7 @@ internal class ConfiguredCustomFeedReader(
     ): CustomFeedReadResult = withContext(ioDispatcher) {
         try {
             if (
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                configuration.scopes != RedditOAuth.coreReadScopes
+                !configuration.isLiveCoreReadConfiguration()
             ) {
                 return@withContext failed(CustomFeedFailureKind.CLIENT_CONFIGURATION)
             }
@@ -195,8 +194,7 @@ internal class ConfiguredCustomFeedReader(
             }
 
             if (
-                session.clientMode != configuration.clientMode ||
-                session.clientIdFingerprint != configuration.clientIdFingerprint
+                !session.belongsTo(configuration)
             ) {
                 return@withContext failed(CustomFeedFailureKind.CLIENT_CONFIGURATION)
             }
@@ -256,8 +254,7 @@ internal class ConfiguredCustomFeedReader(
                 ?: return@withContext CustomFeedPostReadResult.Failed(CustomFeedPostsFailureKind.PROTOCOL)
             if (
                 account.isEmpty() ||
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                !configuration.scopes.containsAll(RedditOAuth.coreReadScopes)
+                !configuration.isLiveConfigurationFor(RedditOAuth.coreReadScopes)
             ) {
                 return@withContext CustomFeedPostReadResult.Failed(
                     CustomFeedPostsFailureKind.CLIENT_CONFIGURATION,
@@ -360,8 +357,7 @@ internal class ConfiguredCustomFeedReader(
             val pathSegments = customFeedApiPathSegments(feedPath) ?: return@withContext null
             if (
                 account.isEmpty() ||
-                configuration.clientMode != OAuthClientMode.REDREADER_COMPATIBILITY ||
-                !configuration.scopes.containsAll(RedditOAuth.coreReadScopes) ||
+                !configuration.isLiveConfigurationFor(RedditOAuth.coreReadScopes) ||
                 accountCoordinator.activeAuthenticatedAccountId() != account
             ) {
                 return@withContext null

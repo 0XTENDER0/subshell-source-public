@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import io.github.brealorg.subshell.ui.shortAge
 
 internal enum class FeedsSettingsPreviewFocus {
     UNREAD,
@@ -329,7 +330,7 @@ private fun FeedPreviewCanvasPost(
                     ),
                 )
                 Text(
-                    "· $age",
+                    "· ${shortAge(age)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

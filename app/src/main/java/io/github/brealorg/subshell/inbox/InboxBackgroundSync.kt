@@ -167,6 +167,18 @@ internal class InboxBackgroundEventStore(
         }
     }
 
+    /** The account the background check was last scheduled for, or null. */
+    fun checkedAccount(): String? = preferences.getString(CHECKED_ACCOUNT_KEY, null)
+
+    fun noteCheckedAccount(accountStableId: String) {
+        val account = accountStableId.trim()
+        require(account.isNotEmpty()) { "Inbox background account stable ID cannot be blank" }
+        val previous = preferences.getString(CHECKED_ACCOUNT_KEY, null)
+        if (previous == account) return
+        if (previous != null) runCatching { reset(account) }
+        preferences.edit().putString(CHECKED_ACCOUNT_KEY, account).apply()
+    }
+
     fun reconcile(
         accountStableId: String,
         currentEventKeys: List<String>,
@@ -285,6 +297,10 @@ internal object InboxBackgroundSyncScheduler {
             )
             .addTag(INBOX_BACKGROUND_SYNC_TAG)
             .build()
+        // INBOXAUDIT01_ANOTHER_ACCOUNTS_TURN_RETAKES_THE_BASELINE_V1: the work checks one account at a
+        // time; an account that gets it back after another account's turn starts from a new
+        // baseline, so what arrived meanwhile (and was not checked) is not announced at once.
+        InboxBackgroundEventStore(context).noteCheckedAccount(account)
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniquePeriodicWork(
                 INBOX_BACKGROUND_SYNC_UNIQUE_WORK,
@@ -294,6 +310,13 @@ internal object InboxBackgroundSyncScheduler {
     }
 
     // INBOX02_SYNC_ONLY_WITH_NOTIFICATIONS_V1
+    /** Cancels the check only while it is still scheduled for [accountStableId] (NOTIFAUDIT01). */
+    fun cancelIfStillFor(context: Context, accountStableId: String) {
+        val scheduledFor = runCatching { InboxBackgroundEventStore(context).checkedAccount() }.getOrNull()
+        if (scheduledFor != null && scheduledFor != accountStableId.trim()) return
+        cancel(context)
+    }
+
     fun cancel(context: Context) {
         WorkManager.getInstance(context.applicationContext)
             .cancelUniqueWork(INBOX_BACKGROUND_SYNC_UNIQUE_WORK)
@@ -362,7 +385,10 @@ internal class InboxBackgroundSyncWorker(
         if (accountStillSignedIn == false) {
             Log.d(INBOX_BACKGROUND_LOG_TAG, "account-gone account=$account")
             recordCheck("account_gone")
-            InboxBackgroundSyncScheduler.cancel(applicationContext)
+            // NOTIFAUDIT01_A_STALE_CHECK_LEAVES_THE_NEW_ACCOUNTS_SCHEDULE_V1 (code review
+            // 2026-11-24): by now the unique work may be the next account's (UPDATE keeps the
+            // name); only a schedule that is still this account's is cancelled.
+            InboxBackgroundSyncScheduler.cancelIfStillFor(applicationContext, account)
             return Result.success()
         }
         val eventStore = InboxBackgroundEventStore(applicationContext)
@@ -695,15 +721,21 @@ internal const val INBOX_BACKGROUND_SYNC_UNIQUE_WORK = "subshell-inbox-backgroun
 private const val INBOX_BACKGROUND_PREFERENCES = "subshell_inbox_background"
 private const val BASELINE_TAKEN_AT_SUFFIX = "@at"
 
+private const val CHECKED_ACCOUNT_KEY = "checked_account"
+
 /**
- * LOW_INBOX_STALE_BASELINE_IS_RETAKEN_V1 (OCB-557): the worker runs every
- * 15 minutes for the active account only. A baseline older than this (another
- * account was active, or notifications were off for weeks) no longer says
- * what the reader has seen; it is retaken silently instead of announcing
- * everything that arrived since as new. A baseline without a time (written
- * before this rule) or from the future counts as stale too.
+ * LOW_INBOX_STALE_BASELINE_IS_RETAKEN_V1 (OCB-557): a baseline older than this
+ * no longer says what the reader has seen; it is retaken silently instead of
+ * announcing everything that arrived since as new. A baseline without a time
+ * (written before this rule) or from the future counts as stale too.
+ *
+ * INBOXAUDIT01_A_CHECK_HELD_BACK_BY_ANDROID_STILL_NOTIFIES_V1 (code review 2026-11-24): this was
+ * 2 hours, but Android holds the 15-minute check for many hours in Doze, in the App Standby
+ * buckets or without a network, so a night's messages were never notified. The two cases the age
+ * stood for have their own resets now: another account's turn (noteCheckedAccount) and
+ * notifications turned on again (the settings switch); the age is only a last limit.
  */
-internal const val INBOX_BACKGROUND_BASELINE_MAX_AGE_MS = 2L * 60L * 60L * 1_000L
+internal const val INBOX_BACKGROUND_BASELINE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1_000L
 
 internal fun inboxBackgroundBaselineFresh(takenAtEpochMs: Long, nowEpochMs: Long): Boolean =
     takenAtEpochMs > 0L &&

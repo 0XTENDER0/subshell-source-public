@@ -12,12 +12,14 @@ import io.github.brealorg.subshell.model.MediaFormat
 import io.github.brealorg.subshell.model.Poll
 import io.github.brealorg.subshell.model.PollOption
 import io.github.brealorg.subshell.model.Post
+import io.github.brealorg.subshell.model.ScaledImage
 import io.github.brealorg.subshell.model.PostKind
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -72,7 +74,7 @@ internal data class RedditPostDataDto(
     val crosspostParentList: List<RedditCrosspostParentDto> = emptyList(),
     val preview: RedditPreviewDto? = null,
     @SerialName("gallery_data") val galleryData: RedditGalleryDataDto? = null,
-    @SerialName("media_metadata") val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
+    @SerialName("media_metadata") @Serializable(with = TolerantMediaMetadataSerializer::class) val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
     // EDITREADBACK01_EDITED_STAMP_V1: false, or epoch seconds of the last edit.
     val edited: JsonElement? = null,
     // POLLDATA02_TOP_LEVEL_FALSE_IS_NO_POLL_V1: Reddit also sends false at the
@@ -131,7 +133,7 @@ internal data class RedditCrosspostParentDto(
     val permalink: String? = null,
     val preview: RedditPreviewDto? = null,
     @SerialName("gallery_data") val galleryData: RedditGalleryDataDto? = null,
-    @SerialName("media_metadata") val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
+    @SerialName("media_metadata") @Serializable(with = TolerantMediaMetadataSerializer::class) val mediaMetadata: Map<String, RedditMediaMetadataDto> = emptyMap(),
     @SerialName("poll_data")
     @Serializable(with = RedditCrosspostPollDataSerializer::class)
     val pollData: RedditPollDataDto? = null,
@@ -234,6 +236,8 @@ internal data class RedditPreviewDto(
 @Serializable
 internal data class RedditPreviewImageDto(
     val source: RedditPreviewImageSourceDto? = null,
+    // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1
+    val resolutions: List<RedditPreviewImageSourceDto> = emptyList(),
     val variants: RedditPreviewImageVariantsDto = RedditPreviewImageVariantsDto(),
 )
 
@@ -266,6 +270,40 @@ internal data class RedditGalleryItemDto(
     val caption: String? = null,
     @SerialName("outbound_url") val outboundUrl: String? = null,
 )
+
+// MEDIAMETA01_ONE_BAD_PICTURE_DOES_NOT_HIDE_THE_POST_V1 (diagnostic report 2026-11-21: a
+// release build left a feed post out with json_path=...media_metadata): media_metadata is
+// read entry by entry. A value that is not an object (null, a list) reads as no metadata; a
+// null field inside an entry takes its default; an entry that still cannot be read is left
+// out, so the post keeps its other pictures instead of disappearing from the listing.
+internal object TolerantMediaMetadataSerializer : KSerializer<Map<String, RedditMediaMetadataDto>> {
+    private val delegate = kotlinx.serialization.builtins.MapSerializer(
+        String.serializer(),
+        RedditMediaMetadataDto.serializer(),
+    )
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): Map<String, RedditMediaMetadataDto> {
+        val jsonDecoder = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val element = jsonDecoder.decodeJsonElement() as? kotlinx.serialization.json.JsonObject ?: return emptyMap()
+        return buildMap {
+            element.forEach { (key, value) ->
+                val entry = value as? kotlinx.serialization.json.JsonObject ?: return@forEach
+                val withoutNulls = kotlinx.serialization.json.JsonObject(
+                    entry.filterValues { field -> field !is kotlinx.serialization.json.JsonNull },
+                )
+                try {
+                    put(key, jsonDecoder.json.decodeFromJsonElement(RedditMediaMetadataDto.serializer(), withoutNulls))
+                } catch (_: SerializationException) {
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Map<String, RedditMediaMetadataDto>) =
+        delegate.serialize(encoder, value)
+}
 
 @Serializable
 internal data class RedditMediaMetadataDto(
@@ -475,6 +513,9 @@ internal fun RedditPostDataDto.toPost(nowEpochSeconds: Long): Post {
                 remoteImageUri = remoteImageUrl,
                 caption = caption,
                 outboundUrl = outboundUrl,
+                scaledImages = metadata.previews.mapNotNull { copy ->
+                    scaledImage(copy.url, copy.width)
+                },
             )
         }
     val kind = when {
@@ -557,6 +598,15 @@ internal fun RedditPostDataDto.toPost(nowEpochSeconds: Long): Post {
             null -> 0
         },
         remoteImageUri = imageUrl,
+        // ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: Reddit's copies of
+        // a still image; a GIF, video or gallery shows something else.
+        scaledImages = if (kind == PostKind.IMAGE || kind == PostKind.LINK) {
+            preview?.images?.firstOrNull()?.resolutions.orEmpty().mapNotNull { copy ->
+                scaledImage(copy.url, copy.width)
+            }
+        } else {
+            emptyList()
+        },
         videoWidth = if (kind == PostKind.VIDEO) {
             previewSource?.width?.takeIf { it > 0 }
                 ?: redditVideo?.width?.takeIf { it > 0 }
@@ -638,6 +688,7 @@ private fun RedditCrosspostParentDto.toCrosspostPreview(
         spoiler = sourcePost.spoiler,
         nsfw = sourcePost.nsfw,
         remoteImageUri = sourcePost.remoteImageUri,
+        scaledImages = sourcePost.scaledImages,
         videoWidth = sourcePost.videoWidth,
         videoHeight = sourcePost.videoHeight,
         externalUrl = sourcePost.externalUrl,
@@ -853,4 +904,11 @@ internal fun redditPostIsRemoved(removed: Boolean?, removedByCategory: String?):
     if (removed != null) return removed
     val category = removedByCategory?.trim()?.lowercase()?.takeIf(String::isNotEmpty) ?: return false
     return category != "deleted" && category != "author"
+}
+
+/** ISSUE312_FEED_IMAGES_USE_REDDITS_SCALED_COPIES_V1: one usable scaled copy, HTTPS only. */
+private fun scaledImage(url: String?, width: Int?): ScaledImage? {
+    val usableWidth = width?.takeIf { it > 0 } ?: return null
+    val uri = url?.decodeRedditUrlEntities()?.httpsUrlOrNull() ?: return null
+    return ScaledImage(uri = uri, width = usableWidth)
 }

@@ -399,6 +399,11 @@ internal class ModerationQueueCoordinator(
         ) {
             return
         }
+        // MODAUDIT01_THE_READ_BACK_RELOADS_ONLY_THE_QUEUE_SHOWN_V1 (code review 2026-11-24): a
+        // late answer for another account rebuilt the state for that account (the shown
+        // account's directory and queue were wiped), and an action from a post's menu with no
+        // queue open read the community's queue from Reddit for nobody.
+        if (!current.matchesAccount(request.accountStableId) || shown == null) return
         val queueScope = if (
             current.matchesAccount(request.accountStableId) &&
             current.queueCommunityName == REDDIT_MODERATION_AGGREGATE_QUEUE

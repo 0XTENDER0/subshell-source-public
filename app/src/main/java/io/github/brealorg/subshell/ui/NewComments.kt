@@ -43,19 +43,21 @@ internal class CommentVisitHistory private constructor(
         commentIds: Set<String>,
     ): CommentVisitHistory {
         val key = commentVisitKey(accountStableId, postId)
-        val accumulatedIds = entries
-            .lastOrNull { entry -> entry.key == key }
-            ?.commentIds
-            .orEmpty() + commentIds
+        // COMMENTAUDIT01_RECORDING_A_VISIT_DOES_NOT_SORT_V1 (review 2026-11-23): this runs on the
+        // main thread after every load in a thread; sorting up to 50 000 ids here took ~47 ms
+        // (JVM, 49 000 ids) per load. encode() sorts on the writer thread.
+        val previousIds = entries.lastOrNull { entry -> entry.key == key }?.commentIds.orEmpty()
+        val accumulatedIds = LinkedHashSet<String>(previousIds.size + commentIds.size).apply {
+            addAll(previousIds)
+            addAll(commentIds)
+        }
         val retained = entries.filterNot { entry -> entry.key == key }.toMutableList()
         if (accumulatedIds.size <= MAX_COMMENT_IDS) {
-            retained += CommentVisitEntry(key, accumulatedIds.toSortedSet())
+            retained += CommentVisitEntry(key, accumulatedIds)
         }
-        while (
-            retained.size > MAX_VISITED_POSTS ||
-            retained.sumOf { entry -> entry.commentIds.size } > MAX_COMMENT_IDS
-        ) {
-            retained.removeAt(0)
+        var total = retained.sumOf { entry -> entry.commentIds.size }
+        while (retained.size > MAX_VISITED_POSTS || total > MAX_COMMENT_IDS) {
+            total -= retained.removeAt(0).commentIds.size
         }
         return CommentVisitHistory(retained)
     }
@@ -170,20 +172,6 @@ internal fun newDescendantCount(comment: Comment, newIds: Set<String>): Int {
 internal fun Comment.knownMoreCommentIds(): Set<String> = moreChildIds
     .mapTo(linkedSetOf()) { id -> if (id.startsWith("t1_")) id else "t1_$id" }
 
-internal fun encodeCommentVisitBaseline(commentIds: Set<String>?): String = when (commentIds) {
-    null -> COMMENT_BASELINE_MISSING
-    else -> COMMENT_BASELINE_PRESENT + encodeCommentIdSet(commentIds)
-}
-
-internal fun decodeCommentVisitBaseline(encoded: String): CommentVisitBaseline = when {
-    encoded == COMMENT_BASELINE_MISSING -> CommentVisitBaseline(false, emptySet())
-    encoded.startsWith(COMMENT_BASELINE_PRESENT) -> CommentVisitBaseline(
-        exists = true,
-        commentIds = decodeCommentIdSet(encoded.removePrefix(COMMENT_BASELINE_PRESENT)),
-    )
-    else -> CommentVisitBaseline(false, emptySet())
-}
-
 private fun commentVisitKey(accountStableId: String, postId: String): String =
     "$accountStableId$COMMENT_VISIT_KEY_SEPARATOR$postId"
 
@@ -204,8 +192,6 @@ private fun String.fromStorageToken(): String? = runCatching {
 }.getOrNull()
 
 private const val COMMENT_VISIT_KEY_SEPARATOR = "\u0000"
-private const val COMMENT_BASELINE_MISSING = "v1:none"
-private const val COMMENT_BASELINE_PRESENT = "v1:seen:"
 private const val LOCAL_COMMENT_ID_PREFIX = "local-comment-"
 private const val MAX_VISITED_POSTS = 100
 private const val MAX_COMMENT_IDS = 50_000

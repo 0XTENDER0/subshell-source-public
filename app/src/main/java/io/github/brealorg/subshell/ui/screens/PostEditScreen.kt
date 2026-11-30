@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import io.github.brealorg.subshell.ui.MarkdownAction
 import io.github.brealorg.subshell.ui.applyMarkdownAction
+import io.github.brealorg.subshell.ui.markdownPlaceholders
 import io.github.brealorg.subshell.ui.components.ComposerBodyHeader
 import io.github.brealorg.subshell.ui.components.ComposerFormattingDock
 import io.github.brealorg.subshell.ui.components.MarkdownComposerPreview
@@ -108,6 +109,7 @@ fun PostEditScreen(
     // or checking, the text already belongs to the request; edits would not
     // reach Reddit.
     val inputLocked = scopedState.inProgress
+    val markdownWords = markdownPlaceholders()
     fun applyFormat(action: MarkdownAction) {
         if (inputLocked) return
         val edit = applyMarkdownAction(
@@ -115,6 +117,7 @@ fun PostEditScreen(
             selectionStart = editor.selection.start,
             selectionEnd = editor.selection.end,
             action = action,
+            placeholders = markdownWords,
         )
         editor.edit {
             replace(0, length, edit.text)

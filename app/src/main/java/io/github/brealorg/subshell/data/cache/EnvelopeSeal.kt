@@ -94,12 +94,17 @@ internal class DataKeyVault(
     private fun load(): ByteArray {
         if (file.exists()) {
             val text = file.readText()
+            // SEALAUDIT01_A_LOST_KEYSTORE_KEY_GIVES_A_NEW_DATA_KEY_V1: the app's wrapper is bounded
+            // (BoundedSealCipher), which hands a failed tag on inside an IllegalStateException; only
+            // the bare exception was caught, so a lost Keystore key left every seal failing for good.
             val unwrapped = try {
                 unwrap(text)
             } catch (_: AEADBadTagException) {
                 null
             } catch (_: IllegalArgumentException) {
                 null
+            } catch (error: IllegalStateException) {
+                if (error.cause is AEADBadTagException) null else throw error
             }
             if (unwrapped != null) return unwrapped
         }

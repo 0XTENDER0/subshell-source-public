@@ -79,10 +79,9 @@ import org.robolectric.annotation.Config
  * connect flow. The owner-less and invalid-routing paths stay with
  * AuthConnectViewModelCallbackRoutingTest.
  *
- * Quiet owners: the post delete and post edit coordinators only claim a
- * callback while they hold an active authorization request (comment delete
- * claims its owner-bound record like comment edit since LOW9, OCB-407), post
- * manage and the wiki/profile reads are routed by their context key, and the
+ * Quiet owners: post manage and the wiki/profile reads are routed by their
+ * context key (comment delete claims its owner-bound record like comment edit
+ * since LOW9, OCB-407, and post edit and delete since WRITEAUDIT01), and the
  * moderator team claims one only with an in-memory pending team request.
  * Without that they touch nothing; the armed and contextual cases below
  * show where they route. The moderator team case arms one of its three
@@ -99,8 +98,9 @@ class AuthConnectViewModelCallbackOwnerRoutingTest {
         AuthCapabilityAuthorizationOwner.COMMENT_WRITE to "commentWrite",
         AuthCapabilityAuthorizationOwner.COMMENT_EDIT to "commentEdit",
         AuthCapabilityAuthorizationOwner.COMMENT_DELETE to "commentDelete",
-        AuthCapabilityAuthorizationOwner.POST_EDIT to null,
-        AuthCapabilityAuthorizationOwner.POST_DELETE to null,
+        // WRITEAUDIT01: post edit and delete claim their owner-bound record like comment delete.
+        AuthCapabilityAuthorizationOwner.POST_EDIT to "postEdit",
+        AuthCapabilityAuthorizationOwner.POST_DELETE to "postDelete",
         AuthCapabilityAuthorizationOwner.POST_MANAGE to null,
         AuthCapabilityAuthorizationOwner.MODERATION_ACTION to "moderationAction",
         AuthCapabilityAuthorizationOwner.MODERATION_REASON to "removalReason",
@@ -118,7 +118,9 @@ class AuthConnectViewModelCallbackOwnerRoutingTest {
         AuthCapabilityAuthorizationOwner.MODMAIL_READ to "modmailRead",
         AuthCapabilityAuthorizationOwner.MODERATION_LOG to "moderationLog",
         AuthCapabilityAuthorizationOwner.MODERATION_USERS to "moderatorUserManagement",
-        AuthCapabilityAuthorizationOwner.MODERATION_TEAM to null,
+        // MODAUDIT01: a moderator-team callback nobody holds a request for (process death) is
+        // claimed and dropped by the team route, no longer left stored.
+        AuthCapabilityAuthorizationOwner.MODERATION_TEAM to "moderatorTeam",
         AuthCapabilityAuthorizationOwner.PROFILE_HISTORY to "profileHistory",
         AuthCapabilityAuthorizationOwner.COMMUNITY_WIKI_READ to "communityWiki",
     )

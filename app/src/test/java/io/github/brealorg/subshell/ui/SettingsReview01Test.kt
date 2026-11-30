@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
@@ -141,11 +142,12 @@ class SettingsReview01Test {
 
         assertTrue(state.systemRemovesAnimations)
         assertTrue(state.motionReduced)
-        assertFalse(state.reduceMotion)
     }
 
     @Test
-    fun androidsRemoveAnimationsReducesMotionAndTheRowSaysWhy() {
+    fun androidsRemoveAnimationsReducesMotionWithNoSwitchOfOurOwn() {
+        // APPEARANCE01_MOTION_FOLLOWS_ANDROID_ONLY_V1 (owner 2026-11-28): the app's Reduce motion
+        // row is retired; Android's Remove animations is the one switch.
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         ensureWorkManagerInitialized(context)
         val state = SubshellState(initialInteractionSideConfigured = true)
@@ -163,17 +165,9 @@ class SettingsReview01Test {
         }
         composeRule.waitForIdle()
 
-        assertFalse(state.reduceMotion)
         assertTrue(state.systemRemovesAnimations)
         assertTrue(state.motionReduced)
-        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
-            .performScrollToNode(hasText("On because Android's Remove animations is on"))
-        val row = composeRule.onAllNodes(
-            hasText("On because Android's Remove animations is on", substring = true) and
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled),
-            useUnmergedTree = false,
-        ).fetchSemanticsNodes()
-        assertEquals(1, row.size)
+        assertEquals(0, composeRule.onAllNodesWithText("Reduce motion").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -181,7 +175,6 @@ class SettingsReview01Test {
         listOf("post drafts", "muted communities", "retention", "private notes", "moderator responses").forEach { query ->
             assertTrue(query, "backup" in settingsSearchResult(query).itemKeys)
         }
-        assertTrue("reduced-motion" in settingsSearchResult("remove animations").itemKeys)
     }
 
     private fun snapshot(settings: SubshellSettings) = SettingsSnapshot(

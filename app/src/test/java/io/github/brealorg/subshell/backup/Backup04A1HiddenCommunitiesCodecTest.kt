@@ -115,9 +115,9 @@ class Backup04A1HiddenCommunitiesCodecTest {
     @Test
     fun opaqueStableIdNormalizerIsDeterministicAndBounded() {
         val oversized = linkedMapOf<String, Set<String>>()
-        repeat(BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS + 5) { row ->
+        repeat(64 + 5) { row ->
             oversized["Account-$row"] = buildSet {
-                repeat(BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT + 5) { value ->
+                repeat(500 + 5) { value ->
                     add("community-$value")
                 }
             }
@@ -125,12 +125,9 @@ class Backup04A1HiddenCommunitiesCodecTest {
 
         val normalized = normalizePortableOpaqueStableIdValuesByAccount(oversized)
 
-        assertEquals(BACKUP03C_MAX_PORTABLE_ACCOUNT_ROWS, normalized.size)
-        assertTrue(
-            normalized.values.all {
-                it.size <= BACKUP03C_MAX_PORTABLE_VALUES_PER_ACCOUNT
-            },
-        )
+        // BACKUP10_A_BACKUP_KEEPS_EVERY_ITEM_V1: nothing is cut by count any more (was 64 accounts x 500).
+        assertEquals(64 + 5, normalized.size)
+        assertTrue(normalized.values.all { it.size == 500 + 5 })
         assertEquals(normalized, normalizePortableOpaqueStableIdValuesByAccount(oversized))
     }
 

@@ -21,12 +21,7 @@ internal fun OAuthProviderConfiguration.requestingCurrentScopesOf(
     val account = accountStableId?.trim()?.takeIf(String::isNotEmpty) ?: return this
     val current = runCatching { store.session(account) }
         .getOrNull()
-        ?.takeIf { session ->
-            session.provider == provider &&
-                session.clientMode == clientMode &&
-                session.clientIdFingerprint.isNotEmpty() &&
-                constantTimeEquals(session.clientIdFingerprint, clientIdFingerprint)
-        }
+        ?.takeIf { session -> session.belongsTo(this) }
         ?.tokens
         ?.scope
         ?.oauthScopeSet()

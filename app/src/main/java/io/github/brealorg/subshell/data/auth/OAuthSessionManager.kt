@@ -173,7 +173,19 @@ internal class OAuthSessionManager(
             return@withLock AuthSessionResult.StorageFailure
         } ?: return@withLock AuthSessionResult.NoPendingCallback
 
-        store.deleteCallback()
+        // AUTHAUDIT03_A_CALLBACK_IS_DELETED_ONLY_BY_ITS_OWNER_V1: a callback for
+        // another owner, account or context (a capability's, while sign-in
+        // looks, or the other way round) is not this manager's to throw away.
+        // Deleting it first made the capability's authorization impossible to
+        // finish. One of ours that no longer fits the client is still removed.
+        if (
+            callback.accountStableId != authorizationAccountStableId ||
+            callback.authorizationOwnerKey != normalizedAuthorizationOwnerKey ||
+            callback.authorizationContextKey != normalizedAuthorizationContextKey
+        ) {
+            return@withLock AuthSessionResult.ClientConfigurationMismatch
+        }
+        runCatching { store.deleteCallback() }
         if (
             callback.provider != configuration.provider ||
             callback.clientMode != configuration.clientMode ||
@@ -186,10 +198,7 @@ internal class OAuthSessionManager(
             !constantTimeEquals(
                 callback.scopeFingerprint,
                 configuration.scopeFingerprint,
-            ) ||
-            callback.accountStableId != authorizationAccountStableId ||
-            callback.authorizationOwnerKey != normalizedAuthorizationOwnerKey ||
-            callback.authorizationContextKey != normalizedAuthorizationContextKey
+            )
         ) {
             return@withLock AuthSessionResult.ClientConfigurationMismatch
         }
@@ -343,7 +352,15 @@ internal class OAuthSessionManager(
         cachedSession = null
         AuthLogoutResult(
             localSessionCleared = runCatching { storedSession() == null }.getOrDefault(false),
-            remoteRevocationSucceeded = remoteResult == null || remoteResult is OAuthEndpointResult.Success,
+            // AUTHAUDIT10_LOGOUT_SAYS_WHEN_NOTHING_WAS_REVOKED_V1: true only when
+            // there was nothing to revoke or Reddit accepted the revoke. A session
+            // from another client (changed Client ID) cannot be revoked with this
+            // one and used to count as revoked.
+            remoteRevocationSucceeded = when {
+                session == null -> true
+                remoteResult == null -> false
+                else -> remoteResult is OAuthEndpointResult.Success
+            },
         )
     }
 
@@ -418,11 +435,7 @@ internal class OAuthSessionManager(
 }
 
 internal fun StoredOAuthSession.matches(configuration: OAuthProviderConfiguration): Boolean =
-    provider == configuration.provider &&
-        clientMode == configuration.clientMode &&
-        clientIdFingerprint.isNotEmpty() &&
-        constantTimeEquals(clientIdFingerprint, configuration.clientIdFingerprint) &&
-        tokens.grants(configuration.scopes)
+    belongsTo(configuration) && tokens.grants(configuration.scopes)
 
 internal fun String.oauthScopeSet(): Set<String> =
     split(' ').filter(String::isNotBlank).toSet()

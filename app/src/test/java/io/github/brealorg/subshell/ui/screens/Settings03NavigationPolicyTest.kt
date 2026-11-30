@@ -8,7 +8,9 @@ import org.junit.Test
 class Settings03NavigationPolicyTest {
     @Test
     // ISSUE286_SETTINGS_UPDATES_V1: Updates joined the nine, before Help & about.
-    fun rootHasTenTaskBasedDestinationsInProductOrder() {
+    // SETTINGSMAP01 (2026-11-29): Notifications and Privacy & security joined after Comments,
+    // and Advanced is listed only in a debug build (SettingsMap01Test pins the release list).
+    fun rootHasTaskBasedDestinationsInProductOrder() {
         assertEquals(
             listOf(
                 SettingsDestination.ACCOUNTS,
@@ -17,12 +19,14 @@ class Settings03NavigationPolicyTest {
                 SettingsDestination.FEEDS,
                 SettingsDestination.MEDIA,
                 SettingsDestination.COMMENTS,
+                SettingsDestination.NOTIFICATIONS,
+                SettingsDestination.PRIVACY,
                 SettingsDestination.BACKUP,
                 SettingsDestination.ADVANCED,
                 SettingsDestination.UPDATES,
                 SettingsDestination.ABOUT,
             ),
-            settingsRootDestinations,
+            settingsRootDestinationsFor(debug = true),
         )
     }
 
@@ -48,7 +52,8 @@ class Settings03NavigationPolicyTest {
                 destination = SettingsDestination.ROOT,
                 query = "video mobile",
                 searchResult = result,
-                section = "Media & links",
+                // SETTINGSMAP01_VIDEO_IS_A_PAGE_UNDER_MEDIA_V1: the video rows are their own section.
+                section = "Video",
                 debug = true,
             ),
         )
@@ -63,7 +68,7 @@ class Settings03NavigationPolicyTest {
                 SettingsDestination.NAVIGATION,
                 "",
                 blankSearch,
-                "Home & feeds",
+                NAVIGATION_BARS_SECTION,
                 debug = false,
             ),
         )

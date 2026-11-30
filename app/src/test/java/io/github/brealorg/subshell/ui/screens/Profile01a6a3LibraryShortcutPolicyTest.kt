@@ -13,7 +13,7 @@ class Profile01a6a3LibraryShortcutPolicyTest {
             authenticated = true,
         )
         assertEquals(
-            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading"),
+            listOf("Posts", "Comments", "Saved", "Upvotes", "Downvotes", "Hidden", "Blocked", "Drafts", "Reading", "Following"),
             tabs,
         )
         assertFalse(tabs.contains("Library"))

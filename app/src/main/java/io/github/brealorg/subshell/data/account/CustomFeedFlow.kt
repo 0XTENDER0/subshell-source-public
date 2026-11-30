@@ -14,14 +14,22 @@ data class CustomFeedSummary(
     val redditFavorite: Boolean = false,
 )
 
+// CUSTOMFEEDAUDIT01_CUSTOM_FEED_TEXTS_ARE_RESOURCES_V1: [displayLabel] is the English name (code,
+// tests); the screen shows [labelRes].
 enum class CustomFeedVisibility(
     val apiValue: String,
     val displayLabel: String,
+    @androidx.annotation.StringRes val labelRes: Int,
 ) {
-    PRIVATE("private", "Private"),
-    PUBLIC("public", "Public"),
-    HIDDEN("hidden", "Hidden"),
+    PRIVATE("private", "Private", io.github.brealorg.subshell.R.string.custom_feed_visibility_private),
+    PUBLIC("public", "Public", io.github.brealorg.subshell.R.string.custom_feed_visibility_public),
+    HIDDEN("hidden", "Hidden", io.github.brealorg.subshell.R.string.custom_feed_visibility_hidden),
 }
+
+/** The shown name of Reddit's visibility value: a known one from resources, an unknown one as Reddit sent it. */
+@androidx.annotation.StringRes
+internal fun customFeedVisibilityLabelRes(apiValue: String): Int? =
+    CustomFeedVisibility.entries.firstOrNull { it.apiValue.equals(apiValue.trim(), ignoreCase = true) }?.labelRes
 
 data class CustomFeedCreateRequest(
     val accountStableId: String,
@@ -94,9 +102,6 @@ data class CustomFeedPostsUiState(
     fun matches(accountStableId: String, feedPath: String): Boolean =
         this.accountStableId == accountStableId && this.feedPath == feedPath
 }
-
-internal fun customFeedCountLabel(count: Int): String =
-    "$count ${if (count == 1) "feed" else "feeds"}"
 
 internal fun customFeedPathSegments(rawPath: String): List<String>? {
     val segments = rawPath.trim().trim('/').split('/').filter(String::isNotBlank)

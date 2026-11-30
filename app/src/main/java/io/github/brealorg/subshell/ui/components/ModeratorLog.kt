@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.brealorg.subshell.data.account.ModeratorLogUiState
 import io.github.brealorg.subshell.data.account.RedditModeratorLogEntry
+import io.github.brealorg.subshell.ui.shortAge
 import io.github.brealorg.subshell.ui.symbols.Symbols
 import java.time.Duration
 import java.time.Instant
@@ -301,8 +302,10 @@ private fun ModeratorLogRow(entry: RedditModeratorLogEntry) {
                             append(entry.moderatorName)
                             append(" · ")
                             append(
-                                moderatorLogRelativeAgeLabel(
-                                    epochSeconds = entry.createdEpochSeconds,
+                                shortAge(
+                                    moderatorLogRelativeAgeLabel(
+                                        epochSeconds = entry.createdEpochSeconds,
+                                    ),
                                 ),
                             )
                         },

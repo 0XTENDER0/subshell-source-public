@@ -20,10 +20,24 @@ internal const val APP_LOCK_DEFAULT_DELAY_MINUTES = 1
 internal val APP_LOCK_PRESET_DELAY_MINUTES = listOf(0, 1, 5, 15, 60)
 
 /**
- * A trip out of the app that Subshell started itself (browser login, picker,
- * backup file, share sheet) does not lock, unless it lasts longer than this.
+ * A trip out of the app that Subshell started and waits to come back from
+ * (sign-in, picker, backup file) does not lock, unless it lasts longer than this.
  */
 internal const val APP_LOCK_EXTERNAL_TRIP_GRACE_MS = 10 * 60 * 1_000L
+
+/**
+ * APPLOCKAUDIT01_ONLY_A_TRIP_THAT_COMES_BACK_IS_EXEMPT_V1: a start that waits for a result
+ * ([requestCode] >= 0: pickers, backup files, the Auth Tab), one of Subshell's own screens (the
+ * sign-in window), or a sign-in in the browser. A plain start (a link in the browser, a share
+ * sheet: `startActivity` passes -1) leaves the app like Home does.
+ */
+internal fun startsAnExemptAppLockTrip(
+    requestCode: Int,
+    intent: android.content.Intent,
+    ownPackage: String,
+    authorizationLaunch: Boolean,
+): Boolean =
+    authorizationLaunch || requestCode >= 0 || intent.component?.packageName == ownPackage
 
 internal data class AppLockSettings(
     val enabled: Boolean = false,
@@ -66,6 +80,12 @@ internal class AppLockController(initial: AppLockSettings) {
     private var backgroundSinceMs: Long? = null
     private var externalTripStartedMs: Long? = null
 
+    /**
+     * SEC320_NOTHING_FROM_OUTSIDE_RUNS_UNDER_THE_LOCK_V1: told when the lock comes off (unlock or
+     * lock turned off), so what waited for it runs at once. Set by the activity, cleared on destroy.
+     */
+    var onUnlocked: (() -> Unit)? = null
+
     /** Turning the lock on does not lock now: the user has just unlocked to do it. */
     fun updateSettings(next: AppLockSettings) {
         settings = next.normalized()
@@ -73,6 +93,7 @@ internal class AppLockController(initial: AppLockSettings) {
             locked = false
             backgroundSinceMs = null
             externalTripStartedMs = null
+            onUnlocked?.invoke()
         }
     }
 
@@ -118,6 +139,7 @@ internal class AppLockController(initial: AppLockSettings) {
 
     fun unlock() {
         locked = false
+        onUnlocked?.invoke()
     }
 }
 
@@ -159,6 +181,11 @@ internal object AppLockSettingsStore {
         // LOW_INBOX_HIDING_CONTENT_REDACTS_SHOWN_NOTIFICATIONS_V1 (OCB-563)
         if (!hidBefore && normalized.hidesNotificationContent) {
             runCatching { InboxNotificationCenter.redactShownNotifications(context) }
+            // APPLOCKAUDIT01_HIDING_CONTENT_REDACTS_SHOWN_COMMUNITY_NOTIFICATIONS_V1
+            runCatching {
+                io.github.brealorg.subshell.communityposts.CommunityPostNotificationCenter
+                    .redactShownNotifications(context)
+            }
         }
         // ISSUE267_INBOX_AND_POSTS_WIDGETS_V1: the widgets hide or show their content with it.
         if (hidBefore != normalized.hidesNotificationContent) {
@@ -217,12 +244,51 @@ internal class AppUnlockPromptGate {
         inFlight = true
     }
 
-    fun onPromptFinished(unlocked: Boolean) {
+    /**
+     * APPLOCKAUDIT01_A_PROMPT_ANDROID_CLOSED_ASKS_AGAIN_V1 (code review 2026-11-25): from Android 11
+     * the prompt lives in this activity, and leaving it (Home, another app) makes Android cancel it
+     * ([closedByAndroid], BiometricPrompt.ERROR_CANCELED). The stop came while it was open, so the
+     * flag stayed and the return showed only the lock screen. A prompt Android closed asks again
+     * on return; one the reader cancelled (Back, the PIN screen before Android 11) does not.
+     */
+    fun onPromptFinished(unlocked: Boolean, closedByAndroid: Boolean = false) {
         inFlight = false
-        if (unlocked) shown = false
+        if (unlocked || closedByAndroid) shown = false
     }
 
     fun onStopped() {
         if (!inFlight) shown = false
     }
 }
+
+/**
+ * Whether the phone can ask for its own unlock (a screen lock, or a strong biometric with the
+ * device credential from Android 11). Without one the app lock cannot be enforced.
+ */
+internal fun deviceUnlockAvailable(context: Context): Boolean =
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        androidx.biometric.BiometricManager.from(context.applicationContext).canAuthenticate(
+            DEVICE_UNLOCK_AUTHENTICATORS,
+        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+    } else {
+        context.applicationContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
+    }
+
+internal const val DEVICE_UNLOCK_AUTHENTICATORS =
+    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+
+/** The app unlock's prompt (APPLOCKAUDIT01_THE_WIDGET_SETUP_ASKS_FOR_THE_UNLOCK_V1 shares it). */
+internal fun appUnlockPromptInfo(context: Context): androidx.biometric.BiometricPrompt.PromptInfo =
+    androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+        .setTitle(context.getString(io.github.brealorg.subshell.R.string.biometric_unlock_app_title))
+        .setSubtitle(context.getString(io.github.brealorg.subshell.R.string.biometric_unlock_app_subtitle))
+        .apply {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                setAllowedAuthenticators(DEVICE_UNLOCK_AUTHENTICATORS)
+            } else {
+                @Suppress("DEPRECATION")
+                setDeviceCredentialAllowed(true)
+            }
+        }
+        .build()

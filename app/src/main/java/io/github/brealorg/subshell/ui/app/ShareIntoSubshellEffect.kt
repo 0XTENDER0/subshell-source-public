@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import io.github.brealorg.subshell.share.ShareIntoSubshellLaunch
+import io.github.brealorg.subshell.share.SharedMediaInUse
 import io.github.brealorg.subshell.share.pruneSharedMedia
 import io.github.brealorg.subshell.ui.SubshellState
 import io.github.brealorg.subshell.ui.error.ErrorPresentation
@@ -21,7 +22,7 @@ import kotlinx.coroutines.withContext
 // the active account. Posting needs a signed-in Reddit account: without one
 // the tray says so instead of making a local-only post. Items that could
 // not be used are reported too. Copies of shared images no draft uses any
-// more are deleted once per app start.
+// more are deleted once per process.
 @Composable
 internal fun ShareIntoSubshellEffect(
     state: SubshellState,
@@ -35,11 +36,11 @@ internal fun ShareIntoSubshellEffect(
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
-        // COMPOSER16_PASTED_IMAGE_COPIED_V1: pasted images in the comment
-        // field are copies in the same folder.
-        val referenced = (state.postComposerDrafts.toList() + state.postComposerDraft)
-            .flatMap { draft -> draft.media.map { media -> media.uri } }
-            .toSet() + listOfNotNull(state.commentComposerDraft?.media?.uri)
+        // SHAREAUDIT01_A_COPY_A_MESSAGE_USES_IS_KEPT_V1: once per process (an activity
+        // recreation composed this again and pruned again), after the screens of this first
+        // composition have said which copies they hold.
+        if (!sharedMediaPrunedThisProcess.compareAndSet(false, true)) return@LaunchedEffect
+        val referenced = sharedMediaReferencedUris(state)
         withContext(Dispatchers.IO) { pruneSharedMedia(context, referenced) }
     }
     LaunchedEffect(launch?.requestId, postWriteInProgress) {
@@ -71,6 +72,35 @@ internal fun ShareIntoSubshellEffect(
             }
         }
         onConsumed()
+    }
+}
+
+private val sharedMediaPrunedThisProcess = java.util.concurrent.atomic.AtomicBoolean(false)
+
+internal fun forgetSharedMediaPruneForTest() {
+    sharedMediaPrunedThisProcess.set(false)
+}
+
+/**
+ * The copies in the shared-media folder something still uses: post drafts, the comment draft
+ * (COMPOSER16_PASTED_IMAGE_COPIED_V1: pasted images are copies in the same folder), message
+ * reply attachments and what a composer on screen holds.
+ */
+internal fun sharedMediaReferencedUris(state: SubshellState): Set<String> =
+    (state.postComposerDrafts.toList() + state.postComposerDraft)
+        .flatMap { draft -> draft.media.map { media -> media.uri } }
+        .toSet() +
+        listOfNotNull(state.commentComposerDraft?.media?.uri) +
+        state.allMessageConversationMediaUris() +
+        SharedMediaInUse.uris()
+
+/** SHAREAUDIT01_A_COPY_A_MESSAGE_USES_IS_KEPT_V1: holds [uris] while this is composed. */
+@Composable
+internal fun HoldSharedMediaWhileShown(vararg uris: String?) {
+    val held = uris.filterNotNull()
+    androidx.compose.runtime.DisposableEffect(held) {
+        held.forEach(SharedMediaInUse::hold)
+        onDispose { held.forEach(SharedMediaInUse::release) }
     }
 }
 

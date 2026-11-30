@@ -1,0 +1,65 @@
+{
+  "id": "v109",
+  "release": {
+    "versionCode": 268,
+    "versionName": "1.0.9",
+    "date": "2026-11-28",
+    "headline": "Subshell 1.0.9: Norwegian and Spanish, a simpler Appearance page, and fixes for posting",
+    "highlights": [
+      "Languages: Subshell now speaks Norwegian and Latin American Spanish. The Spanish is a first draft no native speaker has read yet: please report mistakes in GitHub issue #299.",
+      "Appearance: theme, colours, style and contrast are on the Appearance page itself. Motion now follows Android's Remove animations instead of a switch of its own.",
+      "Posting: Post no longer hangs on Checking…, a community's required words need only one of them, and a draft that could not be saved says so.",
+      "Signed out, Reply and Add a comment now ask you to sign in instead of doing nothing.",
+      "Bug fixes: lots of them, all over the app, including a crash when sharing some RedGIFs clips.",
+      "If something does not work for you, tell us on r/subshell or GitHub."
+    ],
+    "releaseUrl": "https://github.com/brealorg/subshell/releases/tag/v1.0.9"
+  },
+  "below": [
+    {
+      "versionCode": 267,
+      "versionName": "1.0.8",
+      "date": "2026-11-28"
+    },
+    {
+      "versionCode": 266,
+      "versionName": "1.0.7",
+      "date": "2026-11-27"
+    },
+    {
+      "versionCode": 265,
+      "versionName": "1.0.6",
+      "date": "2026-11-21"
+    },
+    {
+      "versionCode": 264,
+      "versionName": "1.0.5",
+      "date": "2026-11-20"
+    },
+    {
+      "versionCode": 263,
+      "versionName": "1.0.4",
+      "date": "2026-11-17"
+    },
+    {
+      "versionCode": 262,
+      "versionName": "1.0.3",
+      "date": "2026-11-15"
+    },
+    {
+      "versionCode": 261,
+      "versionName": "1.0.2",
+      "date": "2026-11-12"
+    },
+    {
+      "versionCode": 260,
+      "versionName": "1.0.1",
+      "date": "2026-11-11"
+    },
+    {
+      "versionCode": 259,
+      "versionName": "1.0.0",
+      "date": "2026-11-10"
+    }
+  ]
+}

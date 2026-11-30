@@ -177,7 +177,7 @@ class Issue265SaveForOfflineTest {
     @Test
     fun videosAreNotSavedOnlyTheirStillImages() {
         val video = base.copy(remoteImageUri = "https://i.redd.it/poster.png", remoteVideoUri = "https://v.redd.it/v/DASH.mp4", gallery = emptyList())
-        assertEquals(listOf("https://i.redd.it/poster.png"), offlineImageUris(video))
+        assertEquals(listOf("https://i.redd.it/poster.png"), offlineImageUris(video, targetWidthPx = 0))
     }
 
     private val png = ByteArrayOutputStream().also {

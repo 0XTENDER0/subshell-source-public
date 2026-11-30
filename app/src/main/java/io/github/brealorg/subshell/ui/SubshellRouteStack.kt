@@ -29,6 +29,10 @@ internal sealed interface SubshellRoute {
     data class User(
         val destination: MainDestination,
         val username: String,
+        // TABLETAUDIT01_ONLY_A_BLOCKED_PICK_SHOWS_THE_BLOCKED_LIST_V1 (code review 2026-11-29):
+        // opened from You › Blocked. The two-pane Blocked list beside a profile followed only
+        // the You destination and the remembered tab, so any u/ link deeper in You got it.
+        val fromBlockedList: Boolean = false,
     ) : SubshellRoute
 
     data class Conversation(
@@ -129,7 +133,9 @@ internal data class SubshellRouteStack private constructor(
             mediaPostId: String?,
             mediaIndex: Int,
         ): SubshellRouteStack {
-            var stack = postRoute?.origin?.let(::fromPostOrigin)
+            // NAVAUDIT01_A_RESTORED_STACK_KEEPS_ITS_FEED_V1 (code review 2026-11-29): the root
+            // under a post keeps the saved feed and sort, not Home/Best.
+            var stack = postRoute?.origin?.let { origin -> fromPostOrigin(origin, source, sort, communitySort) }
                 ?: forDestination(destination, source, sort).let { base ->
                     selectedCommunity?.let { communityName ->
                         base.push(
@@ -156,7 +162,12 @@ internal data class SubshellRouteStack private constructor(
             return stack
         }
 
-        private fun fromPostOrigin(origin: FeedPostOrigin): SubshellRouteStack = when (origin) {
+        private fun fromPostOrigin(
+            origin: FeedPostOrigin,
+            rootSource: FeedSource,
+            rootSort: FeedSort,
+            communitySort: CommunitySort,
+        ): SubshellRouteStack = when (origin) {
             is FeedPostOrigin.MainFeed -> forDestination(
                 destination = origin.destination,
                 source = origin.source,
@@ -164,8 +175,8 @@ internal data class SubshellRouteStack private constructor(
             )
             is FeedPostOrigin.Community -> forDestination(
                 destination = origin.destination,
-                source = FeedSource.HOME,
-                sort = FeedSort.BEST,
+                source = rootSource,
+                sort = rootSort,
             ).push(
                 SubshellRoute.Community(
                     destination = origin.destination,
@@ -176,15 +187,15 @@ internal data class SubshellRouteStack private constructor(
             is FeedPostOrigin.Search -> {
                 var stack = forDestination(
                     destination = origin.destination,
-                    source = FeedSource.HOME,
-                    sort = FeedSort.BEST,
+                    source = rootSource,
+                    sort = rootSort,
                 )
                 origin.originCommunity?.let { communityName ->
                     stack = stack.push(
                         SubshellRoute.Community(
                             destination = origin.destination,
                             communityName = communityName,
-                            sort = CommunitySort.HOT,
+                            sort = communitySort,
                         ),
                     )
                 }
@@ -201,8 +212,8 @@ internal data class SubshellRouteStack private constructor(
             }
             is FeedPostOrigin.User -> forDestination(
                 destination = origin.destination,
-                source = FeedSource.HOME,
-                sort = FeedSort.BEST,
+                source = rootSource,
+                sort = rootSort,
             ).push(
                 SubshellRoute.User(
                     destination = origin.destination,
@@ -211,13 +222,13 @@ internal data class SubshellRouteStack private constructor(
             )
             FeedPostOrigin.Inbox -> forDestination(
                 destination = MainDestination.INBOX,
-                source = FeedSource.HOME,
-                sort = FeedSort.BEST,
+                source = rootSource,
+                sort = rootSort,
             )
             is FeedPostOrigin.Secondary -> forDestination(
                 destination = origin.destination,
-                source = FeedSource.HOME,
-                sort = FeedSort.BEST,
+                source = rootSource,
+                sort = rootSort,
             ).push(
                 SubshellRoute.Secondary(
                     destination = origin.destination,

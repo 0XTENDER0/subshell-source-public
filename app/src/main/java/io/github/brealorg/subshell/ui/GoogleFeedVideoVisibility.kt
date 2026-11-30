@@ -42,6 +42,30 @@ private val LocalGoogleFeedVideoViewport =
  */
 internal val LocalMainPaneDestination = staticCompositionLocalOf<MainDestination?> { null }
 
+/**
+ * CHROMEFRACTION01_CHROME_PADDING_IS_READ_IN_LAYOUT_V1 (code review 2026-11-29, owner "fix
+ * it"): padding that follows the bars while they slide. The animated fraction was read in
+ * composition, so the whole content recomposed on every frame of the 220 ms hide and show;
+ * these sides are read only when a layout asks for them (Modifier.padding, a lazy list's
+ * contentPadding), so a slide only lays out again.
+ */
+internal class ChromeFollowingPadding(
+    private val start: androidx.compose.ui.unit.Dp,
+    private val end: androidx.compose.ui.unit.Dp,
+    private val top: () -> androidx.compose.ui.unit.Dp,
+    private val bottom: () -> androidx.compose.ui.unit.Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+        if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) start else end
+
+    override fun calculateTopPadding() = top()
+
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+        if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) end else start
+
+    override fun calculateBottomPadding() = bottom()
+}
+
 internal fun visibleChromePadding(
     totalPadding: androidx.compose.ui.unit.Dp,
     hiddenFraction: Float,

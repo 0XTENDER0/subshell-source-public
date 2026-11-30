@@ -67,23 +67,15 @@ class SecAudit07CallbackOriginTest {
             externalCallbackResultToken(AuthCallbackResult.Rejected(AuthCallbackFailureKind.PENDING_AUTHORIZATION_EXPIRED)),
         )
         assertEquals("accepted", externalCallbackResultToken(AuthCallbackResult.Accepted(OAuthProvider.REDDIT, denied = false)))
-        assertEquals("missing_uri", externalCallbackResultToken(null))
+        // SEC320: a callback without an address answers no sign-in and is not handed on.
+        assertNull(externalCallbackResultToken(null))
     }
 
     @Test
     fun theBrowserCallbackOpensSubshellsOwnTask() {
-        val callback = Robolectric.buildActivity(
-            AuthCallbackActivity::class.java,
-            Intent(Intent.ACTION_VIEW, Uri.parse("subshell-auth-test://oauth/callback?state=s&code=c")),
-        ).setup().get()
-        ShadowLooper.idleMainLooper()
-        repeat(50) {
-            if (shadowOf(callback).peekNextStartedActivity() != null) return@repeat
-            Thread.sleep(20)
-            ShadowLooper.idleMainLooper()
-        }
-
-        val main = shadowOf(callback).nextStartedActivity
+        // SEC320: a stray callback starts nothing now (Sec320StrayCallbackTest); the sign-in's
+        // own answer goes to the MainActivity in Subshell's own task.
+        val main = authCallbackMainIntent(ApplicationProvider.getApplicationContext(), "accepted")
         assertEquals(MainActivity::class.java.name, main.component?.className)
         assertTrue(main.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(ExternalLaunchToken.value, main.getStringExtra(AUTH_CALLBACK_PROCESS_TOKEN_EXTRA))

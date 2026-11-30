@@ -46,6 +46,20 @@ internal class ModmailCoordinator(
     private val mutableUiState = MutableStateFlow(RedditModmailUiState())
     private var pendingAccountStableId: String? = null
 
+    /**
+     * INBOXAUDIT01_A_MODMAIL_AUTHORIZATION_ANSWERS_ONLY_ITS_ACCOUNT_V1 (code review 2026-11-24): the
+     * account a browser authorization was started for. Its answer (cancelled, browser not opened,
+     * failed) marked whichever account's Modmail was on screen, as the inbox did before
+     * ACCOUNTAUDIT01_AN_INBOX_AUTHORIZATION_ANSWERS_ONLY_ITS_ACCOUNT_V1.
+     */
+    private var authorizationAccountStableId: String? = null
+
+    private fun authorizationOwnsTheScreen(): Boolean {
+        val owner = authorizationAccountStableId ?: return true
+        val shown = mutableUiState.value.accountStableId ?: return true
+        return shown == owner
+    }
+
     // MODMAIL07_PER_CONVERSATION_SEND_STATE_V1 (#126-#128): on two-pane the list
     // stays tappable, so a send or mark-read can finish after the reader opened
     // another conversation. The unknown send outcome belongs to its own
@@ -133,6 +147,7 @@ internal class ModmailCoordinator(
         )
         applyListResult(
             account = account,
+            listMode = listMode,
             result = configuredLoader.loadByMode(account, after = null, listMode = listMode),
             append = false,
         )
@@ -158,6 +173,7 @@ internal class ModmailCoordinator(
         )
         applyListResult(
             account = account,
+            listMode = current.listMode,
             result = configuredLoader.loadByMode(account, after = cursor, listMode = current.listMode),
             append = true,
         )
@@ -591,6 +607,7 @@ internal class ModmailCoordinator(
                 if (latest.matches(account)) {
                     applyListResult(
                         account = account,
+                        listMode = latest.listMode,
                         result = configuredLoader.loadByMode(account, after = null, listMode = latest.listMode),
                         append = false,
                     )
@@ -746,6 +763,7 @@ internal class ModmailCoordinator(
                 if (latest.matches(account)) {
                     applyListResult(
                         account = account,
+                        listMode = latest.listMode,
                         result = configuredLoader.loadByMode(
                             account,
                             after = null,
@@ -921,6 +939,7 @@ internal class ModmailCoordinator(
         if (!latest.matches(account)) return
         applyListResult(
             account = account,
+            listMode = latest.listMode,
             result = configuredLoader.loadByMode(
                 accountStableId = account,
                 after = null,
@@ -972,6 +991,7 @@ internal class ModmailCoordinator(
             return AuthBrowserLaunchResult.NotStarted
         }
         pendingAccountStableId = account
+        authorizationAccountStableId = account
         val current = mutableUiState.value.takeIf { state -> state.matches(account) }
             ?: RedditModmailUiState(accountStableId = account)
         mutableUiState.value = current.copy(
@@ -1000,6 +1020,9 @@ internal class ModmailCoordinator(
 
     fun browserLaunchFailed() {
         capability?.cancelPendingAuthorization()
+        val owns = authorizationOwnsTheScreen()
+        authorizationAccountStableId = null
+        if (!owns) return
         mutableUiState.value = mutableUiState.value.copy(
             authorizing = false,
             authorizationRequired = true,
@@ -1010,6 +1033,9 @@ internal class ModmailCoordinator(
 
     fun cancelPendingAuthorization() {
         capability?.cancelPendingAuthorization()
+        val owns = authorizationOwnsTheScreen()
+        authorizationAccountStableId = null
+        if (!owns) return
         mutableUiState.value = mutableUiState.value.copy(
             authorizing = false,
             authorizationRequired = true,
@@ -1041,18 +1067,22 @@ internal class ModmailCoordinator(
 
     private suspend fun completeAuthorization() {
         val configuredCapability = capability ?: return
-        val account = pendingAccountStableId ?: activeAccountStableId()?.trim() ?: return
-        mutableUiState.value = mutableUiState.value.copy(authorizing = true)
+        val account = authorizationAccountStableId ?: pendingAccountStableId ?: activeAccountStableId()?.trim() ?: return
+        val owns = authorizationOwnsTheScreen()
+        authorizationAccountStableId = null
+        if (owns) mutableUiState.value = mutableUiState.value.copy(authorizing = true)
         when (val result = configuredCapability.completePendingAuthorization()) {
             is AuthCommentWriteCapabilityResult.Upgraded -> {
                 if (
                     result.accountStableId != account ||
                     activeAccountStableId()?.trim() != account
                 ) {
-                    mutableUiState.value = failure(
-                        account = account,
-                        kind = RedditModmailUiFailureKind.ACCOUNT_CHANGED,
-                    )
+                    if (owns) {
+                        mutableUiState.value = failure(
+                            account = account,
+                            kind = RedditModmailUiFailureKind.ACCOUNT_CHANGED,
+                        )
+                    }
                     return
                 }
                 mutableUiState.value = mutableUiState.value.copy(
@@ -1072,6 +1102,7 @@ internal class ModmailCoordinator(
                 }
             }
             is AuthCommentWriteCapabilityResult.Failed -> {
+                if (!mutableUiState.value.matches(account)) return
                 mutableUiState.value = mutableUiState.value.copy(
                     authorizing = false,
                     authorizationRequired = true,
@@ -1084,11 +1115,16 @@ internal class ModmailCoordinator(
 
     private fun applyListResult(
         account: String,
+        listMode: RedditModmailListMode,
         result: AuthenticatedRedditModmailResult,
         append: Boolean,
     ) {
         val current = mutableUiState.value
         if (!current.matches(account)) return
+        // INBOXAUDIT01_A_LIST_REFRESH_FILLS_ONLY_ITS_OWN_TAB_V1 (code review 2026-11-24): the refresh
+        // after a read change, archive or triage runs with no flag set, so the reader can pick
+        // another tab meanwhile; its list and cursor belong to the tab it read.
+        if (current.listMode != listMode) return
         mutableUiState.value = when (result) {
             is AuthenticatedRedditModmailResult.Loaded -> current.copy(
                 mailCommunities = result.mailCommunities,

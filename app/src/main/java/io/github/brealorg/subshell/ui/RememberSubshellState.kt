@@ -43,6 +43,14 @@ import io.github.brealorg.subshell.ui.theme.ThemeMode
  * wires every load/persist lambda, restores the saveable state and installs
  * the Saver. Moved out of SubshellState.kt verbatim; the class is unchanged.
  */
+// VISITWRITE01_THE_VISIT_HISTORY_IS_WRITTEN_OFF_THE_MAIN_THREAD_V1: one writer thread for the
+// process (SubshellState outlives activities, #245); a daemon, so it never holds the process.
+private val commentVisitHistoryWriter: java.util.concurrent.Executor by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "subshell-visit-history").apply { isDaemon = true }
+    }
+}
+
 @Composable
 fun rememberSubshellState(
     repository: SubshellRepository? = null,
@@ -555,6 +563,15 @@ fun rememberSubshellState(
             persistModeratorSavedResponses = moderatorSavedResponseStore::save,
             initialModeratorRemovalMessageTypes = loadModeratorRemovalMessageTypes(preferences),
             initialDynamicColor = preferences.getBoolean("dynamic_color", DefaultSubshellSettings.dynamicColor),
+            initialThemePalette = io.github.brealorg.subshell.ui.theme.ThemePalette(
+                colour = enumValue(SubshellSettings.THEME_COLOUR, io.github.brealorg.subshell.ui.theme.ThemeColour.entries, DefaultSubshellSettings.themeColour),
+                style = enumValue(SubshellSettings.THEME_STYLE, io.github.brealorg.subshell.ui.theme.ThemeStyle.entries, DefaultSubshellSettings.themeStyle),
+                contrast = enumValue(
+                    SubshellSettings.THEME_CONTRAST,
+                    io.github.brealorg.subshell.ui.theme.ThemeContrast.entries,
+                    DefaultSubshellSettings.themeContrast,
+                ),
+            ),
             initialPureBlackDarkTheme = preferences.getBoolean(
                 SubshellSettings.PURE_BLACK_DARK_THEME,
                 DefaultSubshellSettings.pureBlackDarkTheme,
@@ -720,10 +737,8 @@ fun rememberSubshellState(
                 DefaultSubshellSettings.collapsiblePostText,
             ),
             initialContentFilters = ContentFilters.fromStorageMap(
-                ContentFilterType.entries.flatMap { type ->
-                    // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1
-                    listOf(type.storageKey, type.scopedStorageKey)
-                }.associateWith { key -> preferences.freeTextPreference(key) },
+                // CONTENTFILTER03_COMMUNITY_SCOPED_FILTERS_V1, ISSUE318 topics.
+                CONTENT_FILTER_STORAGE_KEYS.associateWith { key -> preferences.freeTextPreference(key) },
             ),
             initialCommunitySortPreferences = decodeCommunitySortPreferences(
                 preferences.getString(
@@ -761,10 +776,10 @@ fun rememberSubshellState(
                 SubshellSettings.SCROLL_POSITION_INDICATOR,
                 DefaultSubshellSettings.scrollPositionIndicator,
             ),
-            initialRandomNsfwCommunityPlacement = enumValue(
-                SubshellSettings.RANDOM_NSFW_COMMUNITY_PLACEMENT,
-                RandomNsfwCommunityPlacement.entries,
-                DefaultSubshellSettings.randomNsfwCommunityPlacement,
+            initialRandomCommunityPlacement = enumValue(
+                SubshellSettings.RANDOM_COMMUNITY_PLACEMENT,
+                RandomCommunityPlacement.entries,
+                DefaultSubshellSettings.randomCommunityPlacement,
             ),
             initialPinnedPostsPresentation = enumValue(
                 SubshellSettings.PINNED_POSTS_PRESENTATION,
@@ -891,7 +906,6 @@ fun rememberSubshellState(
                 VideoAudioDefault.entries,
                 DefaultSubshellSettings.videoAudioDefault,
             ),
-            initialVideoSpeedControls = preferences.getBoolean(SubshellSettings.VIDEO_SPEED_CONTROLS, DefaultSubshellSettings.videoSpeedControls),
             initialVideoDoubleTapSeek = preferences.getBoolean(SubshellSettings.VIDEO_DOUBLE_TAP_SEEK, DefaultSubshellSettings.videoDoubleTapSeek),
             initialVideoHoldForDoubleSpeed = preferences.getBoolean(SubshellSettings.VIDEO_HOLD_FOR_DOUBLE_SPEED, DefaultSubshellSettings.videoHoldForDoubleSpeed),
             initialVideoPinchToZoom = preferences.getBoolean(SubshellSettings.VIDEO_PINCH_TO_ZOOM, DefaultSubshellSettings.videoPinchToZoom),
@@ -934,7 +948,16 @@ fun rememberSubshellState(
                 io.github.brealorg.subshell.ui.CommentSwipeAction.entries,
                 DefaultSubshellSettings.commentSwipeRightAction,
             ),
-            initialReduceMotion = preferences.getBoolean("reduce_motion", DefaultSubshellSettings.reduceMotion),
+            initialSwipeDistance = enumValue(
+                SubshellSettings.SWIPE_DISTANCE,
+                io.github.brealorg.subshell.ui.SwipeDistance.entries,
+                DefaultSubshellSettings.swipeDistance,
+            ),
+            initialCommentPictureLoading = enumValue(
+                SubshellSettings.COMMENT_PICTURE_LOADING,
+                io.github.brealorg.subshell.ui.CommentPictureLoading.entries,
+                DefaultSubshellSettings.commentPictureLoading,
+            ),
             initialFeedPreviewState = enumValue(
                 "feed_preview_state",
                 FeedPreviewState.entries,
@@ -1084,6 +1107,8 @@ fun rememberSubshellState(
             persistPreference = { key, value ->
                 preferences.edit { putSubshellPreference(key, value) }
             },
+            // VISITWRITE01_THE_VISIT_HISTORY_IS_WRITTEN_OFF_THE_MAIN_THREAD_V1
+            commentVisitHistoryExecutor = commentVisitHistoryWriter,
             loadInboxActivityDismissedIds = { accountStableId ->
                 preferences.getStringSet(
                     inboxActivityDismissedPreferenceKey(accountStableId),
@@ -1191,7 +1216,7 @@ fun rememberSubshellState(
 // filter list holding just the word "true" or "false") must stay text: read
 // back with getString, a stored Boolean crashed every launch.
 internal fun isFreeTextPreferenceKey(key: String): Boolean =
-    ContentFilterType.entries.any { type -> key == type.storageKey || key == type.scopedStorageKey }
+    key in CONTENT_FILTER_STORAGE_KEYS
 
 internal fun preferenceStoredAsBoolean(key: String, value: String): Boolean =
     (value == "true" || value == "false") && !isFreeTextPreferenceKey(key)

@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -141,6 +142,14 @@ internal fun readingSuggestions(
  * opened, from counts kept on this device only.
  */
 @Composable
+private fun ReadingStatsActions(onConfirm: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { onConfirm("clear") }) { Text(stringResource(R.string.scr_clear)) }
+        OutlinedButton(onClick = { onConfirm("off") }) { Text(stringResource(R.string.scr_turn_off)) }
+    }
+}
+
+@Composable
 internal fun ReadingStatsPanel(state: SubshellState) {
     val store = ReadingStats.store(LocalContext.current)
     LaunchedEffect(store) { store.onDisk { load() } }
@@ -156,13 +165,36 @@ internal fun ReadingStatsPanel(state: SubshellState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (enabled != true) {
-            ReadingStatsOff(onTurnOn = { store.onDisk { setEnabled(true) } }, loading = enabled == null)
+            ReadingStatsOff(
+                onTurnOn = {
+                    io.github.brealorg.subshell.ui.app.resetReadingStatsRecorder(store)
+                    store.onDisk { setEnabled(true) }
+                },
+                loading = enabled == null,
+            )
             return@Column
         }
-        val summary by produceState<ReadingSummary?>(null, account, revision) {
+        // PRERELEASE01_UNREADABLE_COUNTS_CAN_BE_CLEARED_V1 (review before 1.0.10): read again on
+        // every return to the app, so "try again after unlocking" can come true by itself.
+        var resumes by remember { mutableIntStateOf(0) }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes += 1 }
+        val summary by produceState<ReadingSummary?>(null, account, revision, resumes) {
             value = withContext(Dispatchers.IO) { store.summary(account) }
         }
-        val current = summary ?: return@Column
+        // YOUAUDIT01_READING_BELONGS_TO_ITS_ACCOUNT_V1: another account's summary is not shown
+        // while the new one is read.
+        val current = summary?.takeIf { it.accountStableId == account } ?: return@Column
+        if (current.unreadable) {
+            // YOUAUDIT01_UNREADABLE_COUNTS_SUGGEST_NOTHING_V1
+            Text(
+                stringResource(R.string.reading_counts_could_not_be_read),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // The way out stays: after a lost Keystore key only Clear makes the counts readable.
+            ReadingStatsActions { confirmDelete = it }
+            return@Column
+        }
         ReadingStatsTotals(current)
         ReadingStatsCommunityList(current, onOpen = state::openSubreddit)
         ReadingStatsSuggestionList(current, state)
@@ -171,10 +203,7 @@ internal fun ReadingStatsPanel(state: SubshellState) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { confirmDelete = "clear" }) { Text(stringResource(R.string.scr_clear)) }
-            OutlinedButton(onClick = { confirmDelete = "off" }) { Text(stringResource(R.string.scr_turn_off)) }
-        }
+        ReadingStatsActions { confirmDelete = it }
     }
 
     confirmDelete?.let { action ->
@@ -194,6 +223,8 @@ internal fun ReadingStatsPanel(state: SubshellState) {
                 TextButton(
                     onClick = {
                         confirmDelete = null
+                        // YOUAUDIT01_CLEAR_AND_TURN_ON_START_FROM_NOTHING_V1
+                        io.github.brealorg.subshell.ui.app.resetReadingStatsRecorder(store)
                         if (action == "off") store.onDisk { setEnabled(false) } else store.onDisk { clear() }
                     },
                 ) { Text(if (action == "off") stringResource(R.string.scr_turn_off) else stringResource(R.string.all_clear)) }
@@ -266,11 +297,13 @@ private fun ReadingStatsCommunityList(summary: ReadingSummary, onOpen: (String) 
             modifier = Modifier.clickable { onOpen(community.communityName) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             supportingContent = {
+                // YOUAUDIT01_READING_ROWS_USE_THE_SHARED_FORMATS_V1: the app's separator resource.
+                val parts = listOf(
+                    readingDurationLabel(community.seconds).asString(),
+                    readingCountsLabel(community.opens, community.postOpens).asString(),
+                ).filter(String::isNotBlank)
                 Text(
-                    listOf(
-                        readingDurationLabel(community.seconds).asString(),
-                        readingCountsLabel(community.opens, community.postOpens).asString(),
-                    ).filter(String::isNotBlank).joinToString(" · "),
+                    if (parts.size == 2) stringResource(R.string.join_middot, parts[0], parts[1]) else parts.firstOrNull().orEmpty(),
                 )
             },
         )
@@ -308,7 +341,7 @@ private fun ReadingStatsSuggestionList(summary: ReadingSummary, state: SubshellS
     suggestions.forEach { name ->
         val leaving = communities.leavingName.equals(name, ignoreCase = true)
         ListItem(
-            content = { Text("r/$name") },
+            content = { Text(stringResource(R.string.scr_r, name)) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             supportingContent = if (communities.leaveFailedName.equals(name, ignoreCase = true)) {
                 { Text(stringResource(R.string.scr_couldn_t_leave_try_again_from_the), color = MaterialTheme.colorScheme.error) }
