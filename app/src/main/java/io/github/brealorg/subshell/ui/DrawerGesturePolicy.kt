@@ -1,15 +1,5 @@
 package io.github.brealorg.subshell.ui
 
-import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.LaunchedEffect
-
 // ISSUE23_DRAWER_DISMISS_OWNERSHIP_V1
 /**
  * Whether the navigation drawer may be operated by gestures.

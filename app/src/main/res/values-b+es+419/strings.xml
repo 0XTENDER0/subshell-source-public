@@ -4295,4 +4295,27 @@
     <string name="feed_thumbnail_right">Miniatura a la derecha</string>
     <string name="all_media_preview_media_description">Subtítulos, etiquetas y reproducción automática. Toca para mostrar u ocultar los controles.</string>
     <string name="all_media_preview_video_description">Silencio, línea de tiempo y gestos en pantalla completa. Toca para mostrar u ocultar los controles.</string>
+    <!-- FORK_SETTINGS_V1: rows added by the fork (see docs/fork) -->
+    <string name="fork_set_remember_feed_sort_title">Recordar el orden del feed</string>
+    <string name="fork_set_remember_feed_sort_desc">Mantén el orden elegido después de cerrar la app</string>
+    <string name="fork_set_post_style_title">Estilo de las publicaciones</string>
+    <string name="fork_set_post_style_desc">Tarjetas, o de borde a borde sin tarjeta ni margen lateral (diseño grande)</string>
+    <string name="fork_set_search_bar_header_title">Barra de búsqueda arriba</string>
+    <string name="fork_set_search_bar_header_desc">Barra de búsqueda ancha arriba; orden junto al menú; diseño de las publicaciones y cuenta en el menú lateral</string>
+    <string name="fork_set_show_create_button_title">Botón flotante de crear</string>
+    <string name="fork_set_show_create_button_desc">Desactívalo para quitar el botón Crear / Mensaje</string>
+    <string name="fork_set_swipe_back_title">Deslizar a la derecha para volver</string>
+    <string name="fork_set_swipe_back_desc">En una publicación abierta, desliza de izquierda a derecha como al presionar Atrás</string>
+    <string name="fork_set_swipe_up_close_media_title">Deslizar hacia arriba para cerrar</string>
+    <string name="fork_set_swipe_up_close_media_desc">Imágenes y videos en pantalla completa</string>
+    <string name="fork_set_double_tap_video_fullscreen_title">Tocar dos veces el video para pantalla completa</string>
+    <string name="fork_set_double_tap_video_fullscreen_desc">Toca dos veces un video en el feed o en una publicación</string>
+    <string name="fork_set_video_download_button_title">Botón de descarga en los videos</string>
+    <string name="fork_set_video_download_button_desc">Muestra Descargar en el video y no solo en su menú de opciones</string>
+    <string name="fork_set_video_controls_in_timeline_title">Sonido y pantalla completa junto a la barra de progreso</string>
+    <string name="fork_set_video_controls_in_timeline_desc">Muévelos de la esquina superior a la barra inferior</string>
+    <string name="fork_set_comment_style_title">Estilo de los comentarios</string>
+    <string name="fork_set_comment_style_desc">Estándar, o compacto: sin tarjetas ni margen lateral, más comentarios por pantalla</string>
+    <string name="fork_set_compact_comment_vote_buttons_title">Botones de voto en comentarios compactos</string>
+    <string name="fork_set_compact_comment_vote_buttons_desc">Muestra las flechas de voto sin tocar el comentario</string>
 </resources>

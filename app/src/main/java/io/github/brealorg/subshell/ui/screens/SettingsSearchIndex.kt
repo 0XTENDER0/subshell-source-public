@@ -125,6 +125,18 @@ internal val settingsSearchTitles: Map<String, Int> = mapOf(
     // SETTINGSAUDIT02_EVERY_SEARCH_ENTRY_HAS_ITS_SHOWN_TITLE_V1: the two left out before.
     "backup" to R.string.set_backups,
     "about" to R.string.set_help_about,
+    // FORK_SETTINGS_V1: the fork's rows.
+    "remember-feed-sort" to R.string.fork_set_remember_feed_sort_title,
+    "post-card-style" to R.string.fork_set_post_style_title,
+    "search-bar-header" to R.string.fork_set_search_bar_header_title,
+    "show-create-button" to R.string.fork_set_show_create_button_title,
+    "swipe-back" to R.string.fork_set_swipe_back_title,
+    "swipe-down-close-media" to R.string.fork_set_swipe_up_close_media_title,
+    "double-tap-video-fullscreen" to R.string.fork_set_double_tap_video_fullscreen_title,
+    "video-download-button" to R.string.fork_set_video_download_button_title,
+    "video-controls-in-timeline" to R.string.fork_set_video_controls_in_timeline_title,
+    "comment-layout-style" to R.string.fork_set_comment_style_title,
+    "compact-comment-vote-buttons" to R.string.fork_set_compact_comment_vote_buttons_title,
 )
 
 internal data class SettingsSearchResult(
@@ -187,6 +199,9 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("code-font", "Appearance", "code font monospace JetBrains Mono Iosevka Recursive balanced narrow compact casual"),
 
     setting("top-bar-behavior", NAVIGATION_BARS_SECTION, "top bar always show visible hide on scroll"),
+    // FORK_SETTINGS_V1
+    setting("search-bar-header", NAVIGATION_BARS_SECTION, "search bar header top bar wide sort menu post layout account drawer"),
+    setting("show-create-button", NAVIGATION_BARS_SECTION, "floating create button fab remove hide new post message"),
     setting("bottom-navigation-behavior", NAVIGATION_BARS_SECTION, "bottom navigation bar always show visible hide on scroll"),
 
     setting("interaction-side", "Navigation", "interaction side left right controls floating actions media composer"),
@@ -229,6 +244,11 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("video-hold-double-speed", "Video", "hold press 2x double speed faster"),
     setting("video-pinch-to-zoom", "Video", "pinch zoom video magnify enlarge closer look"),
     setting("video-rotate-fullscreen", "Video", "rotate landscape orientation wide video full screen turn"),
+    // FORK_SETTINGS_V1
+    setting("swipe-down-close-media", "Video", "swipe up close dismiss fullscreen picture image video viewer"),
+    setting("double-tap-video-fullscreen", "Video", "double tap video fullscreen enlarge open"),
+    setting("video-download-button", "Video", "download button video save visible menu"),
+    setting("video-controls-in-timeline", "Video", "sound mute fullscreen buttons seekbar bottom bar top corner controls placement"),
     setting("video-technical-details", "Video", "technical details codecs decoders dropped frames diagnostics developer"),
     setting("video-picture-in-picture", "Video", "picture in picture pip small window background floating"),
     setting("playback-options-placement", "Video", "playback options button gear quality audio subtitles post full screen feed"),
@@ -254,6 +274,9 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = listOf(
     setting("comment-swipe-right", "Navigation", "comment swipe right upvote downvote none gesture"),
     // SWIPEDISTANCE01_THE_READER_PICKS_HOW_FAR_A_SWIPE_GOES_V1
     setting("swipe-distance", "Navigation", "swipe distance sensitivity threshold how far short long sluggish gesture"),
+    // COMMENTSTYLE_COMPACT_V1 (fork)
+    setting("comment-layout-style", "Comments", "comment style compact standard dense boost density margin padding transparent background cards more comments"),
+    setting("compact-comment-vote-buttons", "Comments", "compact comments vote buttons upvote downvote arrows always visible without tap"),
     setting("comment-hierarchy-style", "Comments", "comment hierarchy guide lines parent connectors replies thread"),
     setting("comment-thread-colours", "Comments", "thread colours colors colour color lines guide depth warm cold accent card top level parent comments"),
     setting("comment-rail-from-parent", "Comments", "reply line starts parent middle guide lines rail thread connector"),

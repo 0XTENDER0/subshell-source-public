@@ -101,7 +101,7 @@ class SettingsStateCharacterisationTest {
 
     @Test
     fun everySetterUpdatesItsFieldAndPersistsExactlyOnePreferenceWithTheExpectedKeyAndValue() {
-        assertEquals(62, setters.size) // #311: the playback speed setter is gone; APPEARANCE01: reduce motion too
+        assertEquals(73, setters.size) // upstream 62 (#311 playback speed gone, APPEARANCE01 reduce motion gone) + 11 fork setters
         setters.forEach { setter ->
             val writes = mutableListOf<Pair<String, String>>()
             val state = state(writes)

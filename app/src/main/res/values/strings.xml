@@ -8153,4 +8153,27 @@
     <string name="feed_thumbnail_right">Thumbnail on the right</string>
     <string name="all_media_preview_media_description">Captions, labels and autoplay. Tap to show or hide the controls.</string>
     <string name="all_media_preview_video_description">Muting, timeline and full-screen gestures. Tap to show or hide the controls.</string>
+    <!-- FORK_SETTINGS_V1: rows added by the fork (see docs/fork) -->
+    <string name="fork_set_remember_feed_sort_title">Remember feed sort</string>
+    <string name="fork_set_remember_feed_sort_desc">Keep the sort you chose after closing the app</string>
+    <string name="fork_set_post_style_title">Post style</string>
+    <string name="fork_set_post_style_desc">Cards, or edge to edge with no card and no side margin (Large layout)</string>
+    <string name="fork_set_search_bar_header_title">Search bar header</string>
+    <string name="fork_set_search_bar_header_desc">Wide search bar on top; sort beside the menu; post layout and account in the side menu</string>
+    <string name="fork_set_show_create_button_title">Floating create button</string>
+    <string name="fork_set_show_create_button_desc">Turn off to remove the Create / Message button</string>
+    <string name="fork_set_swipe_back_title">Swipe right to go back</string>
+    <string name="fork_set_swipe_back_desc">On an open post, swipe left to right like pressing Back</string>
+    <string name="fork_set_swipe_up_close_media_title">Swipe up to close media</string>
+    <string name="fork_set_swipe_up_close_media_desc">Full screen pictures and videos</string>
+    <string name="fork_set_double_tap_video_fullscreen_title">Double-tap video for full screen</string>
+    <string name="fork_set_double_tap_video_fullscreen_desc">Double-tap a video in a feed or post</string>
+    <string name="fork_set_video_download_button_title">Download button on videos</string>
+    <string name="fork_set_video_download_button_desc">Show Download on the video instead of only in its options menu</string>
+    <string name="fork_set_video_controls_in_timeline_title">Sound and full screen by the seek bar</string>
+    <string name="fork_set_video_controls_in_timeline_desc">Move them from the top corner to the bottom bar</string>
+    <string name="fork_set_comment_style_title">Comment style</string>
+    <string name="fork_set_comment_style_desc">Standard, or compact: no cards, no side margin, more comments per screen</string>
+    <string name="fork_set_compact_comment_vote_buttons_title">Vote buttons in compact comments</string>
+    <string name="fork_set_compact_comment_vote_buttons_desc">Show up and down arrows without tapping the comment</string>
 </resources>

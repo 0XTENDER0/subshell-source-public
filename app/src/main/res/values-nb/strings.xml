@@ -4224,4 +4224,27 @@ Videokilden sendte data som avspilleren ikke kunne tolke.</string>
     <string name="feed_thumbnail_right">Miniatyrbilde til høyre</string>
     <string name="all_media_preview_media_description">Bildetekster, etiketter og automatisk avspilling. Trykk for å vise eller skjule kontrollene.</string>
     <string name="all_media_preview_video_description">Lyd av, tidslinje og bevegelser i fullskjerm. Trykk for å vise eller skjule kontrollene.</string>
+    <!-- FORK_SETTINGS_V1: rows added by the fork (see docs/fork) -->
+    <string name="fork_set_remember_feed_sort_title">Husk feed-sortering</string>
+    <string name="fork_set_remember_feed_sort_desc">Behold sorteringen du valgte etter at appen er lukket</string>
+    <string name="fork_set_post_style_title">Innleggsstil</string>
+    <string name="fork_set_post_style_desc">Kort, eller kant til kant uten kort og uten sidemarg (stort oppsett)</string>
+    <string name="fork_set_search_bar_header_title">Søkefelt i toppen</string>
+    <string name="fork_set_search_bar_header_desc">Bredt søkefelt øverst; sortering ved siden av menyen; innleggsoppsett og konto i sidemenyen</string>
+    <string name="fork_set_show_create_button_title">Flytende opprett-knapp</string>
+    <string name="fork_set_show_create_button_desc">Slå av for å fjerne Opprett-/Melding-knappen</string>
+    <string name="fork_set_swipe_back_title">Sveip til høyre for å gå tilbake</string>
+    <string name="fork_set_swipe_back_desc">På et åpent innlegg sveiper du fra venstre mot høyre, som å trykke Tilbake</string>
+    <string name="fork_set_swipe_up_close_media_title">Sveip opp for å lukke media</string>
+    <string name="fork_set_swipe_up_close_media_desc">Bilder og videoer i fullskjerm</string>
+    <string name="fork_set_double_tap_video_fullscreen_title">Dobbelttrykk video for fullskjerm</string>
+    <string name="fork_set_double_tap_video_fullscreen_desc">Dobbelttrykk en video i en feed eller et innlegg</string>
+    <string name="fork_set_video_download_button_title">Nedlastingsknapp på videoer</string>
+    <string name="fork_set_video_download_button_desc">Vis Last ned på videoen i stedet for bare i alternativmenyen</string>
+    <string name="fork_set_video_controls_in_timeline_title">Lyd og fullskjerm ved søkelinjen</string>
+    <string name="fork_set_video_controls_in_timeline_desc">Flytt dem fra øverste hjørne til bunnlinjen</string>
+    <string name="fork_set_comment_style_title">Kommentarstil</string>
+    <string name="fork_set_comment_style_desc">Standard, eller kompakt: ingen kort, ingen sidemarg, flere kommentarer per skjerm</string>
+    <string name="fork_set_compact_comment_vote_buttons_title">Stemmeknapper i kompakte kommentarer</string>
+    <string name="fork_set_compact_comment_vote_buttons_desc">Vis opp- og nedpiler uten å trykke på kommentaren</string>
 </resources>

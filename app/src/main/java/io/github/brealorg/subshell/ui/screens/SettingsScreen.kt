@@ -1828,8 +1828,8 @@ fun SettingsScreen(
                 if (searchResult.isItemVisible("remember-feed-sort")) item("remember-feed-sort") {
                     ToggleRow(
                         icon = Symbols.Sort,
-                        title = "Remember feed sort",
-                        description = "Keep the sort you chose after closing the app",
+                        title = stringResource(R.string.fork_set_remember_feed_sort_title),
+                        description = stringResource(R.string.fork_set_remember_feed_sort_desc),
                         checked = state.rememberFeedSort,
                         onCheckedChange = state::updateRememberFeedSort,
                     )
@@ -1838,8 +1838,8 @@ fun SettingsScreen(
                 if (searchResult.isItemVisible("post-card-style")) item("post-card-style") {
                     ValueSettingRow(
                         icon = Symbols.ViewAgenda,
-                        title = "Post style",
-                        description = "Cards, or edge to edge with no card and no side margin (Large layout)",
+                        title = stringResource(R.string.fork_set_post_style_title),
+                        description = stringResource(R.string.fork_set_post_style_desc),
                         value = state.postCardStyle.label,
                         onClick = { choiceDialogKey = "post-card-style" },
                     )
@@ -2301,6 +2301,25 @@ fun SettingsScreen(
                         },
                     )
                 }
+                // SEARCHBAR_HEADER_V1 / CREATE_FAB_V1 (fork)
+                if (searchResult.isItemVisible("search-bar-header")) item("search-bar-header") {
+                    ToggleRow(
+                        icon = Symbols.Search,
+                        title = stringResource(R.string.fork_set_search_bar_header_title),
+                        description = stringResource(R.string.fork_set_search_bar_header_desc),
+                        checked = state.searchBarHeader,
+                        onCheckedChange = state::updateSearchBarHeader,
+                    )
+                }
+                if (searchResult.isItemVisible("show-create-button")) item("show-create-button") {
+                    ToggleRow(
+                        icon = Symbols.Add,
+                        title = stringResource(R.string.fork_set_show_create_button_title),
+                        description = stringResource(R.string.fork_set_show_create_button_desc),
+                        checked = state.showCreateButton,
+                        onCheckedChange = state::updateShowCreateButton,
+                    )
+                }
                 if (searchResult.isItemVisible("bottom-navigation-behavior")) item("bottom-navigation-behavior") {
                     ValueSettingRow(
                         icon = Symbols.Swipe,
@@ -2428,6 +2447,16 @@ fun SettingsScreen(
                         description = stringResource(R.string.set_ask_for_a_second_back_before_leaving),
                         checked = state.backTwiceToExit,
                         onCheckedChange = state::updateBackTwiceToExit,
+                    )
+                }
+                // SWIPEBACK_V1 (fork)
+                if (searchResult.isItemVisible("swipe-back")) item("swipe-back") {
+                    ToggleRow(
+                        icon = Symbols.Swipe,
+                        title = stringResource(R.string.fork_set_swipe_back_title),
+                        description = stringResource(R.string.fork_set_swipe_back_desc),
+                        checked = state.swipeBackEnabled,
+                        onCheckedChange = state::updateSwipeBackEnabled,
                     )
                 }
 
@@ -3018,9 +3047,38 @@ fun SettingsScreen(
                         onCheckedChange = state::updateVideoTechnicalDetails,
                     )
                 }
+                // FORK media options (all off by default)
+                if (searchResult.isItemVisible("double-tap-video-fullscreen")) item("double-tap-video-fullscreen") {
+                    ToggleRow(
+                        icon = Symbols.Fullscreen,
+                        title = stringResource(R.string.fork_set_double_tap_video_fullscreen_title),
+                        description = stringResource(R.string.fork_set_double_tap_video_fullscreen_desc),
+                        checked = state.doubleTapVideoFullscreen,
+                        onCheckedChange = state::updateDoubleTapVideoFullscreen,
+                    )
+                }
+                if (searchResult.isItemVisible("video-download-button")) item("video-download-button") {
+                    ToggleRow(
+                        icon = Symbols.Download,
+                        title = stringResource(R.string.fork_set_video_download_button_title),
+                        description = stringResource(R.string.fork_set_video_download_button_desc),
+                        checked = state.videoDownloadButton,
+                        onCheckedChange = state::updateVideoDownloadButton,
+                    )
+                }
+                if (searchResult.isItemVisible("video-controls-in-timeline")) item("video-controls-in-timeline") {
+                    ToggleRow(
+                        icon = Symbols.Fullscreen,
+                        title = stringResource(R.string.fork_set_video_controls_in_timeline_title),
+                        description = stringResource(R.string.fork_set_video_controls_in_timeline_desc),
+                        checked = state.videoControlsInTimeline,
+                        onCheckedChange = state::updateVideoControlsInTimeline,
+                    )
+                }
 
                 if (
                     query.isBlank() ||
+                    searchResult.isItemVisible("swipe-down-close-media") ||
                     searchResult.isItemVisible("video-double-tap-seek") ||
                     searchResult.isItemVisible("video-hold-double-speed") ||
                     searchResult.isItemVisible("video-pinch-to-zoom") ||
@@ -3035,6 +3093,16 @@ fun SettingsScreen(
                     item("media-landscape-gestures-title") { SettingsSection(stringResource(R.string.set_section_full_screen)) }
                     // VIDEO07 (#227, owner): each extra behind its own setting. Playback
                     // speed is no longer one of them (ISSUE311_PLAYBACK_SPEED_IS_ALWAYS_OFFERED_V1).
+                    // FORK: swipe up to close the full-screen viewer
+                    if (searchResult.isItemVisible("swipe-down-close-media")) item("swipe-down-close-media") {
+                        ToggleRow(
+                            icon = Symbols.Swipe,
+                            title = stringResource(R.string.fork_set_swipe_up_close_media_title),
+                            description = stringResource(R.string.fork_set_swipe_up_close_media_desc),
+                            checked = state.swipeDownCloseMedia,
+                            onCheckedChange = state::updateSwipeDownCloseMedia,
+                        )
+                    }
                     if (searchResult.isItemVisible("video-double-tap-seek")) item("video-double-tap-seek") {
                         ToggleRow(
                             icon = Symbols.Forward10,
@@ -3193,8 +3261,8 @@ fun SettingsScreen(
                 if (searchResult.isItemVisible("comment-layout-style")) item("comment-layout-style") {
                     ValueSettingRow(
                         icon = Symbols.Forum,
-                        title = "Comment style",
-                        description = "Standard, or compact: no cards, no side margin, more comments per screen",
+                        title = stringResource(R.string.fork_set_comment_style_title),
+                        description = stringResource(R.string.fork_set_comment_style_desc),
                         value = state.commentLayoutStyle.label,
                         onClick = { choiceDialogKey = "comment-layout-style" },
                     )
@@ -3203,8 +3271,8 @@ fun SettingsScreen(
                 if (searchResult.isItemVisible("compact-comment-vote-buttons")) item("compact-comment-vote-buttons") {
                     ToggleRow(
                         icon = Symbols.ThumbUp,
-                        title = "Vote buttons in compact comments",
-                        description = "Show up and down arrows without tapping the comment",
+                        title = stringResource(R.string.fork_set_compact_comment_vote_buttons_title),
+                        description = stringResource(R.string.fork_set_compact_comment_vote_buttons_desc),
                         checked = state.compactCommentVoteButtons,
                         onCheckedChange = state::updateCompactCommentVoteButtons,
                     )
